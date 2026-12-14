@@ -1,6 +1,6 @@
 # Nextra toolbox for AxisVM
 
-AxisVM X8 add-ons for model preparation and result extraction, plus the companion Rhino 8 plug-in **Nextra-AxisRhinoImport**. Each tool has its own icon, dialog and illustrated guide. The toolbox keeps growing: new tools are added to one list ([tools.json](tools.json)) and then appear in the installer, the download ZIP and these docs.
+AxisVM X8 and AxisVM 2027 add-ons for model preparation and result extraction, plus the companion Rhino 8 plug-in **Nextra-AxisRhinoImport**. Each tool has its own icon, dialog and illustrated guide. The toolbox keeps growing: new tools are added to one list ([tools.json](tools.json)) and then appear in the installer, the download ZIP and these docs.
 
 **[Install (about 3 minutes)](#install)** | **[Download ZIP](https://github.com/nextra-studio/nextra-toolbox-axisvm/releases/latest/download/nextra-axisvm-toolbox.zip)** | [Illustrated user guide](AxisVM%20plugin/docs/user-guide/README.md) | [Rhino commands](AxisVM%20plugin/docs/user-guide/rhino-commands.md) | [Add a tool](AxisVM%20plugin/docs/ADDING-A-TOOL.md) | [Build from source](AxisVM%20plugin/docs/HOW-TO-BUILD.md)
 
@@ -23,15 +23,15 @@ A tool that is still being developed carries **(WIP)** in its AxisVM menu text a
 
 ## Install
 
-**About 3 minutes, no hassle:** download one ZIP, double-click `Install-Addons.bat`, install the Rhino plug-in from PackageManager.
+**About 3 minutes, no hassle:** download one ZIP, double-click the installer for your AxisVM version, install the Rhino plug-in from PackageManager.
 
-**Windows | AxisVM X8 | Rhino 8.6 or newer for the Rhino plug-in.**
+**Windows | AxisVM X8 or AxisVM 2027 | Rhino 8.6 or newer for the Rhino plug-in.**
 
 ![Three steps: download, install add-ons, install in Rhino](AxisVM%20plugin/docs/images/install/overview.svg)
 
 ### 1. Download
 
-**[Download nextra-axisvm-toolbox.zip](https://github.com/nextra-studio/nextra-toolbox-axisvm/releases/latest/download/nextra-axisvm-toolbox.zip)** and extract it anywhere (for example your Downloads folder). It contains the add-on DLLs, the Rhino plug-in files, `Install-Addons.bat`, `Install-Addons.ps1`, `tools.json` and an offline copy of the install guide.
+**[Download nextra-axisvm-toolbox.zip](https://github.com/nextra-studio/nextra-toolbox-axisvm/releases/latest/download/nextra-axisvm-toolbox.zip)** and extract it anywhere (for example your Downloads folder). It contains the add-on DLLs, the Rhino plug-in files, `Install-AxisVM-X8.bat`, `Install-AxisVM-2027.bat`, `Install-Addons.bat`, `Install-Addons.ps1`, `tools.json` and an offline copy of the install guide.
 
 ![On the GitHub Releases page, download nextra-axisvm-toolbox.zip](AxisVM%20plugin/docs/images/install/download-release.svg)
 
@@ -42,12 +42,12 @@ Close every AxisVM window, then choose **one** of three ways, easiest first. All
 <details open>
 <summary><strong>A. Double-click (easiest)</strong>: no PowerShell needed</summary>
 
-Open the extracted folder, **double-click `Install-Addons.bat`**, and wait for the list of installed DLLs. No PowerShell window or settings change needed.
+Open the extracted folder, **double-click `Install-AxisVM-X8.bat` or `Install-AxisVM-2027.bat`** (both versions: run both; the same DLLs serve each), and wait for the list of installed DLLs. No PowerShell window or settings change needed.
 
 ![Double-click Install-Addons.bat](AxisVM%20plugin/docs/images/install/double-click.svg)
 
 - A blue **Windows protected your PC** box may appear for a downloaded file: click **More info**, then **Run anyway**.
-- If AxisVM is not in `C:\AXISVM X8`, the script asks for your AddOns folder. You can also drag that folder onto `Install-Addons.bat`.
+- The installers use `C:\AXISVM X8\AddOns` and `C:\AXISVM 27\AddOns`. If AxisVM is somewhere else, drag its AddOns folder onto `Install-Addons.bat`.
 - If Windows needs administrator rights for the AxisVM folder, the window offers **Try again as administrator**.
 
 </details>
@@ -74,7 +74,7 @@ If PowerShell refuses to run it, use `powershell -ExecutionPolicy Bypass -File .
 <details>
 <summary><strong>C. Fallback: copy the files yourself</strong> (no script at all)</summary>
 
-1. Open the ZIP's `AddOns` folder and your AxisVM `AddOns` folder (normally `C:\AXISVM X8\AddOns`).
+1. Open the ZIP's `AddOns` folder and your AxisVM `AddOns` folder (normally `C:\AXISVM X8\AddOns`, or `C:\AXISVM 27\AddOns` for AxisVM 2027).
 2. Select these DLLs and copy them into the AxisVM folder, replacing older versions:
 
 <!-- gen:dll-list -->

@@ -22,7 +22,12 @@ $AddOnsDir = [System.IO.Path]::GetFullPath($AddOnsDir)
 foreach ($name in $names) {
     if (-not (Test-Path -LiteralPath (Join-Path $SourceDir "$name.dll"))) { throw "Missing build: $name.dll" }
 }
-if (Get-Process -Name 'AxisVM*' -ErrorAction SilentlyContinue) { throw 'Close AxisVM before replacing its add-ons.' }
+# Only the AxisVM being installed into has to be closed; another version may stay open. A process whose path
+# cannot be read (run as administrator) counts, to be safe.
+$axisDir = (Split-Path $AddOnsDir -Parent).TrimEnd('\') + '\'
+$running = Get-Process -Name 'AxisVM*' -ErrorAction SilentlyContinue |
+    Where-Object { -not $_.Path -or $_.Path.StartsWith($axisDir, [StringComparison]::OrdinalIgnoreCase) }
+if ($running) { throw "Close the AxisVM in $axisDir before replacing its add-ons." }
 if ($SourceDir.TrimEnd('\') -eq $AddOnsDir.TrimEnd('\')) { throw 'Source and destination must differ.' }
 if (-not $PSCmdlet.ShouldProcess($AddOnsDir, "Install the $($names.Count) Nextra add-on DLLs, backing up existing versions")) { return }
 if (-not (Test-Path -LiteralPath $AddOnsDir)) {

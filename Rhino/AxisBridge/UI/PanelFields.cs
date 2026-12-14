@@ -14,7 +14,7 @@ namespace AxisBridge.UI
     /// </summary>
     public class SpanField : Field
     {
-        private readonly RadioButton rAuto, rAutoLong, rX, rY, rCustom;
+        private readonly RadioButton rAuto, rAutoLong, rX, rY, rZ, rCustom;
         private readonly CueTextBox vector;
         private readonly Button pick;
         private readonly TableLayoutPanel panel;
@@ -31,10 +31,11 @@ namespace AxisBridge.UI
             rAutoLong = Radio("Auto - longer span", false);
             rX = Radio("Global X", false);
             rY = Radio("Global Y", false);
+            rZ = Radio("Global Z (up)", false);
             rCustom = Radio("Custom", false);
 
             var radios = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Fill, Margin = new Padding(0) };
-            radios.Controls.AddRange(new Control[] { rAuto, rAutoLong, rX, rY, rCustom });
+            radios.Controls.AddRange(new Control[] { rAuto, rAutoLong, rX, rY, rZ, rCustom });
 
             vector = new CueTextBox { Width = 160, Cue = "dx, dy, dz  e.g. 1,1,0" };
             pick = new Button { Text = "Pick in viewport...", AutoSize = true, Height = 25 };
@@ -48,7 +49,7 @@ namespace AxisBridge.UI
             panel.Controls.Add(radios, 0, 0);
             panel.Controls.Add(custom, 0, 1);
 
-            foreach (RadioButton r in new[] { rAuto, rAutoLong, rX, rY, rCustom })
+            foreach (RadioButton r in new[] { rAuto, rAutoLong, rX, rY, rZ, rCustom })
                 r.CheckedChanged += (s, e) => { if (((RadioButton)s).Checked) { none = false; UpdateState(); RaiseChanged(); } };
             vector.TextChanged += (s, e) => { if (rCustom.Checked) RaiseChanged(); };
             UpdateState();
@@ -75,6 +76,7 @@ namespace AxisBridge.UI
                 if (rAutoLong.Checked) return SpanTools.AutoLong;
                 if (rX.Checked) return "x";
                 if (rY.Checked) return "y";
+                if (rZ.Checked) return "z";
                 if (rCustom.Checked) return vector.Text.Trim();
                 return "";
             }
@@ -91,6 +93,7 @@ namespace AxisBridge.UI
             else if (SpanTools.IsAutoLong(k)) rAutoLong.Checked = true;
             else if (k == "x") rX.Checked = true;
             else if (k == "y") rY.Checked = true;
+            else if (k == "z") rZ.Checked = true;
             else { vector.Text = value.Trim(); rCustom.Checked = true; }
             UpdateState();
         }
@@ -98,7 +101,7 @@ namespace AxisBridge.UI
         protected override void SetVaries()
         {
             none = true;
-            foreach (RadioButton r in new[] { rAuto, rAutoLong, rX, rY, rCustom }) r.Checked = false;
+            foreach (RadioButton r in new[] { rAuto, rAutoLong, rX, rY, rZ, rCustom }) r.Checked = false;
             UpdateState();
         }
 

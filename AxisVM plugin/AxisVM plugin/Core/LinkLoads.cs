@@ -69,6 +69,9 @@ namespace AxisVM_plugin.Core
                     return n.Length > 0 ? n.Replace(";", " ").Replace("=", " ") : "LC" + id;
                 };
 
+                // AxisVM 2027 gives panel loads types of their own (X8: -1); 34 is also a domain's linear load.
+                if (type == 51 || (type == 34 && OnLoadPanel(model, i))) type = PanelLoadType;
+
                 switch (type)
                 {
                     case (int)ELoadType.ltMemberDistributed:
@@ -116,6 +119,13 @@ namespace AxisVM_plugin.Core
                 }
             }
             return r;
+        }
+
+        private static bool OnLoadPanel(IAxisVMModel model, int index)
+        {
+            Array domains = null, surfaces = null, panels = null;
+            try { return model.Loads.GetDomains_Surfaces_LoadPanels(index, out domains, out surfaces, out panels) > 0 && panels != null && panels.Length > 0; }
+            catch { return false; }
         }
 
         /// <summary>A whole-panel area load: the axis' slot holds the intensity of a constant load (PanelLoadCarrier).</summary>

@@ -36,8 +36,8 @@ internal static class UiPreview
         Render("LoadPanelTools", "LoadPanelToolsForm", "200 mm shell; first concrete material in the active model.");
         Render("RhinoImport", "RhinoImportForm", "");
         Render("ConnectionLoadExtractor", "ConnectionLoadExtractorForm", "12 members, 8 target nodes", new List<string> { "ULS 01 - permanent + imposed load", "ULS 02 - wind X", "SLS - characteristic" });
-        Render("OneWayLoadPanel", "OneWayLoadPanelForm", false, "Create panels from 8 selected boundary lines.", new List<string> { "Permanent", "Imposed" });
-        Render("OneWayLoadPanel", "OneWayLoadPanelForm", true, "Convert 3 selected load panels; retain their loads.", new List<string>());
+        Render("OneWayLoadPanel", "OneWayLoadPanelForm", false, "Create panels from 8 selected boundary lines.");
+        Render("OneWayLoadPanel", "OneWayLoadPanelForm", true, "Convert 3 selected load panels; retain their loads.");
         Render("OneWayLoadPanel", "OneWayPanelReportForm", "3 panels converted. 6 edge strips created.", new List<string> { "Example report using synthetic data.", "No AxisVM model was opened or changed." }, true);
         Render("RhinoImport", "RhinoImportReportForm", "Rhino Import", "12 curves and 2 surfaces imported.", "Synthetic preview data.\r\nUnits: m / kN.\r\nNo AxisVM model was opened or changed.");
         ExtractionResult result = new ExtractionResult { Axes = LoadSystem.Global };
