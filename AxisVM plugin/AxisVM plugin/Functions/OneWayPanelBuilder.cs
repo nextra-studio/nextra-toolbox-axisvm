@@ -17,10 +17,15 @@ namespace AxisVM_plugin.Functions
         public double AngleToleranceDeg; // chaining / classification tolerance [deg]
 
         // Optional explicit span direction (used by the Rhino import, where "edge 1" means nothing
-        // to the user). When UseSpanAngle is true, SpanningDirection is ignored and the slab spans
-        // along SpanAngleDeg, measured in the global XY plane from +X towards +Y.
+        // to the user). The angle is read in plan, also for a sloped panel. When UseSpanAngle is true, SpanningDirection is ignored and the slab spans
+        // along SpanAngleDeg, measured in plan (global XY) from +X towards +Y.
         public bool UseSpanAngle;
         public double SpanAngleDeg;
+        public bool SpanAngleIsLocal;   // true = SpanAngleDeg is from the panel's own local x, not from global X in plan
+
+        // A 3D span direction {x, y, z}, projected onto the panel; overrides the fields above.
+        // {0, 0, 1} = up a wall or a slope.
+        public double[] SpanVector;
 
         internal static bool TryParseNumber(string text, out double value)
         {
@@ -42,7 +47,10 @@ namespace AxisVM_plugin.Functions
             if (!NoSpacing && (!IsFinite(EdgeSpacingMm) || EdgeSpacingMm <= 0.001))
                 return "Edge spacing must be finite and greater than 0.001 mm.";
             if (UseSpanAngle && !IsFinite(SpanAngleDeg)) return "Span angle must be finite.";
-            if (!UseSpanAngle && (SpanningDirection < 0 || SpanningDirection > 3))
+            if (SpanVector != null && (!IsFinite(SpanVector[0]) || !IsFinite(SpanVector[1]) || !IsFinite(SpanVector[2]) ||
+                Math.Abs(SpanVector[0]) + Math.Abs(SpanVector[1]) + Math.Abs(SpanVector[2]) < 1e-9))
+                return "Span direction must be a finite, non-zero vector.";
+            if (SpanVector == null && !UseSpanAngle && (SpanningDirection < 0 || SpanningDirection > 3))
                 return "Unknown spanning direction.";
             return null;
         }
@@ -107,17 +115,24 @@ namespace AxisVM_plugin.Functions
             return diff <= toleranceDeg;
         }
 
-        // Determines the spanning direction angle (deg) from the first logical edge and the
-        // user's Auto/Dir1/Dir2 choice.
-        private static double ComputeSpanAngle(List<LogicalEdge> edges, OneWayPanelOptions opt)
+        // Determines the spanning direction angle (deg, within the panel's plane) from the first
+        // logical edge and the user's Auto/Dir1/Dir2 choice.
+        private static double ComputeSpanAngle(List<LogicalEdge> edges, OneWayPanelOptions opt, PlaneFrame frame)
         {
             LogicalEdge first = edges[0];
             double dir1Angle = first.AngleDeg;
             double dir1Length = first.Length;
 
+            if (opt.SpanVector != null)
+            {
+                double angle;
+                frame.TryVectorAngleDeg(opt.SpanVector, out angle); // checked by ValidateBoundary
+                return angle;
+            }
+
             if (opt.UseSpanAngle) // explicit global direction
             {
-                return opt.SpanAngleDeg;
+                return opt.SpanAngleIsLocal ? opt.SpanAngleDeg : frame.LocalAngleDeg(opt.SpanAngleDeg);
             }
 
             if (opt.SpanningDirection == 1) // Dir 1
@@ -174,11 +189,11 @@ namespace AxisVM_plugin.Functions
         /// The interior members found are added to <paramref name="interiorFound"/>.
         /// </summary>
         private static int CreatePanelFromLines(IAxisVMModel model, List<int> lineIds, HashSet<int> supportLineIds,
-            double loadAngleDeg, double toleranceDeg, HashSet<int> interiorFound)
+            double loadAngleDeg, double toleranceDeg, HashSet<int> interiorFound, PlaneFrame frame)
         {
             if (lineIds.Count < 3 || supportLineIds.Count == 0) return 0;
 
-            List<int> interior = FindInteriorReceivers(model, lineIds, loadAngleDeg, toleranceDeg);
+            List<int> interior = FindInteriorReceivers(model, lineIds, loadAngleDeg, toleranceDeg, frame);
             List<int> receivers = new List<int>(supportLineIds);
             receivers.AddRange(interior);
 
@@ -247,13 +262,16 @@ namespace AxisVM_plugin.Functions
         /// Beams, ribs and trusses (not on the contour) that lie in the panel's plane, run across the
         /// load direction within the tolerance, and pass through the inside of the contour.
         /// </summary>
-        private static List<int> FindInteriorReceivers(IAxisVMModel model, List<int> contourIds, double loadAngleDeg, double toleranceDeg)
+        private static List<int> FindInteriorReceivers(IAxisVMModel model, List<int> contourIds, double loadAngleDeg, double toleranceDeg,
+            PlaneFrame frame)
         {
             List<int> found = new List<int>();
-            List<RNode> loop = ContourLoop(model, contourIds);
+            List<ResolvedLine> segments = new List<ResolvedLine>();
+            foreach (int id in contourIds) segments.Add(ResolveLine(model, id));
+            List<RNode> loop = ContourLoop(model, segments);
             if (loop == null) return found;
+            for (int k = 0; k < loop.Count; k++) loop[k] = frame.Local(loop[k]);
 
-            double z = loop[0].z;
             double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
             foreach (RNode p in loop)
             {
@@ -271,8 +289,8 @@ namespace AxisVM_plugin.Functions
                 if (type != ELineType.ltBeam && type != ELineType.ltRib && type != ELineType.ltTruss) continue;
                 if (line.GeomType != ELineGeomType.lgtStraightLine) continue;
 
-                RNode a = GetNode(model, line.StartNode), b = GetNode(model, line.EndNode);
-                if (Math.Abs(a.z - z) > GeomTol || Math.Abs(b.z - z) > GeomTol) continue;
+                RNode a = frame.Local(GetNode(model, line.StartNode)), b = frame.Local(GetNode(model, line.EndNode));
+                if (Math.Abs(a.z) > GeomTol || Math.Abs(b.z) > GeomTol) continue;
                 if (Math.Max(a.x, b.x) < minX - GeomTol || Math.Min(a.x, b.x) > maxX + GeomTol ||
                     Math.Max(a.y, b.y) < minY - GeomTol || Math.Min(a.y, b.y) > maxY + GeomTol) continue;
                 if (!IsAnglePerpendicular(EdgeChainBuilder.ChordAngleDeg(a, b), loadAngleDeg, toleranceDeg)) continue;
@@ -283,11 +301,8 @@ namespace AxisVM_plugin.Functions
         }
 
         /// <summary>The contour as an ordered loop of corner nodes, or null if it is not one closed loop.</summary>
-        private static List<RNode> ContourLoop(IAxisVMModel model, List<int> contourIds)
+        private static List<RNode> ContourLoop(IAxisVMModel model, List<ResolvedLine> segs)
         {
-            List<ResolvedLine> segs = new List<ResolvedLine>();
-            foreach (int id in contourIds) segs.Add(ResolveLine(model, id));
-
             List<RNode> loop = new List<RNode>();
             HashSet<int> used = new HashSet<int>();
             int start = segs[0].NodeId1, current = start;
@@ -307,7 +322,7 @@ namespace AxisVM_plugin.Functions
         }
 
         /// <summary>
-        /// True when some stretch of segment a-b lies strictly inside the polygon (XY). The segment is
+        /// True when some stretch of segment a-b lies strictly inside the polygon (local plane XY). The segment is
         /// cut where it crosses the contour and the middle of each piece is tested, so a member that
         /// only touches or runs along the contour does not count.
         /// </summary>
@@ -361,13 +376,37 @@ namespace AxisVM_plugin.Functions
         // The generator
         // ==================================================================
 
-        /// <summary>Reject ambiguous graphs and geometry unsupported by the XY span calculation.</summary>
+        /// <summary>Reject ambiguous graphs and geometry the span calculation cannot handle.</summary>
         internal static string ValidateBoundary(IAxisVMModel model, List<ResolvedLine> segments)
         {
+            PlaneFrame frame;
+            return ValidateBoundary(model, segments, out frame);
+        }
+
+        /// <summary>Boundary and span direction together, so a converter can check both before deleting anything.</summary>
+        internal static string ValidateBoundary(IAxisVMModel model, List<ResolvedLine> segments, OneWayPanelOptions opt)
+        {
+            PlaneFrame frame;
+            return ValidateBoundary(model, segments, opt, out frame);
+        }
+
+        private static string ValidateBoundary(IAxisVMModel model, List<ResolvedLine> segments, OneWayPanelOptions opt,
+            out PlaneFrame frame)
+        {
+            frame = null;
+            string invalid = opt.Validate() ?? ValidateBoundary(model, segments, out frame);
+            double angle;
+            if (invalid == null && opt.SpanVector != null && !frame.TryVectorAngleDeg(opt.SpanVector, out angle))
+                return "the span direction is at right angles to the panel";
+            return invalid;
+        }
+
+        private static string ValidateBoundary(IAxisVMModel model, List<ResolvedLine> segments, out PlaneFrame frame)
+        {
+            frame = null;
             if (segments.Count < 3) return "at least three boundary segments are required";
             HashSet<int> lineIds = new HashSet<int>();
             Dictionary<int, int> degree = new Dictionary<int, int>();
-            double elevation = GetNode(model, segments[0].NodeId1).z;
             foreach (ResolvedLine segment in segments)
             {
                 if (!lineIds.Add(segment.LineId)) return "a boundary line was supplied more than once";
@@ -376,8 +415,6 @@ namespace AxisVM_plugin.Functions
                     return "only straight boundary lines are supported";
                 RNode a = GetNode(model, segment.NodeId1), b = GetNode(model, segment.NodeId2);
                 if (EdgeChainBuilder.Distance(a, b) <= 1e-9) return "a boundary segment has zero length";
-                if (Math.Abs(a.z - elevation) > 1e-6 || Math.Abs(b.z - elevation) > 1e-6)
-                    return "only horizontal boundaries are supported by the XY spanning-direction calculation";
                 foreach (int node in new int[] { segment.NodeId1, segment.NodeId2 })
                 {
                     int count;
@@ -388,7 +425,11 @@ namespace AxisVM_plugin.Functions
             foreach (int count in degree.Values)
                 if (count != 2) return "lines must form one closed loop without branches; select adjacent bays separately";
             if (GroupByConnectivity(segments).Count != 1) return "boundary contains disconnected loops";
-            return null;
+
+            List<double[]> corners = new List<double[]>();
+            foreach (RNode p in ContourLoop(model, segments)) corners.Add(new double[] { p.x, p.y, p.z });
+            string err;
+            return PlaneFrame.TryCreate(corners, out frame, out err) ? null : err;
         }
 
         /// <summary>
@@ -407,21 +448,22 @@ namespace AxisVM_plugin.Functions
                 return created;
             }
 
-            string invalid = opt.Validate() ?? ValidateBoundary(model, segments);
+            PlaneFrame frame;
+            string invalid = ValidateBoundary(model, segments, opt, out frame);
             if (invalid != null)
             {
                 notes.Add(string.Format("Boundary {0}: skipped ({1}).", label, invalid));
                 return created;
             }
 
-            List<LogicalEdge> edges = EdgeChainBuilder.Build(model, segments, opt.AngleToleranceDeg, notes);
+            List<LogicalEdge> edges = EdgeChainBuilder.Build(model, segments, opt.AngleToleranceDeg, notes, frame);
             if (edges.Count == 0)
             {
                 notes.Add(string.Format("Boundary {0}: could not reconstruct any edges.", label));
                 return created;
             }
 
-            double spanAngle = ComputeSpanAngle(edges, opt);
+            double spanAngle = ComputeSpanAngle(edges, opt, frame);
             HashSet<int> interior = new HashSet<int>();
 
             // ---- With-spacing path: two edge strips + one centre panel -------------------------
@@ -433,7 +475,7 @@ namespace AxisVM_plugin.Functions
                 bool spaced;
                 try
                 {
-                    spaced = TryCreateSpacedPanels(model, edges, spanAngle, opt.AngleToleranceDeg, spacingM, interior, out spacedUids, out failureReason);
+                    spaced = TryCreateSpacedPanels(model, edges, spanAngle, opt.AngleToleranceDeg, spacingM, interior, frame, out spacedUids, out failureReason);
                 }
                 finally
                 {
@@ -469,7 +511,7 @@ namespace AxisVM_plugin.Functions
             }
 
             interior.Clear(); // a failed spaced attempt may have recorded some
-            int panelId = CreatePanelFromLines(model, allIds, supportIds, spanAngle, opt.AngleToleranceDeg, interior);
+            int panelId = CreatePanelFromLines(model, allIds, supportIds, spanAngle, opt.AngleToleranceDeg, interior, frame);
             if (panelId > 0)
             {
                 created.Add(model.LoadPanels.get_UID(panelId));
@@ -521,7 +563,7 @@ namespace AxisVM_plugin.Functions
         /// </summary>
         private static bool TryCreateSpacedPanels(IAxisVMModel model, List<LogicalEdge> edges, double spanAngle,
                                                   double angleTolerance, double spacingM, HashSet<int> interiorFound,
-                                                  out List<int> createdPanelUids, out string failureReason)
+                                                  PlaneFrame frame, out List<int> createdPanelUids, out string failureReason)
         {
             createdPanelUids = new List<int>();
             List<int> insetLineUids = new List<int>();
@@ -529,7 +571,7 @@ namespace AxisVM_plugin.Functions
             try
             {
                 success = TryCreateSpacedPanelsCore(model, edges, spanAngle, angleTolerance, spacingM,
-                    createdPanelUids, insetLineUids, interiorFound, out failureReason);
+                    createdPanelUids, insetLineUids, interiorFound, frame, out failureReason);
                 return success;
             }
             finally
@@ -551,7 +593,7 @@ namespace AxisVM_plugin.Functions
 
         private static bool TryCreateSpacedPanelsCore(IAxisVMModel model, List<LogicalEdge> edges, double spanAngle,
             double angleTolerance, double spacingM, List<int> createdPanelUids, List<int> insetLineUids,
-            HashSet<int> interiorFound, out string failureReason)
+            HashSet<int> interiorFound, PlaneFrame frame, out string failureReason)
         {
             failureReason = null;
 
@@ -676,7 +718,7 @@ namespace AxisVM_plugin.Functions
 
                 HashSet<int> support = new HashSet<int>(beamSegs);
                 // A strip carries its load across to the edge beam, i.e. at 90 deg to the main span.
-                int stripId = CreatePanelFromLines(model, contour, support, spanAngle + 90.0, angleTolerance, interiorFound);
+                int stripId = CreatePanelFromLines(model, contour, support, spanAngle + 90.0, angleTolerance, interiorFound, frame);
                 if (stripId <= 0)
                 {
                     failureReason = "AxisVM rejected an edge strip contour.";
@@ -708,7 +750,7 @@ namespace AxisVM_plugin.Functions
                 foreach (int id in mids) centreSupport.Add(id);
             }
 
-            int centreId = CreatePanelFromLines(model, centre, centreSupport, spanAngle, angleTolerance, interiorFound);
+            int centreId = CreatePanelFromLines(model, centre, centreSupport, spanAngle, angleTolerance, interiorFound, frame);
             if (centreId <= 0)
             {
                 failureReason = "AxisVM rejected the centre panel contour.";

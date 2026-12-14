@@ -17,7 +17,7 @@ if errorlevel 1 (
     echo folder needs administrator rights. Close AxisVM if it is running.
     choice /m "Try again as administrator"
     if not errorlevel 2 (
-        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '%ARGS%' -Verb RunAs"
+        powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '\"%~1\"' -Verb RunAs"
     )
     exit /b 1
 )

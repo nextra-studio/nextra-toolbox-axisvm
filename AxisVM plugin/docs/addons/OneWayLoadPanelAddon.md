@@ -9,7 +9,7 @@ ways of making one-way load panels; what it does depends on the selection:
 | Selection | Result |
 |---|---|
 | Load panels (lines may be selected too) | Each panel is rebuilt as one-way panel(s) on the members under its outline. Its loads are moved onto the new panels. |
-| Lines only | Each closed boundary in the selection gets new one-way panel(s), optionally with an area load. |
+| Lines only | Each closed boundary in the selection gets new one-way panel(s), without loads. |
 
 A window selection picks a panel together with its edge lines, so selected panels take priority.
 This add-on replaces the former "N. Lines -> One-Way Panel" and "N. Convert Load Panel -> One-Way"
@@ -17,14 +17,15 @@ add-ons. Remove `ConvertLoadPanelOneWayAddon.dll` from `C:\AXISVM X8\AddOns` whe
 
 ## Dialog
 - The header says what the run will do with the current selection.
-- **Span direction**: Auto - shorter span, Auto - longer span, Global X, Global Y, or an angle
-  from global X. Both Auto options work per panel from its own edges (not global X/Y), so they
+- **Span direction**: Auto - shorter span, Auto - longer span, local x, local y, an angle
+  from local x, or Up slope / wall. Local axes belong to each panel: x follows global X in plan (horizontal along
+  a wall) and y is at right angles to it in the panel. y is uphill on a wall or a roof rising toward +Y, not on
+  every roof; use Up slope / wall for that. On a horizontal panel x and y equal global X and Y. Both Auto options work per panel from its own edges (not global X/Y), so they
   suit rotated bays; "longer" is "shorter" turned 90° (`SpanningDirection` 0 / 3). The supports
   (receiving lines) are the sides across the span.
-- **Edge strips**: split off a strip of the given width (the joist spacing) along each edge beam.
+- **Edge strips** (off by default): enter the joist spacing; a strip half that wide is split off along each edge beam.
   The strip loads the edge beam, and the centre spans between the supports.
-- **Load**: when creating from lines, an optional area load (load case, kN/m², positive downward).
-  When converting, the existing loads are carried over (see below).
+- **Loads**: the dialog adds none. When converting, the existing loads are carried over (see below).
 - The preview redraws with every change. Settings are remembered for the AxisVM session.
 - After the run, a report lists every note in a scrollable, copyable box.
 
@@ -65,7 +66,7 @@ For a constant load AxisVM stores the intensity in the slot of its axis (P3 for 
 matched by `ElementId` and the panel index inside the record.
 
 ## Creating from lines (`OneWayLoadPanelLogic.CreateFromLines`)
-- Straight, horizontal, closed boundaries. `GroupByConnectivity` splits the selection into
+- Straight, flat, closed boundaries: horizontal, sloped or vertical. `GroupByConnectivity` splits the selection into
   independent boundaries (lines sharing end nodes, transitively). Adjacent bays share beams and
   must be selected separately; branches are rejected before splitting.
 - If a plain line and a member lie on the same two nodes (a duplicate, often left by an earlier
@@ -73,6 +74,11 @@ matched by `ElementId` and the panel index inside the record.
 - Groups are remembered by line UID, because the edge-strip split renumbers line indexes.
 
 ## Geometry (`OneWayPanelBuilder`, `EdgeChainBuilder`, shared with Rhino import)
+- **Any flat panel** (`PlaneFrame`): angles, lengths and the inside test are measured in the panel's
+  own plane, so "shorter span" and "90 degrees to the span" hold on a slope or a wall. Corners may
+  be up to 1 mm out of plane.
+- **Plan directions**: on a slope, X / Y / angle are lifted vertically onto the panel. On a vertical
+  panel a direction mainly along it spans horizontally, one mainly into it spans up.
 - **Edge chains**: collinear segments are chained into one logical side when the bend between them
   is within the straight-side tolerance (default 15°), so a side split into several beams is one side.
 - **Classification**: sides across the span are supports; sides along it are edge beams.
@@ -108,8 +114,8 @@ production source compiled into an out-of-process harness:
 - Numeric inputs accept the current locale's decimal separator and an invariant decimal point,
   without thousands separators. NaN and infinity are rejected.
 - Tolerance must be at least 0 and below 45°; strip width must exceed 0.001 mm.
-- Open or branched boundaries, zero-length segments, arcs and non-horizontal boundaries are rejected
-  before the model changes.
+- Open or branched boundaries, zero-length segments, arcs, warped (non-planar) boundaries
+  and a Rhino "z" span on a horizontal panel are rejected before the model changes.
 - A panel must have receiving lines. `SetLines` must report the expected count; otherwise the
   unconfigured panel is deleted and the error is reported.
 

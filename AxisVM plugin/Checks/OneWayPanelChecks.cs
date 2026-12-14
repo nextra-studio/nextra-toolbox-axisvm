@@ -128,7 +128,113 @@ internal static class OneWayPanelChecks
             Check(Generate(m, false, new List<string>()).Count == 0 && m.Lines.SplitCalls == 0, "open boundary rejected before splitting");
             m = Rectangle(false);
             m.Nodes.Data[2] = new RNode { x = 4, y = 0, z = 1 };
-            Check(Generate(m, false, new List<string>()).Count == 0, "sloped boundary rejected instead of assigning XY load path");
+            Check(Generate(m, false, new List<string>()).Count == 0, "non-flat boundary rejected");
+
+            // Sloped roofs. Corners are given in plan (u, v); the roof rises along `up`.
+            Func<double, double, double, IAxisVMModel> roof = (width, slopeLength, turnDeg) =>
+            {
+                var r = new IAxisVMModel();
+                double t = turnDeg * Math.PI / 180, pitch = 70 * Math.PI / 180;
+                Func<double, double, int> node = (a, s) =>
+                {
+                    double y = s * Math.Cos(pitch);
+                    return r.Nodes.Add(a * Math.Cos(t) - y * Math.Sin(t), a * Math.Sin(t) + y * Math.Cos(t), 3 + s * Math.Sin(pitch));
+                };
+                int q1 = node(0, 0), q2 = node(width, 0), q3 = node(width, slopeLength), q4 = node(0, slopeLength);
+                r.Lines.AddLine(q1, q2); r.Lines.AddLine(q2, q3); r.Lines.AddLine(q3, q4); r.Lines.AddLine(q4, q1);
+                return r; // lines 1,3: eaves / ridge; lines 2,4: rafters
+            };
+            Func<IAxisVMModel, OneWayPanelOptions, int[]> receivers = (r, o) =>
+            {
+                Check(OneWayPanelBuilder.GeneratePanels(r, Boundary(r), o, 1, new List<string>()).Count == 1, "sloped panel generated");
+                return r.LoadPanels.Item[1].Receiving.OrderBy(i => i).ToArray();
+            };
+            var shortest = new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5 };
+            foreach (double turn in new double[] { 0, 30 })
+            {
+                // 4 m wide, 8 m up the slope = 2.7 m in plan: the short span is still the 4 m width.
+                Check(receivers(roof(4, 8, turn), shortest).SequenceEqual(new[] { 2, 4 }), "roof turned " + turn + ": shorter span measured on the slope");
+                Check(receivers(roof(4, 8, turn), new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, SpanningDirection = 3 })
+                    .SequenceEqual(new[] { 1, 3 }), "roof turned " + turn + ": longer span runs up the slope");
+                Check(receivers(roof(4, 8, turn), new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, UseSpanAngle = true, SpanAngleDeg = turn })
+                    .SequenceEqual(new[] { 2, 4 }), "roof turned " + turn + ": plan angle along the eaves loads the rafters");
+                Check(receivers(roof(4, 8, turn), new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, UseSpanAngle = true, SpanAngleDeg = turn + 90 })
+                    .SequenceEqual(new[] { 1, 3 }), "roof turned " + turn + ": plan angle up the slope loads eaves and ridge");
+            }
+            var sl = roof(4, 8, 30);
+            int roofSides = sl.Lines.Count;
+            Func<int, int, double, int> onSide = (from, to, f) =>
+            {
+                RNode p = sl.Nodes.Data[from], q = sl.Nodes.Data[to];
+                return sl.Nodes.Add(p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, p.z + (q.z - p.z) * f);
+            };
+            int purlin = sl.Lines.AddLine(onSide(1, 4, 0.5), onSide(2, 3, 0.5));
+            int below = sl.Lines.AddLine(sl.Nodes.Add(0, 0, 0), sl.Nodes.Add(3, 0, 0));
+            var roofBoundary = Enumerable.Range(1, roofSides).Select(i => OneWayPanelBuilder.ResolveLine(sl, i)).ToList();
+            OneWayPanelBuilder.GeneratePanels(sl, roofBoundary, new OneWayPanelOptions
+            { NoSpacing = true, AngleToleranceDeg = 5, UseSpanAngle = true, SpanAngleDeg = 120 }, 1, new List<string>());
+            var roofReceivers = sl.LoadPanels.Item[1].Receiving;
+            Check(roofReceivers.Contains(purlin) && !roofReceivers.Contains(below), "purlin in the roof plane receives, a beam below does not");
+
+            sl = roof(4, 8, 30);
+            Check(OneWayPanelBuilder.GeneratePanels(sl, Boundary(sl), new OneWayPanelOptions
+            { EdgeSpacingMm = 300, AngleToleranceDeg = 5 }, 1, new List<string>()).Count == 3 && sl.Lines.Count == 10,
+                "edge strips on a sloped roof");
+
+            // Walls: 8 m long, 3 m high; lines 1,3 horizontal, 2,4 vertical. Along X, along Y, skewed.
+            var up = new double[] { 0, 0, 1 };
+            foreach (double turn in new double[] { 0, 90, 37, 180 })
+            {
+                Func<OneWayPanelOptions> single = () => new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5 };
+                OneWayPanelOptions a = single(), b = single();
+                a.SpanVector = up;
+                b.UseSpanAngle = true; b.SpanAngleDeg = turn + 90;
+                Check(receivers(roof(4, 8, turn), a).SequenceEqual(receivers(roof(4, 8, turn), b)), "roof turned " + turn + ": up slope follows the roof");
+                if (turn == 37) continue;
+                foreach (double local in new double[] { 0, 90 })
+                {
+                    OneWayPanelOptions c = single(), d = single();
+                    c.UseSpanAngle = true; c.SpanAngleIsLocal = true; c.SpanAngleDeg = local;
+                    d.UseSpanAngle = true; d.SpanAngleDeg = local;
+                    Check(receivers(roof(4, 8, turn), c).SequenceEqual(receivers(roof(4, 8, turn), d)), "roof turned " + turn + ": local " + local + " keeps to global axes in plan");
+                }
+            }
+            foreach (double turn in new double[] { 0, 90, 37, 180 })
+            {
+                Func<IAxisVMModel> wall = () =>
+                {
+                    var r = new IAxisVMModel();
+                    double x = 8 * Math.Cos(turn * Math.PI / 180), y = 8 * Math.Sin(turn * Math.PI / 180);
+                    int q1 = r.Nodes.Add(0, 0, 0), q2 = r.Nodes.Add(x, y, 0), q3 = r.Nodes.Add(x, y, 3), q4 = r.Nodes.Add(0, 0, 3);
+                    r.Lines.AddLine(q1, q2); r.Lines.AddLine(q2, q3); r.Lines.AddLine(q3, q4); r.Lines.AddLine(q4, q1);
+                    return r;
+                };
+                Check(receivers(wall(), shortest).SequenceEqual(new[] { 1, 3 }), "wall at " + turn + ": shorter span runs up");
+                Check(receivers(wall(), new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, UseSpanAngle = true, SpanAngleDeg = turn })
+                    .SequenceEqual(new[] { 2, 4 }), "wall at " + turn + ": plan angle along it spans horizontally");
+                Check(receivers(wall(), new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, UseSpanAngle = true, SpanAngleDeg = turn + 90 })
+                    .SequenceEqual(new[] { 1, 3 }), "wall at " + turn + ": plan angle into it spans up");
+                Check(receivers(wall(), new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, SpanVector = up })
+                    .SequenceEqual(new[] { 1, 3 }), "wall at " + turn + ": global Z spans up");
+                foreach (double local in new double[] { 0, 90 })
+                    Check(receivers(wall(), new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, UseSpanAngle = true, SpanAngleIsLocal = true, SpanAngleDeg = local })
+                        .SequenceEqual(local == 0 ? new[] { 2, 4 } : new[] { 1, 3 }), "wall at " + turn + ": local angle " + local);
+                Check(OneWayPanelBuilder.GeneratePanels(wall(), Boundary(wall()), new OneWayPanelOptions
+                { EdgeSpacingMm = 300, AngleToleranceDeg = 5, SpanVector = up }, 1, new List<string>()).Count == 3,
+                    "wall at " + turn + ": edge strips");
+            }
+            Check(receivers(roof(4, 8, 30), new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, SpanVector = up })
+                .SequenceEqual(new[] { 1, 3 }), "global Z spans up a sloped roof");
+            m = Rectangle(false); // 0.5 deg pitch still has an "up"
+            double rise = 8 * Math.Tan(0.5 * Math.PI / 180);
+            m.Nodes.Data[3] = new RNode { x = 4, y = 8, z = rise };
+            m.Nodes.Data[4] = new RNode { x = 0, y = 8, z = rise };
+            Check(receivers(m, new OneWayPanelOptions { NoSpacing = true, AngleToleranceDeg = 5, SpanVector = up })
+                .SequenceEqual(new[] { 1, 3 }), "global Z on a very shallow roof");
+            m = Rectangle(false);
+            Check(OneWayPanelBuilder.GeneratePanels(m, Boundary(m), new OneWayPanelOptions
+            { NoSpacing = true, AngleToleranceDeg = 5, SpanVector = up }, 1, new List<string>()).Count == 0 && m.LoadPanels.Count == 0,
+                "global Z on a horizontal panel is rejected");
             // Auto follows the panel's own edges: shorter span vs. the same turned 90 deg.
             m = Rectangle(false); // 4 wide (X) x 8 long (Y): lines 1,3 along X, 2,4 along Y
             OneWayPanelBuilder.GeneratePanels(m, Boundary(m), new OneWayPanelOptions { NoSpacing = true, SpanningDirection = 0, AngleToleranceDeg = 15 }, 1, new List<string>());

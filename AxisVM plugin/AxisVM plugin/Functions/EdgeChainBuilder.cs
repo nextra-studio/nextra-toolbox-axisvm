@@ -39,7 +39,7 @@ namespace AxisVM_plugin.Functions
         /// <summary>Node index at the end of the walk (the opposite corner of this side).</summary>
         public int NodeB;
 
-        /// <summary>Chord direction NodeA -&gt; NodeB, in degrees (atan2, not normalised).</summary>
+        /// <summary>Chord direction NodeA -&gt; NodeB within the panel's plane, in degrees (atan2, not normalised).</summary>
         public double AngleDeg;
 
         /// <summary>Summed length of every segment [m].</summary>
@@ -51,6 +51,131 @@ namespace AxisVM_plugin.Functions
         /// false; the caller then usually falls back to a single panel.
         /// </summary>
         public bool IsSimpleRun;
+    }
+
+    /// <summary>
+    /// Local coordinates of a flat panel (horizontal, sloped or vertical): x and y lie in the panel's
+    /// plane, z is the distance from it. x is global X as seen in plan (for a vertical panel: the
+    /// horizontal direction along it) and y points up the slope, so for a horizontal panel the frame
+    /// is just a shift and local angles equal global XY angles. All angle, perpendicularity and
+    /// inside-the-contour tests are done in these coordinates, so a slope does not distort them.
+    /// </summary>
+    internal sealed class PlaneFrame
+    {
+        private const double PlanarTol = 1e-3;   // [m]
+        private const double VerticalNormalZ = 0.0175; // steeper than ~89 deg counts as vertical
+
+        private double[] origin, u, v, n;
+
+        public bool IsVertical { get; private set; }
+
+        /// <param name="loop">the corner points {x, y, z} in order around the outline.</param>
+        public static bool TryCreate(List<double[]> loop, out PlaneFrame frame, out string err)
+        {
+            frame = null;
+            err = null;
+
+            double[] c = new double[3];
+            foreach (double[] p in loop)
+                for (int k = 0; k < 3; k++) c[k] += p[k] / loop.Count;
+
+            // Newell's method, about the centroid so large model coordinates lose no precision.
+            double nx = 0, ny = 0, nz = 0;
+            for (int i = 0; i < loop.Count; i++)
+            {
+                double[] p = loop[i], q = loop[(i + 1) % loop.Count];
+                double px = p[0] - c[0], py = p[1] - c[1], pz = p[2] - c[2];
+                double qx = q[0] - c[0], qy = q[1] - c[1], qz = q[2] - c[2];
+                nx += (py - qy) * (pz + qz);
+                ny += (pz - qz) * (px + qx);
+                nz += (px - qx) * (py + qy);
+            }
+            double len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (len < 1e-9) { err = "the boundary encloses no area"; return false; }
+            if (nz < 0) len = -len; // normal upwards
+            nx /= len; ny /= len; nz /= len;
+
+            foreach (double[] p in loop)
+            {
+                if (Math.Abs((p[0] - c[0]) * nx + (p[1] - c[1]) * ny + (p[2] - c[2]) * nz) > PlanarTol)
+                { err = "the boundary is not flat (all corners must lie in one plane)"; return false; }
+            }
+
+            bool vertical = nz < VerticalNormalZ;
+            double[] u;
+            if (vertical)
+            {
+                double h = Math.Sqrt(nx * nx + ny * ny);
+                u = new double[] { -ny / h, nx / h, 0.0 };
+                if (u[0] < -1e-9 || (u[0] <= 1e-9 && u[1] < 0)) { u[0] = -u[0]; u[1] = -u[1]; }
+            }
+            else
+            {
+                double ul = Math.Sqrt(nz * nz + nx * nx);
+                u = new double[] { nz / ul, 0.0, -nx / ul };
+            }
+            double[] v = { ny * u[2] - nz * u[1], nz * u[0] - nx * u[2], nx * u[1] - ny * u[0] };
+            if (vertical && v[2] < 0)
+            {
+                v = new double[] { -v[0], -v[1], -v[2] }; // y is up; keep n = u x v
+                nx = -nx; ny = -ny; nz = -nz;
+            }
+            frame = new PlaneFrame { origin = c, u = u, v = v, n = new double[] { nx, ny, nz }, IsVertical = vertical };
+            return true;
+        }
+
+        public double[] Local(double x, double y, double z)
+        {
+            double dx = x - origin[0], dy = y - origin[1], dz = z - origin[2];
+            return new double[]
+            {
+                dx * u[0] + dy * u[1] + dz * u[2],
+                dx * v[0] + dy * v[1] + dz * v[2],
+                dx * n[0] + dy * n[1] + dz * n[2]
+            };
+        }
+
+        public AxisVM.RNode Local(AxisVM.RNode p)
+        {
+            double[] l = Local(p.x, p.y, p.z);
+            return new AxisVM.RNode { x = l[0], y = l[1], z = l[2] };
+        }
+
+        /// <summary>
+        /// A direction given in plan (from global X) as an angle within the panel's plane. On a sloped
+        /// panel it is lifted vertically onto the plane. A vertical panel has no such lift: a direction
+        /// mainly along it spans horizontally, one mainly into it spans up (the limit of a steep slope).
+        /// </summary>
+        public double LocalAngleDeg(double planAngleDeg)
+        {
+            double rad = planAngleDeg * Math.PI / 180.0;
+            double x = Math.Cos(rad), y = Math.Sin(rad);
+            if (IsVertical)
+                return Math.Abs(x * u[0] + y * u[1]) >= Math.Abs(x * n[0] + y * n[1]) - 1e-9 ? 0.0 : 90.0;
+            double z = -(n[0] * x + n[1] * y) / n[2];
+            return Math.Atan2(x * v[0] + y * v[1] + z * v[2], x * u[0] + y * u[1] + z * u[2]) * 180.0 / Math.PI;
+        }
+
+        /// <summary>
+        /// The in-plane angle of a 3D direction (projected onto the panel). False when the direction
+        /// is at right angles to the panel, e.g. global Z on a horizontal one.
+        /// </summary>
+        public bool TryVectorAngleDeg(double[] d, out double angleDeg)
+        {
+            double a = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
+            double b = d[0] * v[0] + d[1] * v[1] + d[2] * v[2];
+            double length = Math.Sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            angleDeg = Math.Atan2(b, a) * 180.0 / Math.PI;
+            return Math.Sqrt(a * a + b * b) > 1e-3 * length; // ~0.06 deg: a shallow roof still has an "up"
+        }
+
+        /// <summary>The global unit vector of an in-plane angle.</summary>
+        public double[] Direction(double localAngleDeg)
+        {
+            double rad = localAngleDeg * Math.PI / 180.0;
+            double a = Math.Cos(rad), b = Math.Sin(rad);
+            return new double[] { a * u[0] + b * v[0], a * u[1] + b * v[1], a * u[2] + b * v[2] };
+        }
     }
 
     /// <summary>
@@ -69,7 +194,9 @@ namespace AxisVM_plugin.Functions
         /// <param name="segments">every boundary segment of one bay / one panel contour.</param>
         /// <param name="toleranceDeg">max bend angle for two segments to count as one straight side.</param>
         /// <param name="notes">human-readable diagnostics are appended here.</param>
-        public static List<LogicalEdge> Build(IAxisVMModel model, List<ResolvedLine> segments, double toleranceDeg, List<string> notes)
+        /// <param name="frame">the panel's plane; edge angles are measured in it.</param>
+        public static List<LogicalEdge> Build(IAxisVMModel model, List<ResolvedLine> segments, double toleranceDeg, List<string> notes,
+            PlaneFrame frame)
         {
             List<LogicalEdge> edges = new List<LogicalEdge>();
             if (segments == null || segments.Count == 0) return edges;
@@ -147,13 +274,13 @@ namespace AxisVM_plugin.Functions
                     notes.Add(string.Format(
                         "Edge chain of {0} segment(s) is a loop or branches ({1} free end(s)); its segments were kept separate.",
                         members.Count, freeEnds.Count));
-                    foreach (int m in members) edges.Add(SingleSegmentEdge(model, segments[m]));
+                    foreach (int m in members) edges.Add(SingleSegmentEdge(model, segments[m], frame));
                     continue;
                 }
 
                 if (members.Count == 1)
                 {
-                    edges.Add(SingleSegmentEdge(model, segments[members[0]]));
+                    edges.Add(SingleSegmentEdge(model, segments[members[0]], frame));
                     continue;
                 }
 
@@ -163,7 +290,7 @@ namespace AxisVM_plugin.Functions
                 if (!WalkChain(segments, members, freeEnds[0], out ordered, out endNode))
                 {
                     notes.Add(string.Format("Edge chain of {0} segment(s) could not be walked end-to-end; its segments were kept separate.", members.Count));
-                    foreach (int m in members) edges.Add(SingleSegmentEdge(model, segments[m]));
+                    foreach (int m in members) edges.Add(SingleSegmentEdge(model, segments[m], frame));
                     continue;
                 }
 
@@ -175,7 +302,7 @@ namespace AxisVM_plugin.Functions
                     length += Distance(GetNode(model, seg.NodeId1), GetNode(model, seg.NodeId2));
                 }
                 edge.Length = length;
-                edge.AngleDeg = ChordAngleDeg(GetNode(model, edge.NodeA), GetNode(model, edge.NodeB));
+                edge.AngleDeg = ChordAngleDeg(frame.Local(GetNode(model, edge.NodeA)), frame.Local(GetNode(model, edge.NodeB)));
                 edges.Add(edge);
             }
 
@@ -224,7 +351,7 @@ namespace AxisVM_plugin.Functions
             return used.Count == members.Count;
         }
 
-        private static LogicalEdge SingleSegmentEdge(IAxisVMModel model, ResolvedLine seg)
+        private static LogicalEdge SingleSegmentEdge(IAxisVMModel model, ResolvedLine seg, PlaneFrame frame)
         {
             AxisVM.RNode a = GetNode(model, seg.NodeId1);
             AxisVM.RNode b = GetNode(model, seg.NodeId2);
@@ -232,7 +359,7 @@ namespace AxisVM_plugin.Functions
             {
                 NodeA = seg.NodeId1,
                 NodeB = seg.NodeId2,
-                AngleDeg = ChordAngleDeg(a, b),
+                AngleDeg = ChordAngleDeg(frame.Local(a), frame.Local(b)),
                 Length = Distance(a, b),
                 IsSimpleRun = true
             };

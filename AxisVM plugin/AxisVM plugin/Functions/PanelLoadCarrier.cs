@@ -8,7 +8,9 @@ namespace AxisVM_plugin.Functions
     /// Carries the loads of a load panel across its conversion to one-way panels.
     ///
     /// AxisVM has no typed getter for load panel loads: IAxisVMLoads.GetLoad returns the raw record
-    /// bytes. The layouts below were measured on AxisVM X8 (type library 18.100):
+    /// bytes. The layouts below were measured on AxisVM X8 (type library 18.100) and are the same on
+    /// AxisVM 2027, but 2027 reports other load types: 34 (ltDomainLinear, with the panel in
+    /// GetDomains_Surfaces_LoadPanels) for a whole-panel area load and 51 for a point load.
     ///
     ///   whole-panel area load (AddLoadPanelLinear)      LoadType -1, 120 bytes
     ///     int LoadCaseId @0, LoadPanelId @4, DistributionType @8, LoadDistributionType @12,
@@ -27,6 +29,8 @@ namespace AxisVM_plugin.Functions
     internal static class PanelLoadCarrier
     {
         private const int PanelLoadType = -1;
+        private const int AreaLoadType2027 = 34;    // also a domain's linear load: the panel list tells them apart
+        private const int PointLoadType2027 = 51;
         private const int PolyAreaLoadType = 0x21;
         private const int AreaRecordLength = 120;
         private const int PointRecordLength = 88;
@@ -65,7 +69,8 @@ namespace AxisVM_plugin.Functions
                 try { elem = model.Loads.get_ElementId(i); } catch { }
 
                 bool onPanelByList = PanelListContains(model, i, panelIdx);
-                bool onPanelById = type == PanelLoadType && elem == panelIdx;
+                bool onPanelById = ((type == PanelLoadType || type == PointLoadType2027) && elem == panelIdx) ||
+                                   (type == AreaLoadType2027 && onPanelByList);
                 if (!onPanelByList && !onPanelById) continue;
 
                 byte[] raw = ReadRecord(model, i);

@@ -785,6 +785,17 @@ namespace AxisVM_plugin.Core
         /// <summary><see cref="TryParseSpanAngle"/> result for "autolong": the shorter span turned 90 deg.</summary>
         public const int AutoLongerSpan = 3;
 
+        /// <summary>True for "z" or a vertical vector: span up a wall or a slope.</summary>
+        public static bool IsSpanUp(string value)
+        {
+            string k = (value ?? "").Trim().ToLowerInvariant();
+            if (k == "z") return true;
+            RhinoXyz v;
+            string err;
+            return k.IndexOf(',') >= 0 && TryParseDirection(k, out v, out err) &&
+                   Math.Abs(v.X) < 1e-12 && Math.Abs(v.Y) < 1e-12 && Math.Abs(v.Z) > 1e-12;
+        }
+
         public static bool TryParseSpanAngle(string value, out double angleDeg, out int legacyDir, out string err)
         {
             angleDeg = 0;

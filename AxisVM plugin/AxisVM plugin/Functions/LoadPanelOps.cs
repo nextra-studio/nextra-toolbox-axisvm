@@ -1088,16 +1088,32 @@ namespace AxisVM_plugin.Functions
         }
 
         /// <summary>
-        /// Panel loads report no ELoadType of their own (-1) and carry the panel index as ElementId. Domain,
-        /// beam and nodal loads all have a real type, so the pair identifies a panel load.
+        /// AxisVM X8 reports no load type for a panel load (-1) and carries the panel index as ElementId.
+        /// AxisVM 2027 reports 51 for a point load, and 34 (also a domain's linear load) for a whole-panel
+        /// area load, which is then told apart by the load's panel list.
         /// </summary>
         private static bool LoadSitsOnPanel(IAxisVMModel model, int loadIndex, int panelId)
         {
             try
             {
-                return (int)model.Loads.get_LoadType(loadIndex) == -1 && model.Loads.get_ElementId(loadIndex) == panelId;
+                int type = (int)model.Loads.get_LoadType(loadIndex);
+                if (type == -1 || type == 51) return model.Loads.get_ElementId(loadIndex) == panelId;
+                return type == 34 && LoadPanelsOf(model, loadIndex).Contains(panelId);
             }
             catch { return false; }
+        }
+
+        private static List<int> LoadPanelsOf(IAxisVMModel model, int loadIndex)
+        {
+            List<int> ids = new List<int>();
+            Array domains = null, surfaces = null, panels = null;
+            try
+            {
+                if (model.Loads.GetDomains_Surfaces_LoadPanels(loadIndex, out domains, out surfaces, out panels) <= 0) return ids;
+            }
+            catch { return ids; }
+            if (panels != null) foreach (object o in panels) ids.Add(Convert.ToInt32(o));
+            return ids;
         }
 
         /// <summary>Loads whose element is one of the given domains (any domain load type).</summary>
@@ -1112,7 +1128,7 @@ namespace AxisVM_plugin.Functions
                 try
                 {
                     string type = model.Loads.get_LoadType(i).ToString();
-                    if (type.StartsWith("ltDomain") && domains.Contains(model.Loads.get_ElementId(i))) count++;
+                    if (type.StartsWith("ltDomain") && domains.Contains(model.Loads.get_ElementId(i)) && LoadPanelsOf(model, i).Count == 0) count++;
                 }
                 catch { }
             }

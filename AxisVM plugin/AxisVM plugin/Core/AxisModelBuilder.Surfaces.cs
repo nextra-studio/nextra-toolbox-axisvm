@@ -302,7 +302,12 @@ namespace AxisVM_plugin.Core
             double angle;
             int legacy;
             string err;
-            if (AttributeParser.TryParseSpanAngle(spanText, out angle, out legacy, out err))
+            legacy = 0;
+            if (AttributeParser.IsSpanUp(spanText))
+            {
+                panelOpt.SpanVector = new double[] { 0, 0, 1 };
+            }
+            else if (AttributeParser.TryParseSpanAngle(spanText, out angle, out legacy, out err))
             {
                 panelOpt.UseSpanAngle = true;
                 panelOpt.SpanAngleDeg = angle;
@@ -321,14 +326,12 @@ namespace AxisVM_plugin.Core
                 // Auto: the shorter span of the panel's smallest enclosing rectangle - works for any
                 // outline, not only rectangles. "autolong" turns it 90 deg (the longer span).
                 bool longer = legacy == AttributeParser.AutoLongerSpan;
-                double auto;
-                if (ShortSpanAngle(s.Outer, out auto))
+                double[] auto;
+                if (AutoSpan(s.Outer, longer, out auto))
                 {
-                    if (longer) auto += 90.0;
-                    panelOpt.UseSpanAngle = true;
-                    panelOpt.SpanAngleDeg = auto;
-                    notes.Add(string.Format(CultureInfo.InvariantCulture, "{0}: one-way span direction (auto, {1} span) = {2:0.#} deg from global X.",
-                        s.Context, longer ? "longer" : "shorter", auto));
+                    panelOpt.SpanVector = auto;
+                    notes.Add(string.Format(CultureInfo.InvariantCulture, "{0}: one-way span direction (auto, {1} span) = ({2:0.##}, {3:0.##}, {4:0.##}).",
+                        s.Context, longer ? "longer" : "shorter", auto[0], auto[1], auto[2]));
                 }
             }
 
@@ -445,19 +448,28 @@ namespace AxisVM_plugin.Core
         }
 
         /// <summary>
-        /// The direction of the shorter side of the smallest-area rectangle around the outline
-        /// (projected on the global XY plane), in degrees from +X. For a rectangle this is simply its
-        /// short side; for an L-shape or a trapezoid it is the narrow direction of the whole panel.
-        /// The optimal rectangle always has a side parallel to one of the outline's edges, so trying
-        /// every edge direction is exact.
+        /// The direction of the shorter side (or, with <paramref name="longer"/>, the longer side) of
+        /// the smallest-area rectangle around the outline, measured in the outline's own plane so a
+        /// slope does not shorten it, as a global 3D unit vector.
+        /// For a rectangle this is simply its short side; for an L-shape or a trapezoid it is the
+        /// narrow direction of the whole panel. The optimal rectangle always has a side parallel to
+        /// one of the outline's edges, so trying every edge direction is exact.
         /// </summary>
-        internal static bool ShortSpanAngle(List<double[]> rawOutline, out double angleDeg)
+        internal static bool AutoSpan(List<double[]> rawOutline, bool longer, out double[] direction)
         {
-            angleDeg = 0;
+            direction = null;
+            double angleDeg = 0;
             if (rawOutline == null || rawOutline.Count < 3) return false;
 
             // The minimum rectangle has a side on a CONVEX HULL edge (not necessarily an outline edge
             // of a concave panel), so search the hull. Same rule as the Rhino preview (SpanTools).
+            // A warped outline has no plane: it is measured in plan.
+            PlaneFrame frame;
+            string err;
+            if (PlaneFrame.TryCreate(rawOutline, out frame, out err))
+                rawOutline = rawOutline.ConvertAll(p => frame.Local(p[0], p[1], p[2]));
+            else frame = null;
+
             List<double[]> outline = ConvexHullXY(rawOutline);
             if (outline.Count < 3) return false;
 
@@ -489,7 +501,11 @@ namespace AxisVM_plugin.Core
                 double sx = wu <= wv ? ux : -uy, sy = wu <= wv ? uy : ux;
                 angleDeg = Math.Atan2(sy, sx) * 180.0 / Math.PI;
             }
-            return found && bestArea > 1e-12;
+            if (!found || bestArea <= 1e-12) return false;
+            if (longer) angleDeg += 90.0;
+            double rad = angleDeg * Math.PI / 180.0;
+            direction = frame != null ? frame.Direction(angleDeg) : new double[] { Math.Cos(rad), Math.Sin(rad), 0 };
+            return true;
         }
 
         /// <summary>Andrew's monotone chain on the XY projection; counter-clockwise, no repeated point.</summary>

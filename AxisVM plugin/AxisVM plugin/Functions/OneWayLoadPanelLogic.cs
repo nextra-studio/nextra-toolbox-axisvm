@@ -11,8 +11,7 @@ namespace AxisVM_plugin.Functions
     ///
     ///   - load panels selected: each panel is rebuilt as one-way panel(s) on the members under its
     ///     outline, and the loads that were on it are carried over;
-    ///   - only lines selected: every closed boundary in the selection gets new one-way panel(s),
-    ///     optionally with an area load.
+    ///   - only lines selected: every closed boundary in the selection gets new one-way panel(s).
     ///
     /// The geometry (support / edge-beam classification, edge-strip split) is the shared
     /// <see cref="OneWayPanelBuilder"/>; outlines are resolved onto existing members by
@@ -52,7 +51,7 @@ namespace AxisVM_plugin.Functions
                     ? string.Format("{0} load panel(s) selected - they are rebuilt as one-way panels and keep their loads.", panelUids.Count)
                     : string.Format("{0} line(s) selected, forming {1} boundary(ies) - new one-way panels are created.", lines.Count, groups.Count);
 
-                using (OneWayLoadPanelForm form = new OneWayLoadPanelForm(convert, selection, LoadCaseNames(model)))
+                using (OneWayLoadPanelForm form = new OneWayLoadPanelForm(convert, selection))
                 {
                     if (form.ShowDialog() != DialogResult.OK) return 1;
 
@@ -63,7 +62,7 @@ namespace AxisVM_plugin.Functions
                     try
                     {
                         if (convert) ConvertPanels(model, panelUids, opt, stats);
-                        else CreateFromLines(model, groups, opt, form.ApplyLoad, form.LoadCaseId, form.LoadValue, stats);
+                        else CreateFromLines(model, groups, opt, stats);
                     }
                     finally
                     {
@@ -91,8 +90,7 @@ namespace AxisVM_plugin.Functions
         // Lines -> new panels
         // ==================================================================
 
-        private static void CreateFromLines(IAxisVMModel model, List<List<ResolvedLine>> groups, OneWayPanelOptions opt,
-            bool applyLoad, int loadCaseId, double q, RunStats stats)
+        private static void CreateFromLines(IAxisVMModel model, List<List<ResolvedLine>> groups, OneWayPanelOptions opt, RunStats stats)
         {
             // Splitting for edge strips renumbers lines: remember each group by UID.
             List<List<int>> groupUids = new List<List<int>>();
@@ -125,22 +123,6 @@ namespace AxisVM_plugin.Functions
                 stats.Done++;
                 stats.PanelsCreated += made.Count;
                 CheckReceivers(model, made, label, stats.Notes);
-
-                if (applyLoad)
-                {
-                    PanelLoadCarrier.CarriedLoad load = new PanelLoadCarrier.CarriedLoad
-                    {
-                        Kind = PanelLoadCarrier.Kind.Area,
-                        LoadCaseId = loadCaseId,
-                        DistributionType = (int)EDistributionType.dtGlobal,
-                        LoadDistributionType = (int)ELoadDistributionType.ldtConst,
-                        Component = (int)EAxis.aZ
-                    };
-                    load.P[2] = -q; // q is entered as a downward load
-                    int applied = PanelLoadCarrier.Reapply(model, new List<PanelLoadCarrier.CarriedLoad> { load }, made, label, stats.Notes);
-                    stats.LoadsApplied += applied;
-                    if (applied == 0) stats.LoadsLost++;
-                }
             }
         }
 
@@ -173,7 +155,7 @@ namespace AxisVM_plugin.Functions
                 return;
             }
 
-            string invalid = opt.Validate() ?? OneWayPanelBuilder.ValidateBoundary(model, outline.Segments);
+            string invalid = OneWayPanelBuilder.ValidateBoundary(model, outline.Segments, opt);
             if (invalid != null)
             {
                 PanelBoundaryResolver.DeleteCreatedLines(model, outline);
@@ -352,20 +334,6 @@ namespace AxisVM_plugin.Functions
         private static bool IsPlain(IAxisVMModel model, int lineId)
         {
             try { return model.Lines.Item[lineId].LineType == ELineType.ltSimpleLine; } catch { return false; }
-        }
-
-        private static List<string> LoadCaseNames(IAxisVMModel model)
-        {
-            List<string> names = new List<string>();
-            int count = 0;
-            try { count = model.LoadCases.Count; } catch { }
-            for (int i = 1; i <= count; i++)
-            {
-                string name = null;
-                try { name = model.LoadCases.get_Name(i); } catch { }
-                names.Add(string.IsNullOrEmpty(name) ? "Load case " + i : name);
-            }
-            return names;
         }
 
         private static string Headline(bool convert, RunStats s)
