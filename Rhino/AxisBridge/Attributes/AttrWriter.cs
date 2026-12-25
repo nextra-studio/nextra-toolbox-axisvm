@@ -27,7 +27,7 @@ namespace AxisBridge.Attributes
             foreach (RhinoObject obj in objects)
             {
                 if (obj == null) continue;
-                ObjectAttributes a = obj.Attributes;
+                ObjectAttributes a = obj.Attributes.Duplicate();   // written with ModifyAttributes: Rhino cannot undo CommitChanges
 
                 // 1. Scalars
                 foreach (KeyValuePair<string, string> kv in edit.Scalars)
@@ -59,8 +59,7 @@ namespace AxisBridge.Attributes
                 // 4. Stamp GUID
                 a.SetUserString(AxKeys.Guid, obj.Id.ToString());
 
-                obj.CommitChanges();
-                changed++;
+                if (doc.Objects.ModifyAttributes(obj, a, true)) changed++;
             }
 
             doc.Views.Redraw();
@@ -120,8 +119,8 @@ namespace AxisBridge.Attributes
                 if (string.Equals(have, want, StringComparison.OrdinalIgnoreCase)) continue;
 
                 if (!string.IsNullOrEmpty(have)) stale++;
-                obj.Attributes.SetUserString(AxKeys.Guid, want);
-                obj.CommitChanges();
+                ObjectAttributes a = obj.Attributes.Duplicate(); a.SetUserString(AxKeys.Guid, want);
+                doc.Objects.ModifyAttributes(obj, a, true);
                 stamped++;
             }
 
@@ -136,11 +135,12 @@ namespace AxisBridge.Attributes
             {
                 if (obj == null) continue;
 
-                foreach (string key in KeysOf(obj.Attributes))
+                ObjectAttributes a = obj.Attributes.Duplicate();
+                foreach (string key in KeysOf(a))
                     if (key.StartsWith(AxKeys.Prefix, StringComparison.OrdinalIgnoreCase))
-                        obj.Attributes.DeleteUserString(key);
+                        a.DeleteUserString(key);
 
-                obj.CommitChanges();
+                doc.Objects.ModifyAttributes(obj, a, true);
             }
 
             doc.Views.Redraw();

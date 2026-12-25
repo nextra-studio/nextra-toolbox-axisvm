@@ -135,7 +135,7 @@ namespace AxisBridge.UI
             Controls.Add(page);
             Controls.Add(Theme.Separator());
             Controls.Add(bar);
-            Controls.Add(Theme.Header("AxVisualize", "Display only - nothing is added to the model"));
+            Controls.Add(Theme.Header("show", "AxVisualize", "Display only - nothing is added to the model"));
 
             Load += (s, e) => { FillLists(); conduit.Start(); };
             FormClosed += (s, e) =>
@@ -230,7 +230,7 @@ namespace AxisBridge.UI
 
         private static Label SectionLabel(string text)
         {
-            return new Label { Text = text, Font = Theme.Bold, ForeColor = Theme.Accent, AutoSize = true, Margin = new Padding(0, 10, 0, 4) };
+            return new Label { Text = text, Font = Theme.Bold, ForeColor = Nextra.Ui.Kit.Ink, AutoSize = true, Margin = new Padding(0, 10, 0, 4) };
         }
 
         private static CheckBox Check(string text, bool value, Action<bool> set)

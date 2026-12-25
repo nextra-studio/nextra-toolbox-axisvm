@@ -1,4 +1,5 @@
 using System;
+using Nextra.Ui;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -53,7 +54,7 @@ internal static class TimberSlsShow
         form.Shown += delegate
         {
             BindingFlags np = BindingFlags.NonPublic | BindingFlags.Instance;
-            TabControl tabs = (TabControl)typeof(TimberSlsForm).GetField("tabs", np).GetValue(form);
+            KitTabs tabs = (KitTabs)typeof(TimberSlsForm).GetField("tabs", np).GetValue(form);
             typeof(TimberSlsForm).GetMethod("RunCheck", np).Invoke(form, null);
             if (shots != null)
             {

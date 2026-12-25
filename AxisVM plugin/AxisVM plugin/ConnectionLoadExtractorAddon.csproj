@@ -38,6 +38,11 @@
       <HintPath>$(AxisVMDir)\Interop.AxisVM.FW4.dll</HintPath>
       <EmbedInteropTypes>True</EmbedInteropTypes>
     </Reference>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="WindowsFormsIntegration" />
+    <Reference Include="System.Xaml" />
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
@@ -50,6 +55,10 @@
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Core\ModelScene.cs" />
+    <Compile Include="Core\ResultLevels.cs" />
+    <Compile Include="..\..\Shared\Ui\Kit.cs"><Link>UI\Kit.cs</Link></Compile>
+    <Compile Include="..\..\Shared\Ui\View3D.cs"><Link>UI\View3D.cs</Link></Compile>
     <Compile Include="Addons\ConnectionLoadExtractorAddon.cs" />
     <Compile Include="UI\ConnectionLoadExtractorForm.cs">
       <SubType>Form</SubType>
@@ -59,12 +68,12 @@
     </Compile>
     <Compile Include="Functions\ConnectionLoadExtractorFunction.cs" />
     <Compile Include="Functions\AxisTriadDrawer.cs" />
-    <Compile Include="UI\AxisPreviewControl.cs">
+    <Compile Include="UI\ConnectionScene.cs">
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="Core\ConnectionLoadMath.cs" />
     <Compile Include="Core\AddonIcons.cs" />
-    <Compile Include="UI\Theme.cs" />
+    <Compile Include="Core\AxisVMLibrary.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

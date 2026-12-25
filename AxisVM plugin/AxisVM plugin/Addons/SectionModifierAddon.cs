@@ -9,6 +9,8 @@ namespace AxisVM_plugin.Addons
 {
     public class SectionModifierAddon : IAxisVMDotNetAddonPluginInterface_v1_0
     {
+        static SectionModifierAddon() { AxisVM_plugin.Core.AxisVMLibrary.UseTheRunningOne(); }
+
         public int Version { get { return 1; } }
         public int SubVersion { get { return 0; } }
 

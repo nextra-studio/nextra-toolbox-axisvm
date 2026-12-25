@@ -1,0 +1,856 @@
+{
+ "rhino-attributes": {
+  "group": "Rhino and AxisVM",
+  "title": "Give Rhino geometry its structure",
+  "sub": "AxPoint, AxLine and AxDomain in Rhino",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-point",
+   "rhino-line",
+   "rhino-domain"
+  ],
+  "hook": "result",
+  "steps": {
+   "geometry": [
+    "Plain Rhino geometry",
+    "Points, lines and surfaces, drawn in Rhino."
+   ],
+   "select": [
+    "Select what is the same",
+    "Select everything that gets the same properties."
+   ],
+   "open": [
+    "Run the command: the dialog opens",
+    "AxPoint for points, AxLine for lines, AxDomain for surfaces."
+   ],
+   "support": [
+    "Supports",
+    "Points: a fixed support at every column foot."
+   ],
+   "result": [
+    "See it in the model",
+    "This is what AxisVM will get."
+   ],
+   "section": [
+    "Material and section",
+    "Lines: beam, rib, truss, spring or link, with its section."
+   ],
+   "select-beams": [
+    "Then the beams",
+    "Now the beams."
+   ],
+   "load-row": [
+    "Loads, one row per load",
+    "Add a row for each load and load case."
+   ],
+   "thickness": [
+    "Thickness and material",
+    "Surfaces: a slab with its thickness, or a load panel."
+   ],
+   "select-roof": [
+    "The roof becomes a load panel",
+    "The roof only passes on load: a one-way load panel."
+   ],
+   "span": [
+    "Choose the span direction",
+    "Choose the direction it spans in."
+   ],
+   "apply": [
+    "Press Apply",
+    "Press Apply."
+   ]
+  }
+ },
+ "rhino-library": {
+  "group": "Rhino and AxisVM",
+  "title": "One library per file",
+  "sub": "AxLibrary: materials, sections and load cases",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-library"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": [
+    "A Rhino model with structure",
+    "Every element refers to names in a library."
+   ],
+   "materials": [
+    "Materials",
+    "Materials: add your own, or take them from the AxisVM catalogue."
+   ],
+   "sections": [
+    "Cross-sections",
+    "Sections: catalogue profiles, or your own sizes in mm."
+   ],
+   "cases": [
+    "Load cases",
+    "Load cases: the same names are made in AxisVM."
+   ],
+   "ok": [
+    "Press OK",
+    "It is saved inside the Rhino file."
+   ],
+   "result": [
+    "Ready to use",
+    "The names are now in every dialog."
+   ]
+  }
+ },
+ "rhino-visualize": {
+  "group": "Rhino and AxisVM",
+  "title": "Check before you export",
+  "sub": "AxVisualize shows the structure in Rhino",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-visualize"
+  ],
+  "hook": "dead",
+  "steps": {
+   "model": [
+    "The Rhino model",
+    "Is everything right? Run AxVisualize."
+   ],
+   "open": [
+    "Choose what to show",
+    "Tick what you want to see."
+   ],
+   "supports": [
+    "Supports and span directions",
+    "Supports, and the span of each load panel."
+   ],
+   "loads": [
+    "Loads, case by case",
+    "Choose a load case."
+   ],
+   "dead": [
+    "Loads, case by case",
+    "The dead load on the slab."
+   ],
+   "snow": [
+    "Loads, case by case",
+    "The snow on the roof."
+   ],
+   "info": [
+    "Type, section and material",
+    "Or the type, section and material of every element."
+   ],
+   "off": [
+    "Display only",
+    "It is display only. Nothing is added to your model."
+   ]
+  }
+ },
+ "rhino-tidy": {
+  "group": "Rhino and AxisVM",
+  "title": "Copy properties, keep it tidy",
+  "sub": "AxPickup, AxLayerTidyUp, AxUpdateGuid and AxClear",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-pickup",
+   "rhino-tidy"
+  ],
+  "hook": "result",
+  "steps": {
+   "source": [
+    "AxPickup: pick the example",
+    "One beam is right. Pick it with AxPickup."
+   ],
+   "tick": [
+    "Tick what to copy",
+    "Tick what to copy: section, material, loads and more."
+   ],
+   "targets": [
+    "Pick the others",
+    "Then pick the beams that should get it."
+   ],
+   "result": [
+    "Same section on all of them",
+    "Done, for all of them at once."
+   ],
+   "after": [
+    "AxLayerTidyUp sorts the layers",
+    "AxLayerTidyUp puts each element on a layer by type and section."
+   ],
+   "copied": [
+    "Copied something?",
+    "Copies share the id of the original."
+   ],
+   "guid": [
+    "AxUpdateGuid gives new ids",
+    "AxUpdateGuid gives each copy its own id."
+   ],
+   "cleared": [
+    "AxClear takes it off again",
+    "AxClear removes the structure, the geometry stays."
+   ]
+  }
+ },
+ "rhino-to-axisvm": {
+  "group": "Rhino and AxisVM",
+  "title": "From Rhino to AxisVM",
+  "sub": "AxExport, then Rhino import",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-export",
+   "rhino-import"
+  ],
+  "hook": "deflection",
+  "steps": {
+   "model": [
+    "In Rhino: run AxExport",
+    "Run AxExport in Rhino and save the file."
+   ],
+   "exported": [
+    "In Rhino: run AxExport",
+    "All points, lines and surfaces with a structure are in the file."
+   ],
+   "open": [
+    "In AxisVM: open Rhino import",
+    "In AxisVM, open Rhino import and choose the file."
+   ],
+   "units": [
+    "Check the units",
+    "Under more options: check the unit of length."
+   ],
+   "dry": [
+    "Not sure? Try a dry run",
+    "A dry run only tells what would be made."
+   ],
+   "load": [
+    "Load",
+    "The button counts the objects. Press it."
+   ],
+   "report": [
+    "Read the report",
+    "The window counts everything, and lists problems."
+   ],
+   "result": [
+    "The model is in AxisVM",
+    "Members, slabs, load panels and supports are there."
+   ],
+   "loads": [
+    "With its loads",
+    "So are the load cases and the loads."
+   ],
+   "deflection": [
+    "Ready to calculate",
+    "Make the mesh and calculate."
+   ]
+  }
+ },
+ "rhino-link": {
+  "group": "Rhino and AxisVM",
+  "title": "Live link: changes go both ways",
+  "sub": "AxLink in Rhino, Rhino import in AxisVM",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-link-send",
+   "rhino-link",
+   "rhino-link-load"
+  ],
+  "hook": "after",
+  "steps": {
+   "model": [
+    "Start in Rhino",
+    "A Rhino model with its structure."
+   ],
+   "send": [
+    "Send",
+    "Run AxLink: send to AxisVM through one shared file."
+   ],
+   "load": [
+    "AxisVM: Load from Rhino",
+    "In AxisVM, load that same file."
+   ],
+   "loaded": [
+    "The model in AxisVM",
+    "The model is in AxisVM."
+   ],
+   "changed": [
+    "Change something in AxisVM",
+    "Here a beam gets a new section, and a brace is added."
+   ],
+   "report": [
+    "Read the report",
+    "The report shows what changed."
+   ],
+   "before": [
+    "Back in Rhino",
+    "Rhino still shows the old beam."
+   ],
+   "status": [
+    "Rhino: Load from AxisVM",
+    "Run AxLink again: load from AxisVM."
+   ],
+   "after": [
+    "Both models are the same again",
+    "The new section and the brace are in Rhino too."
+   ]
+  }
+ },
+ "grasshopper": {
+  "group": "Rhino and AxisVM",
+  "title": "Model on the Grasshopper canvas",
+  "sub": "Choose, send, and read the results",
+  "icon": "RhinoImport",
+  "scenes": [
+   "gh-first"
+  ],
+  "hook": "example",
+  "steps": {
+   "start": [
+    "Start Here",
+    "Place Start Here, and click Place the example."
+   ],
+   "example": [
+    "A complete model",
+    "A complete model appears."
+   ],
+   "section": [
+    "Choose from lists",
+    "Choose the material and the section on the component."
+   ],
+   "support": [
+    "Supports",
+    "Points get a support."
+   ],
+   "model": [
+    "Model",
+    "Model collects everything, and reports what is missing."
+   ],
+   "send": [
+    "Send",
+    "Press Send. AxisVM loads the file."
+   ],
+   "results": [
+    "Results come back",
+    "The results come back to the same canvas."
+   ],
+   "change": [
+    "Change and send again",
+    "Change something, and send again."
+   ]
+  }
+ },
+ "timber-sls": {
+  "group": "Results",
+  "title": "Timber floors: deflection and vibration",
+  "sub": "Timber SLS check, work in progress",
+  "icon": "TimberSls",
+  "scenes": [
+   "timber-sls"
+  ],
+  "hook": "model",
+  "steps": {
+   "model": [
+    "A timber floor",
+    "Timber joists with dead load and live load."
+   ],
+   "select": [
+    "Calculate, then select the joists",
+    "Calculate first, then select the joists."
+   ],
+   "open": [
+    "Add them as floor or roof",
+    "Add the selection as floor or as roof."
+   ],
+   "loads": [
+    "Check the load cases",
+    "The load cases come from the model, with their factors."
+   ],
+   "deflection": [
+    "Choose the limits",
+    "Choose the deflection limits."
+   ],
+   "vibration": [
+    "Vibration of the floor",
+    "Fill in the floor for the vibration check."
+   ],
+   "run": [
+    "Run check",
+    "Press Run check."
+   ],
+   "results": [
+    "Every joist, every limit",
+    "Results for each joist, in the table and in 3D. Work in progress: check them yourself."
+   ]
+  }
+ },
+ "one-way-create": {
+  "group": "Load panels",
+  "title": "One-way load panels",
+  "sub": "From a beam grid to loaded panels, in one go",
+  "icon": "OneWayLoadPanel",
+  "scenes": [
+   "one-way-create"
+  ],
+  "hook": "moment",
+  "steps": {
+   "model": [
+    "Start from a floor of beams",
+    "A steel floor: beams, columns, no load panels yet."
+   ],
+   "select": [
+    "Select the beams around the floor",
+    "Select the beams that surround the floor."
+   ],
+   "open": [
+    "Choose the span direction",
+    "Automatic, short span: the load goes to the long edges."
+   ],
+   "long": [
+    "Choose the span direction",
+    "Or the long span, or along X, Y, or your own angle."
+   ],
+   "strips": [
+    "Edge strips keep the end beams honest",
+    "Edge strips give the end beams half a joist spacing of load."
+   ],
+   "spacing": [
+    "Edge strips keep the end beams honest"
+   ],
+   "ok": [
+    "Create the panels",
+    "Press Create. The bay gets one panel and two edge strips."
+   ],
+   "report": [
+    "Read what was made",
+    "The report says what was made, and what was not."
+   ],
+   "result": [
+    "One floor panel and two edge strips",
+    "Three load panels, each with its span direction set."
+   ],
+   "load": [
+    "Put a load on them",
+    "Now add a floor load as usual."
+   ],
+   "moment": [
+    "Run the analysis",
+    "The beams carry it. The reactions add up to load times area."
+   ]
+  }
+ },
+ "one-way-convert": {
+  "group": "Load panels",
+  "title": "Turn panels one-way, also on a slope",
+  "sub": "Existing load panels keep their load",
+  "icon": "OneWayLoadPanel",
+  "scenes": [
+   "one-way-convert"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": [
+    "A sloped roof with load panels",
+    "Three roof panels with snow. The load goes to all four edges."
+   ],
+   "select": [
+    "Select the panels",
+    "Select the load panels."
+   ],
+   "open": [
+    "Choose a direction",
+    "Pick the span direction: along X, for example."
+   ],
+   "up": [
+    "Up the slope",
+    "Up slope: the roof spans from eaves to ridge."
+   ],
+   "ok": [
+    "Convert",
+    "The button counts the panels. Press it."
+   ],
+   "report": [
+    "What was done",
+    "The window says what changed, and shows it in 3D."
+   ],
+   "result": [
+    "Only eaves and ridge carry the snow",
+    "The rafters are free now, and the total snow load is the same."
+   ]
+  }
+ },
+ "panel-convert": {
+  "group": "Load panels",
+  "title": "Load panel to slab, and back",
+  "sub": "Load panel tools",
+  "icon": "LoadPanelTools",
+  "scenes": [
+   "panel-convert"
+  ],
+  "hook": "domains",
+  "steps": {
+   "model": [
+    "Two load panels",
+    "Two load panels on a steel frame."
+   ],
+   "select": [
+    "Select them",
+    "Select the load panels."
+   ],
+   "open": [
+    "Panel to domain",
+    "Choose Panel to domain. The picture shows what will happen."
+   ],
+   "delete": [
+    "Panel to domain",
+    "Tick Delete the original to replace the panels."
+   ],
+   "ok": [
+    "Create the domains",
+    "Press Create."
+   ],
+   "domains": [
+    "Now they are slabs",
+    "Two slab domains. Check thickness and material."
+   ],
+   "select-domains": [
+    "The other way round",
+    "The other way: select the domains."
+   ],
+   "delete2": [
+    "Domain to panel",
+    "Delete the domains afterwards, or keep both."
+   ],
+   "panels": [
+    "Load panels again",
+    "And they are load panels again."
+   ],
+   "open2": [
+    "Domain to panel",
+    "Choose Domain to panel."
+   ]
+  }
+ },
+ "panel-split": {
+  "group": "Load panels",
+  "title": "Split and merge load panels",
+  "sub": "Load panel tools",
+  "icon": "LoadPanelTools",
+  "scenes": [
+   "panel-split"
+  ],
+  "hook": "split",
+  "steps": {
+   "model": [
+    "One panel, two lines across it",
+    "One large load panel, with two lines drawn across it."
+   ],
+   "select": [
+    "Select the panel and the lines",
+    "Select the panel together with the cutting lines."
+   ],
+   "open": [
+    "Split",
+    "Choose Split."
+   ],
+   "ok": [
+    "Press the button",
+    "The button says what it will do. Press it."
+   ],
+   "split": [
+    "Three panels, load included",
+    "Three panels. The load is copied to each."
+   ],
+   "select-merge": [
+    "Merge them again",
+    "To merge, select panels that touch."
+   ],
+   "merged": [
+    "One panel again",
+    "One panel again, with its load."
+   ],
+   "open2": [
+    "Merge",
+    "Choose Merge."
+   ]
+  }
+ },
+ "end-pins": {
+  "group": "Members",
+  "title": "Hinges at the ends of beams",
+  "sub": "End pin assignment",
+  "icon": "EndPinAssign",
+  "scenes": [
+   "end-pins"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": [
+    "A rigid steel frame",
+    "Every beam end is rigid."
+   ],
+   "select": [
+    "Select the beams",
+    "Select beams. A row of lines counts as one beam."
+   ],
+   "open": [
+    "Open End pins",
+    "Open End pins. The picture shows your beams."
+   ],
+   "type": [
+    "Hinge or spring",
+    "Hinge turns freely. Spring turns with a stiffness."
+   ],
+   "target": [
+    "Which ends?",
+    "Both ends, only the start, or only the end."
+   ],
+   "ok": [
+    "Release the ends",
+    "The button counts the ends. Press it."
+   ],
+   "result": [
+    "Hinges at the outer ends only",
+    "Hinges at the outer ends. The joints in between stay rigid."
+   ],
+   "report": [
+    "See where the hinges are",
+    "The window shows every hinge in 3D."
+   ]
+  }
+ },
+ "end-pins-spring": {
+  "group": "Members",
+  "title": "Semi-rigid beam ends",
+  "sub": "End pin assignment with a spring",
+  "icon": "EndPinAssign",
+  "scenes": [
+   "end-pins-spring"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": [
+    "A rigid steel frame",
+    "The same tool makes semi-rigid ends."
+   ],
+   "select": [
+    "Select the beams",
+    "Select a row of beams."
+   ],
+   "type": [
+    "Choose Spring",
+    "Choose Spring."
+   ],
+   "stiffness": [
+    "Type the stiffness",
+    "Type the spring stiffness in kNm/rad."
+   ],
+   "start": [
+    "Only at the start",
+    "This time only at the start of the row."
+   ],
+   "ok": [
+    "Release the ends",
+    "Press the button."
+   ],
+   "result": [
+    "A spring at one end",
+    "A spring at the start. The far end stays rigid."
+   ],
+   "report": [
+    "See where the spring is",
+    "The window shows the spring in 3D."
+   ]
+  }
+ },
+ "section-modifier": {
+  "group": "Members",
+  "title": "Change width or depth",
+  "sub": "Section modifier for rectangular sections",
+  "icon": "SectionModifier",
+  "scenes": [
+   "section-modifier"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": [
+    "A timber floor",
+    "A timber floor with rectangular joists."
+   ],
+   "select": [
+    "Select the joists",
+    "Select the joists."
+   ],
+   "open": [
+    "Open Section modifier",
+    "Fill in only what should change. The rest stays as it is."
+   ],
+   "value": [
+    "Type the new size",
+    "Type the new depth: 280 mm."
+   ],
+   "ok": [
+    "Change the joists",
+    "The button counts the lines that will change. Press it."
+   ],
+   "result": [
+    "All joists are deeper",
+    "Done. Hinges and service class are kept, steel profiles are skipped."
+   ],
+   "report": [
+    "What was done",
+    "The window lists what changed, and what was skipped."
+   ]
+  }
+ },
+ "reaction-transfer": {
+  "group": "Results",
+  "title": "Reactions to the next model",
+  "sub": "Reaction transfer: upper floors to foundation",
+  "icon": "ReactionTransfer",
+  "scenes": [
+   "reaction-transfer"
+  ],
+  "hook": "reactions",
+  "steps": {
+   "model": [
+    "A model of the upper floors",
+    "The upper floors, with their load."
+   ],
+   "reactions": [
+    "Run the analysis",
+    "Run the analysis. These are the support reactions."
+   ],
+   "select": [
+    "Select the supports",
+    "Select the supports to transfer."
+   ],
+   "open": [
+    "Open Reaction transfer",
+    "Send them to a new model, or add them to an existing one."
+   ],
+   "file": [
+    "Choose the results",
+    "Linear, nonlinear or an envelope."
+   ],
+   "supports": [
+    "Keep the supports too?",
+    "The supports can come along."
+   ],
+   "ok": [
+    "Transfer",
+    "Press Transfer."
+   ],
+   "result": [
+    "The reactions are now loads",
+    "Each reaction is a point load in the new model, sign turned."
+   ]
+  }
+ },
+ "connection-loads": {
+  "group": "Results",
+  "title": "Design forces for a connection",
+  "sub": "Connection load extractor",
+  "icon": "ConnectionLoadExtractor",
+  "scenes": [
+   "connection-loads"
+  ],
+  "hook": "model",
+  "steps": {
+   "model": [
+    "A frame with load combinations",
+    "A calculated frame with load combinations."
+   ],
+   "select": [
+    "Select the member at the joint",
+    "Select the member, or the joint and its members."
+   ],
+   "open": [
+    "Choose the combinations",
+    "Tick the combinations that count."
+   ],
+   "axes": [
+    "In which directions?",
+    "Choose the axes: local, global or turned."
+   ],
+   "ok": [
+    "Find the governing loads",
+    "Press Find governing loads."
+   ],
+   "tab Summary": [
+    "The governing combinations",
+    "The summary: which combination governs each force."
+   ]
+  }
+ },
+ "results": {
+  "group": "Results",
+  "title": "Every result, and back to Rhino",
+  "sub": "Results: tables and 3D in AxisVM, colours in Rhino",
+  "icon": "Results",
+  "scenes": [
+   "results",
+   "rhino-results-film"
+  ],
+  "hook": "slab",
+  "steps": {
+   "model": [
+    "A calculated model",
+    "A building from Rhino, calculated in AxisVM."
+   ],
+   "open": [
+    "Open Results",
+    "Open Results. Pick what to see: here the forces in the members."
+   ],
+   "case": [
+    "Choose the load case",
+    "One load case, or the largest of all."
+   ],
+   "reactions": [
+    "Support reactions",
+    "Support reactions, in the table and on the model."
+   ],
+   "slabs": [
+    "Forces in the slabs",
+    "Forces, stresses and strains in the slabs."
+   ],
+   "deflection": [
+    "Displacements",
+    "How far everything moves."
+   ],
+   "largest": [
+    "The largest of all load cases",
+    "The largest value of all load cases, and which one gives it."
+   ],
+   "send": [
+    "Send to Rhino",
+    "Press Send to Rhino."
+   ],
+   "choose": [
+    "Choose what to send",
+    "Tick the results to send."
+   ],
+   "write": [
+    "Choose what to send",
+    "Press the button to write the file."
+   ],
+   "before": [
+    "Back in Rhino",
+    "In Rhino, run AxResults."
+   ],
+   "window": [
+    "The same window in Rhino",
+    "The same table opens in Rhino."
+   ],
+   "moments": [
+    "On the Rhino model",
+    "Bending moments on your own Rhino model."
+   ],
+   "slab": [
+    "On the Rhino model",
+    "Bending of the slab."
+   ],
+   "supports": [
+    "On the Rhino model",
+    "The support reactions."
+   ],
+   "moved": [
+    "On the Rhino model",
+    "And the displacements."
+   ]
+  }
+ }
+}

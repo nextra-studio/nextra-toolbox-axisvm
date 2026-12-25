@@ -28,6 +28,12 @@ namespace AxisVM_plugin.Core
         /// <summary>Where the JSON came from, used to place the id-map sidecar if one is needed.</summary>
         public string SourcePath = "";
 
+        /// <summary>The mark this file's objects carry in the model (AxisModelBuilder.ResolveKey); empty = the file name.</summary>
+        public string LinkKey = "";
+
+        /// <summary>Rhino's library materials and sections as last loaded (LibrarySignatures); null = not known.</summary>
+        public Dictionary<string, string> PreviousLibrary;
+
         /// <summary>
         /// Update an earlier import of the same file: first delete everything it created (found by the
         /// RhinoLink mark, see AxisModelBuilder.Link.cs), then build as usual.
@@ -89,6 +95,8 @@ namespace AxisVM_plugin.Core
 
         /// <summary>Load panels built, UID -> the Rhino surface (the link file keeps it: panels carry no attachments).</summary>
         public readonly Dictionary<int, string> PanelGuids = new Dictionary<int, string>();
+        /// <summary>Rhino objects AxisVM took only in part (a refused load, support, opening...): the next "only changes" load tries them again.</summary>
+        public readonly HashSet<string> Incomplete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -328,6 +336,13 @@ namespace AxisVM_plugin.Core
             model.EndUpdate();
         }
 
+        /// <summary>Reports something AxisVM refused on an object and remembers that the object is not complete in the model.</summary>
+        private void Fail(RhinoEntity src, string note)
+        {
+            stats.Incomplete.Add(src.Guid);
+            notes.Add(note);
+        }
+
         private void RunSteps()
         {
             Step("Validate", ValidateAttributeNames);
@@ -343,7 +358,7 @@ namespace AxisVM_plugin.Core
                     foreach (int uid in LineUids()) preexistingLineUids.Add(uid);
                     if (Partial) SeedFromModel();
                 });
-                Step("Library", () => { catalog.CreateLibraryLoadCases(); catalog.CreateLibraryCombinations(); });
+                Step("Library", () => { catalog.CreateLibraryLoadCases(); catalog.CreateLibraryCombinations(); catalog.SyncLibrary(opt.PreviousLibrary); });
             }
 
             Step("BuildGeometry", BuildGeometry);

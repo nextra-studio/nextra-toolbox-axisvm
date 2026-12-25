@@ -1,353 +1,244 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
 using AxisVM_plugin.Core;
+using Nextra.Ui;
 
 namespace AxisVM_plugin.UI
 {
+    /// <summary>What the window asks of the open model (all optional: without them it only shows the file).</summary>
+    internal class RhinoImportHost
+    {
+        /// <summary>Writes the catalog lists for Rhino and returns a one-line summary.</summary>
+        public Func<string> ExportCatalog;
+        /// <summary>What an earlier load of a file, or a send with it, left in the open model.</summary>
+        public Func<string, LinkedItems> FindLinked;
+        /// <summary>What "only what changed" would rebuild (file, units, merge tolerance in m). Reads only.</summary>
+        public Func<string, AxUnits, double, LinkDiffPlan> Plan;
+    }
+
     /// <summary>
-    /// One file shared with Rhino - an AxExport file or an AxLink link file - and the two directions:
-    /// "From Rhino" (build or update this model from it) and "To Rhino" (send what changed in AxisVM).
-    ///
-    /// The form peeks at the chosen file as soon as it is picked, so the unit and tolerance boxes arrive
-    /// pre-filled with what Rhino recorded, and the element counts, the document library and the link
-    /// status are visible before anything is written. Everything stays overridable.
+    /// One file shared with Rhino (AxExport or AxLink) and the two directions: build or update this model from it, or send
+    /// what changed in AxisVM. The picked file is read at once: the 3D view shows what is in it and, for an update, what
+    /// will be rebuilt. Units and tolerance start as Rhino recorded them.
     /// </summary>
-    public class RhinoImportForm : Form
+    internal class RhinoImportForm : KitForm
     {
         public enum FormAction { Load, SendToRhino }
 
-        /// <summary>What the dialog was closed for (with DialogResult.OK).</summary>
-        public FormAction Action { get; private set; }
-
+        public FormAction Action { get { return radTo.Checked ? FormAction.SendToRhino : FormAction.Load; } }
         public string FilePath { get { return txtPath.Text.Trim(); } }
         public bool DryRun { get { return chkDryRun.Checked; } }
-
-        /// <summary>Connect crossing lines / points on lines before the attributes are applied.</summary>
         public bool AutoIntersect { get { return chkAutoIntersect.Checked; } }
-        /// <summary>Mesh the domains an update rebuilt again (off by default).</summary>
-        public bool RemeshRebuilt { get { return chkRemesh.Checked && chkRemesh.Enabled; } }
+        public bool RemeshRebuilt { get { return chkRemesh.Checked && ReplacePrevious; } }
+        /// <summary>The model holds this file already: update that, never build a second copy on top (AxisVM can crash on it).</summary>
+        public bool ReplacePrevious { get { return earlierLoad != null && earlierLoad.Total > 0; } }
+        public bool OnlyChanges { get { return ReplacePrevious && radOnlyChanges.Checked; } }
 
-        /// <summary>Update what an earlier load of this file built (instead of adding a second copy).</summary>
-        public bool ReplacePrevious { get { return chkReplace.Checked && chkReplace.Enabled; } }
+        /// <summary>Node merge tolerance in metres (the field is in millimetres).</summary>
+        public double ToleranceM { get { double mm; return Kit.TryNumber(txtTolerance.Text, out mm) ? Math.Max(mm, 0.0001) / 1000.0 : 0.001; } }
 
-        /// <summary>Update only what changed in Rhino since the last load (LinkDiff); off = replace everything.</summary>
-        public bool OnlyChanges { get { return ReplacePrevious && chkOnlyChanges.Checked; } }
-
-        /// <summary>Node merge tolerance in metres, parsed from the box (which is in millimetres).</summary>
-        public double ToleranceM
-        {
-            get
-            {
-                double mm;
-                if (!double.TryParse(txtTolerance.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out mm))
-                    return 0.001;
-                return Math.Max(mm, 0.0001) / 1000.0;
-            }
-        }
-
-        /// <summary>The unit choice, ready to hand to the builder.</summary>
         public AxUnits Units
         {
             get
             {
-                int li = Math.Max(0, cboLength.SelectedIndex);
-                int fi = Math.Max(0, cboForce.SelectedIndex);
-                return new AxUnits
-                {
-                    LengthToM = AxUnits.LengthUnitFactors[li],
-                    LengthName = AxUnits.LengthUnitNames[li],
-                    ForceSystem = fi,
-                    ForceName = fi == 1 ? "N, mm" : "kN, m"
-                };
+                int li = Math.Max(0, cboLength.SelectedIndex), fi = Math.Max(0, cboForce.SelectedIndex);
+                return new AxUnits { LengthToM = AxUnits.LengthUnitFactors[li], LengthName = AxUnits.LengthUnitNames[li], ForceSystem = fi, ForceName = fi == 1 ? "N, mm" : "kN, m" };
             }
         }
 
-        private TextBox txtPath;
-        private Label lblFileInfo;
-        private ComboBox cboLength;
-        private ComboBox cboForce;
-        private TextBox txtTolerance;
-        private CheckBox chkDryRun;
-        private CheckBox chkAutoIntersect;
-        private CheckBox chkReplace;
-        private CheckBox chkOnlyChanges;
-        private CheckBox chkRemesh;
-        private Label lblReplaceInfo;
-        private Button btnLoad;
-        /// <summary>What an earlier load of the picked file (or a Send to Rhino with it) left in the model.</summary>
+        private readonly RhinoImportHost host;
+        private readonly TextBox txtPath, txtTolerance;
+        private readonly Notice info, pending;
+        private readonly Tile radFrom, radTo, radOnlyChanges, radRebuild;
+        private readonly Tick chkDryRun, chkAutoIntersect, chkRemesh, chkAnyway;
+        private readonly Picker cboLength, cboForce;
+        private readonly KitButton btnCatalog, btnOk;
+        private readonly Field tolerance;
+        private readonly Card update, send, picture;
+        private readonly More more;
+        private readonly Words catalogInfo;
+        private readonly View3D view;
+
         private LinkedItems earlierLoad;
-        private Button btnSend;
-        private Button btnCancel;
-        private TabControl tabs;
-        private TabPage pageFrom;
-        private TabPage pageTo;
+        private RhinoModel rhino;           // the picked file; null when it cannot be read or does not exist yet
+        private LinkFile.Status status;
+        private bool isLink, reading;
+        private string readPath;
 
-        /// <summary>Writes the catalog CSVs for Rhino and returns a one-line summary (set by RhinoImportLogic).</summary>
-        private readonly Func<string> exportCatalog;
-        private Label lblCatalogInfo;
-
-        /// <summary>What an earlier load of a file left in the open model (set by RhinoImportLogic).</summary>
-        private readonly Func<string, LinkedItems> findLinked;
-
-        public RhinoImportForm(string initialPath) : this(initialPath, null, null, false) { }
-
-        public RhinoImportForm(string initialPath, Func<string> exportCatalog, Func<string, LinkedItems> findLinked, bool showSend)
+        public RhinoImportForm(string initialPath, RhinoImportHost host, bool showSend)
+            : base(ModelScene.Icon("RhinoImport"), "Rhino import", "Build this model from Rhino, update it, or send your AxisVM changes back.", 460, 560)
         {
-            this.exportCatalog = exportCatalog;
-            this.findLinked = findLinked;
-            InitializeComponent();
+            this.host = host ?? new RhinoImportHost();
 
-            if (!string.IsNullOrEmpty(initialPath)) txtPath.Text = initialPath;
-            PeekFile();
-            if (showSend) tabs.SelectedTab = pageTo;
-            // Not from tabs.SelectedTab: before the window exists it does not report the first page yet.
-            ShowTab(!showSend);
+            Card file = Step("Which file do you share with Rhino?", null);
+            txtPath = new TextBox();
+            KitButton browse = new KitButton("Choose...", Look.Quiet);
+            browse.Click += delegate { Browse(); };
+            file.Put(new Field("File", txtPath, "", "", 50, 0, browse));
+            info = file.Put(new Notice("", Tone.Info));
+
+            Card way = Step("What do you want to do?", null);
+            radFrom = new Tile("From Rhino", "Load or update this model", DrawFrom) { Checked = !showSend };
+            radTo = new Tile("To Rhino", "Send what you changed here", DrawTo) { Checked = showSend };
+            way.Put(new Columns(2, radFrom, radTo));
+            pending = way.Put(new Notice("", Tone.Warn));
+            chkAnyway = way.Put(new Tick("Load from Rhino anyway", "Where both sides changed the same object, Rhino's version is used."));
+
+            update = Step("This model already holds the file. What should be updated?", null);
+            radOnlyChanges = new Tile("Only what changed", "Your AxisVM work stays", DrawChanges) { Checked = true };
+            radRebuild = new Tile("Everything", "Deletes and builds all again", DrawAll);
+            update.Put(new Columns(2, radOnlyChanges, radRebuild));
+            chkRemesh = update.Put(new Tick("Mesh the rebuilt surfaces again", "Can take long in a large model."));
+
+            send = Step("Sections and materials for Rhino", "Lists every AxisVM material and section in Rhino, under AxLibrary. Once per computer is enough.");
+            btnCatalog = new KitButton("Export the lists", Look.Quiet) { Enabled = this.host.ExportCatalog != null };
+            btnCatalog.Click += delegate { ExportCatalog(); };
+            send.Put(new ButtonRow(btnCatalog));
+            catalogInfo = send.Put(Words.Note(CatalogStatus()));
+
+            more = Main.Put(new More("more options"));
+            Card options = more.Inner.Put(new Card(null, null));
+            cboLength = new Picker(); cboLength.Items.AddRange(AxUnits.LengthUnitNames); cboLength.SelectedIndex = 0;
+            cboForce = new Picker(); cboForce.Items.AddRange(AxUnits.ForceUnitNames); cboForce.SelectedIndex = 0;
+            options.Put(new Field("Rhino length", cboLength, "", "The unit of the Rhino model"));
+            options.Put(new Field("Load values", cboForce, "", "", 150, 0));
+            txtTolerance = new TextBox { Text = "1.0" };
+            tolerance = options.Put(new Field("Same node within", txtTolerance, "mm", "Ends this close become one node"));
+            chkAutoIntersect = options.Put(new Tick("Connect crossing lines", "Also points that lie on a line. Springs, links and arcs are not split.") { Checked = true });
+            chkDryRun = options.Put(new Tick("Only check, change nothing", "Reports what would be built and every attribute problem."));
+
+            picture = Side.Put(new Card("In the file", null));
+            picture.Padding = new Padding(Kit.S(8), Kit.S(12), Kit.S(8), Kit.S(8));
+            view = picture.Put(new View3D(460));
+
+            btnOk = Ok; Ok.Click += delegate { Finish(); };
+            txtPath.Leave += delegate { if (FilePath != readPath) ReadFile(); };
+            foreach (RadioButton r in new RadioButton[] { radFrom, radOnlyChanges }) r.CheckedChanged += delegate { Refresh3D(); };
+            foreach (ComboBox c in new ComboBox[] { cboLength, cboForce }) c.SelectedIndexChanged += delegate { Refresh3D(); };
+            txtTolerance.Leave += delegate { Refresh3D(); };
+            chkAnyway.CheckedChanged += delegate { ShowState(); };
+            chkDryRun.CheckedChanged += delegate { ShowState(); };
+
+            txtPath.Text = initialPath ?? "";
+            ReadFile();
         }
 
-        private void InitializeComponent()
+        // ------------------------------------------------------------------ the file
+
+        private void ReadFile()
         {
-            Theme.Initialize(this);
-            Text = "Rhino Import";
-            ClientSize = new Size(600, 640);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterParent;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
-
-            // ---- the file shared with Rhino -------------------------------
-            Label lblPath = new Label
+            string path = readPath = FilePath;
+            rhino = null; status = null; isLink = false; earlierLoad = null;
+            if (path.Length == 0) info.Set("Choose the file that AxExport or AxLink wrote in Rhino. To start from AxisVM, name a new file and send.", Tone.Info);
+            else if (!File.Exists(path)) info.Set("This file does not exist yet. \"To Rhino\" creates it; AxLink in Rhino can then use it.", Tone.Info);
+            else
             {
-                Text = "File shared with Rhino (AxExport .json or AxLink .axlink.json)",
-                Location = new Point(16, 16),
-                AutoSize = true,
-                Font = new Font(this.Font, FontStyle.Bold)
-            };
-            txtPath = new TextBox { Location = new Point(16, 40), Size = new Size(465, 24) };
-            txtPath.Leave += delegate { PeekFile(); };
-            Button btnBrowse = new Button { Text = "Browse...", Location = new Point(489, 39), Size = new Size(95, 26) };
-            btnBrowse.Click += Browse_Click;
-            lblFileInfo = new Label { Location = new Point(16, 70), Size = new Size(568, 92), ForeColor = SystemColors.GrayText };
-
-            // ---- From Rhino --------------------------------------------------
-            pageFrom = new TabPage("From Rhino") { BackColor = Color.White };
-
-            chkReplace = new CheckBox
-            {
-                Text = "Update what an earlier load of this file built (no second copy)",
-                Location = new Point(12, 12),
-                AutoSize = true,
-                Enabled = false
-            };
-            chkReplace.CheckedChanged += delegate { UpdateUpdateOptions(); };
-            chkOnlyChanges = new CheckBox
-            {
-                Text = "Only apply what changed in Rhino (keep everything else as it is in AxisVM)",
-                Location = new Point(30, 36),
-                AutoSize = true,
-                Checked = true
-            };
-            chkOnlyChanges.CheckedChanged += delegate { UpdateUpdateOptions(); };
-            chkRemesh = new CheckBox
-            {
-                Text = "Mesh the rebuilt domains again afterwards (all at once - slow on large models)",
-                Location = new Point(30, 60),
-                AutoSize = true
-            };
-            lblReplaceInfo = new Label { Location = new Point(30, 84), Size = new Size(530, 64), ForeColor = SystemColors.GrayText };
-
-            GroupBox grpUnits = new GroupBox { Text = "Units of the Rhino attributes", Location = new Point(12, 152), Size = new Size(552, 116) };
-            Label lblLength = new Label { Text = "Length:", Location = new Point(16, 27), AutoSize = true };
-            cboLength = new ComboBox { Location = new Point(76, 23), Size = new Size(80, 24), DropDownStyle = ComboBoxStyle.DropDownList };
-            cboLength.Items.AddRange(AxUnits.LengthUnitNames);
-            cboLength.SelectedIndex = 0;
-            Label lblForce = new Label { Text = "Loads:", Location = new Point(178, 27), AutoSize = true };
-            cboForce = new ComboBox { Location = new Point(228, 23), Size = new Size(310, 24), DropDownStyle = ComboBoxStyle.DropDownList };
-            cboForce.Items.AddRange(AxUnits.ForceUnitNames);
-            cboForce.SelectedIndex = 0;
-            Label lblUnitNote = new Label
-            {
-                Location = new Point(16, 54),
-                Size = new Size(524, 56),
-                ForeColor = SystemColors.GrayText,
-                Text = "Length = the Rhino model unit (coordinates, thickness, eccentricity, load positions). " +
-                       "Loads = the unit of load values and stiffnesses; the AxisBridge dialogs always write kN, kN/m, kN/m², kNm - " +
-                       "choose 'N, mm' only for attributes typed by hand in N, N/mm, N/mm², Nmm."
-            };
-            grpUnits.Controls.AddRange(new Control[] { lblLength, cboLength, lblForce, cboForce, lblUnitNote });
-
-            GroupBox grpGeom = new GroupBox { Text = "Geometry", Location = new Point(12, 276), Size = new Size(552, 104) };
-            Label lblTol = new Label { Text = "Merge nodes closer than", Location = new Point(16, 27), AutoSize = true };
-            txtTolerance = new TextBox { Location = new Point(175, 23), Size = new Size(65, 24), Text = "1.0" };
-            Label lblTolUnit = new Label { Text = "mm", Location = new Point(245, 27), AutoSize = true };
-            Label lblTolNote = new Label
-            {
-                Location = new Point(285, 22),
-                Size = new Size(255, 36),
-                ForeColor = SystemColors.GrayText,
-                Text = "A beam end and a slab corner within this distance become one node."
-            };
-            chkAutoIntersect = new CheckBox
-            {
-                Text = "Connect crossing lines and points lying on lines",
-                Location = new Point(16, 58),
-                AutoSize = true,
-                Checked = true
-            };
-            Label lblIntersectNote = new Label
-            {
-                Location = new Point(34, 80),
-                Size = new Size(510, 20),
-                ForeColor = SystemColors.GrayText,
-                Text = "Each Rhino curve stays one member. Springs, links and arcs are never split."
-            };
-            grpGeom.Controls.AddRange(new Control[] { lblTol, txtTolerance, lblTolUnit, lblTolNote, chkAutoIntersect, lblIntersectNote });
-
-            chkDryRun = new CheckBox
-            {
-                Text = "Dry run (check the attributes and report only - change nothing)",
-                Location = new Point(14, 390),
-                AutoSize = true
-            };
-            pageFrom.Controls.AddRange(new Control[] { chkReplace, chkOnlyChanges, chkRemesh, lblReplaceInfo, grpUnits, grpGeom, chkDryRun });
-
-            // ---- To Rhino ----------------------------------------------------
-            pageTo = new TabPage("To Rhino") { BackColor = Color.White };
-            Label lblTo = new Label
-            {
-                Location = new Point(12, 12),
-                Size = new Size(540, 120),
-                ForeColor = SystemColors.GrayText,
-                Text = "Writes what you changed in AxisVM into the file (it becomes a link file): moved nodes, sections, materials, " +
-                       "slab type and thickness, rigid diaphragms, supports, releases, springs, links, edge hinges, surface supports, " +
-                       "loads of elements drawn in AxisVM, deleted elements, and new members, slabs and load panels - each with an id " +
-                       "Rhino keeps, so loading Rhino's model afterwards leaves them alone. Then in Rhino: AxLink > Load from AxisVM."
-            };
-            btnSend = new Button { Text = "Send to Rhino", Location = new Point(408, 140), Size = new Size(144, 34), Font = new Font(this.Font, FontStyle.Bold) };
-            btnSend.Click += delegate { CloseFor(FormAction.SendToRhino); };
-
-            GroupBox grpCatalog = new GroupBox { Text = "Material and section catalog for Rhino", Location = new Point(12, 196), Size = new Size(552, 112) };
-            Label lblCatalogNote = new Label
-            {
-                Location = new Point(16, 22),
-                Size = new Size(370, 50),
-                ForeColor = SystemColors.GrayText,
-                Text = "Lists every Eurocode material and cross-section table of this AxisVM in Rhino " +
-                       "(AxLibrary > From AxisVM catalog). Once per computer; the model is not changed."
-            };
-            Button btnCatalog = new Button { Text = "Export catalog for Rhino", Location = new Point(390, 24), Size = new Size(150, 30) };
-            lblCatalogInfo = new Label { Location = new Point(16, 76), Size = new Size(524, 32), ForeColor = SystemColors.GrayText, Text = CatalogStatus() };
-            btnCatalog.Enabled = exportCatalog != null;
-            btnCatalog.Click += Catalog_Click;
-            grpCatalog.Controls.AddRange(new Control[] { lblCatalogNote, btnCatalog, lblCatalogInfo });
-            pageTo.Controls.AddRange(new Control[] { lblTo, btnSend, grpCatalog });
-
-            tabs = new TabControl { Location = new Point(8, 168), Size = new Size(584, 444) };
-            tabs.TabPages.Add(pageFrom);
-            tabs.TabPages.Add(pageTo);
-            tabs.SelectedIndexChanged += delegate { OnTabChanged(); };
-
-            // ---- buttons -------------------------------------------------
-            btnLoad = new Button { Text = "Load from Rhino", Location = new Point(352, 598), Size = new Size(130, 32), Font = new Font(this.Font, FontStyle.Bold) };
-            btnLoad.Click += delegate { CloseFor(FormAction.Load); };
-            btnCancel = new Button { Text = "Cancel", Location = new Point(494, 598), Size = new Size(90, 32), DialogResult = DialogResult.Cancel };
-
-            Controls.AddRange(new Control[] { lblPath, txtPath, btnBrowse, lblFileInfo, tabs, btnLoad, btnCancel });
-            // Theme.Apply moves only the accept and cancel buttons into the button bar - set both before it runs.
-            AcceptButton = btnLoad;
-            CancelButton = btnCancel;
-
-            UpdateUpdateOptions();
-            Theme.Apply(this, "Rhino import", "Build this model from Rhino, update it with only what changed, or send AxisVM's changes back.");
+                try
+                {
+                    JsonValue root = LinkFile.Read(path);
+                    isLink = LinkFile.IsLink(root);
+                    if (isLink) status = LinkFile.ReadStatus(root);
+                    string note = "";
+                    try { rhino = RhinoModel.FromJson(root, new List<string>()); } catch (FormatException ex) { note = ex.Message; }
+                    if (rhino == null) info.Set(note, isLink ? Tone.Info : Tone.Bad); else Describe();
+                }
+                catch (Exception ex) { info.Set("This file could not be read. " + ex.Message, Tone.Bad); }
+                if (host.FindLinked != null) try { earlierLoad = host.FindLinked(path); } catch { }
+            }
+            Refresh3D();
         }
 
-        private void OnTabChanged()
+        private void Describe()
         {
-            ShowTab(tabs.SelectedTab != pageTo);
-        }
+            reading = true;
+            int li = AxUnits.LengthIndexFromRhinoName(rhino.UnitSystem);
+            cboLength.SelectedIndex = li;
+            // Never merge tighter than 0.1 mm or looser than 10 mm without being asked.
+            txtTolerance.Text = Math.Max(0.1, Math.Min(10.0, rhino.Tolerance * AxUnits.LengthUnitFactors[li] * 1000.0)).ToString("0.###", CultureInfo.InvariantCulture);
+            reading = false;
 
-        private void ShowTab(bool from)
-        {
-            btnLoad.Visible = from;
-            AcceptButton = from ? btnLoad : btnSend;
-        }
-
-        private void CloseFor(FormAction action)
-        {
-            string path = FilePath;
-            if (path.Length == 0)
+            string text = Kit.Count(rhino.Lines.Count, "curve", "curves") + ", " + Kit.Count(rhino.Domains.Count, "surface", "surfaces") + ", " + Kit.Count(rhino.Points.Count, "point", "points");
+            if (rhino.Library.LoadCases.Count > 0) text += ", " + Kit.Count(rhino.Library.LoadCases.Count, "load case", "load cases");
+            text += ".";
+            if (status != null && status.RhinoSent.Length > 0) text += " Sent from Rhino " + LinkFile.Local(status.RhinoSent) + (status.RhinoNewer ? ", not loaded here yet." : ", already loaded here.");
+            Tone tone = Tone.Info;
+            if (rhino.ExportWarnings.Count > 0) { text += "\n" + Kit.Count(rhino.ExportWarnings.Count, "warning", "warnings") + " from Rhino; the report lists them."; tone = Tone.Warn; }
+            if (!AxUnits.IsSupportedRhinoUnit(rhino.UnitSystem))
             {
-                MessageBox.Show(this, "Pick the file first: the one AxExport or AxLink writes in Rhino" +
-                    (action == FormAction.SendToRhino ? ", or a new file name to start a link from AxisVM." : "."), "Rhino", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                text += "\nThe Rhino unit is " + (rhino.UnitSystem.Length > 0 ? rhino.UnitSystem : "not recorded") + ". Set the length unit under more options.";
+                tone = Tone.Warn; more.Open = true;
+            }
+            info.Set(text, tone);
+        }
+
+        // ------------------------------------------------------------------ what will happen
+
+        private LinkDiffPlan plan;
+
+        private void Refresh3D()
+        {
+            if (reading || view == null) return;
+            plan = null;
+            if (rhino != null && radFrom.Checked && OnlyChanges && host.Plan != null)
+            {
+                Cursor old = Cursor; Cursor = Cursors.WaitCursor;
+                try { plan = host.Plan(FilePath, Units, ToleranceM); } catch { } finally { Cursor = old; }
+            }
+            view.Show(rhino == null ? new Scene3() : RhinoScene.Of(rhino, Units.LengthToM, plan), false);
+            ShowState();
+        }
+
+        private void ShowState()
+        {
+            bool from = radFrom.Checked, waits = from && ReplacePrevious && status != null && status.AxisVmPending;
+            Stack.Show(update, from && ReplacePrevious); Stack.Show(send, !from); Stack.Show(more, from);
+            Stack.Show(chkAnyway, waits);
+            bool behind = !from && status != null && status.RhinoNewer && status.AxisVmBasedOnRhino.Length > 0;
+            Stack.Show(pending, waits || behind);
+            if (waits) pending.Set("You sent " + Kit.Count(status.AxisVmChanges, "change", "changes") + " that Rhino has not loaded yet. To keep them all, load them in Rhino first: AxLink, Load from AxisVM.", Tone.Warn);
+            else if (behind) pending.Set("Rhino has sent a newer model that is not loaded here. Rhino will put your changes on top of it.", Tone.Info);
+
+            int total = rhino == null ? 0 : rhino.Points.Count + rhino.Lines.Count + rhino.Domains.Count;
+            bool partial = plan != null && !plan.Everything, nothing = partial && plan.Build.Count + plan.Deleted == 0;
+            Chip = rhino == null ? "" : Kit.Count(total, "object", "objects");
+            if (!from)
+            {
+                Ok.Text = "Send to Rhino"; Ok.Enabled = FilePath.Length > 0;
+                Outcome = "Writes your changes into the file. Then in Rhino: AxLink, Load from AxisVM.";
                 return;
             }
-            if (action == FormAction.Load && !File.Exists(path))
-            {
-                MessageBox.Show(this, "This file does not exist yet. In Rhino run AxExport, or AxLink > Send to AxisVM, first.", "Rhino", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            // The model already holds what this file built or sent to Rhino: a plain import would build a second copy on
-            // top of it (never wanted, and AxisVM can crash on it). Offer the update instead of failing silently.
-            if (action == FormAction.Load && !ReplacePrevious && !chkDryRun.Checked && earlierLoad != null && earlierLoad.Total > 0)
-            {
-                DialogResult r = MessageBox.Show(this,
-                    "This model already holds the elements of '" + Path.GetFileName(path) + "' (" + earlierLoad + ") - loaded from it before, " +
-                    "or sent to Rhino with it.\r\n\r\nLoading without 'Update what an earlier load built' would build a second copy on top of " +
-                    "them, which AxisVM may not survive.\r\n\r\nYes = update them (only what changed in Rhino) - recommended.\r\nNo = cancel.",
-                    "Rhino import", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (r != DialogResult.Yes) return;
-                chkReplace.Checked = true;
-                chkOnlyChanges.Checked = true;
-            }
-            Action = action;
+            Ok.Enabled = rhino != null && (!waits || chkAnyway.Checked || DryRun);
+            Ok.Text = DryRun ? "Check the file" : !ReplacePrevious ? "Load " + Kit.Count(total, "object", "objects") : partial && !nothing ? "Update " + Kit.Count(plan.Build.Count + plan.Deleted, "object", "objects") : "Update";
+            Outcome = rhino == null ? "Choose a file from Rhino first."
+                : DryRun ? "Reports only. The model is not changed."
+                : !ReplacePrevious ? "Builds the file in this model. One Ctrl+Z undoes it."
+                : nothing ? "No object changed in Rhino since the last load."
+                : partial ? plan.Changed + " changed, " + plan.Added + " new, " + plan.Deleted + " deleted. " + plan.Unchanged + " stay as they are."
+                : plan != null ? "Everything is built again: " + plan.Reason + "."
+                : "Deletes " + earlierLoad + " and builds them again. One Ctrl+Z undoes it.";
+        }
+
+        private void Finish()
+        {
+            if (FilePath != readPath) { ReadFile(); return; } // Enter in the file field: show it first
+            double mm;
+            if (radFrom.Checked && (!Kit.TryNumber(txtTolerance.Text, out mm) || mm <= 0)) { more.Open = true; tolerance.Error = "Enter a distance above 0."; txtTolerance.Focus(); return; }
             DialogResult = DialogResult.OK;
-            Close();
         }
 
-        private void UpdateUpdateOptions()
-        {
-            chkOnlyChanges.Enabled = ReplacePrevious;
-            chkRemesh.Enabled = ReplacePrevious;
-        }
+        // ------------------------------------------------------------------ actions
 
-        /// <summary>Where the catalog is and when it was written, or that it has not been exported yet.</summary>
-        private static string CatalogStatus()
-        {
-            string folder = CatalogExport.DefaultFolder();
-            string file = Path.Combine(folder, CatalogExport.SectionsFile);
-            return File.Exists(file)
-                ? string.Format("Last exported {0:yyyy-MM-dd HH:mm} to {1}", File.GetLastWriteTime(file), folder)
-                : "Not exported yet. Folder: " + folder;
-        }
-
-        private void Catalog_Click(object sender, EventArgs e)
-        {
-            Cursor old = Cursor;
-            Cursor = Cursors.WaitCursor;
-            try
-            {
-                string summary = exportCatalog();
-                lblCatalogInfo.Text = CatalogStatus();
-                MessageBox.Show(this, summary + "\r\n\r\nIn Rhino: AxLibrary > Materials or Sections > 'From AxisVM catalog...'.",
-                    "Rhino Import", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, "The catalog could not be exported:\r\n\r\n" + ex.Message, "Rhino Import", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            finally { Cursor = old; }
-        }
-
-        private void Browse_Click(object sender, EventArgs e)
+        private void Browse()
         {
             using (SaveFileDialog dlg = new SaveFileDialog())
             {
-                // A save dialog, so a new link file can be named here too (Send to Rhino creates it).
-                dlg.Title = "Pick the file shared with Rhino";
-                dlg.Filter = "AxisBridge files (*.json)|*.json|All files (*.*)|*.*";
+                // A save dialog, so a new link file can be named here too ("To Rhino" creates it).
+                dlg.Title = "Choose the file shared with Rhino";
+                dlg.Filter = "Files from Rhino (*.json)|*.json|All files (*.*)|*.*";
                 dlg.OverwritePrompt = false;
                 try
                 {
@@ -355,109 +246,55 @@ namespace AxisVM_plugin.UI
                     if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
                     if (FilePath.Length > 0) dlg.FileName = Path.GetFileName(FilePath);
                 }
-                catch { }
+                catch (ArgumentException) { }
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 txtPath.Text = dlg.FileName;
-                PeekFile();
+                ReadFile();
             }
         }
 
-        /// <summary>
-        /// Reads the header, the element counts and the link status, to pre-fill the unit and tolerance boxes and show
-        /// what is in the file. A file that will not parse is reported here rather than after the user has committed.
-        /// </summary>
-        private void PeekFile()
+        private static string CatalogStatus()
         {
-            string path = FilePath;
-            lblFileInfo.ForeColor = SystemColors.GrayText;
-            if (path.Length == 0) { lblFileInfo.Text = "Pick the file AxExport or AxLink wrote in Rhino - or name a new one and Send to Rhino to start a link from AxisVM."; ShowEarlierLoad(); return; }
-            if (!File.Exists(path)) { lblFileInfo.Text = "This file does not exist yet. 'Send to Rhino' creates it; Rhino's AxLink can then use the same file."; ShowEarlierLoad(); return; }
-
-            try
-            {
-                JsonValue file = LinkFile.Read(path);
-                System.Text.StringBuilder sb = new System.Text.StringBuilder();
-                bool attention = false;
-                JsonValue root = null;
-                try { root = LinkFile.RhinoPart(file); } catch (FormatException ex) { sb.AppendLine(ex.Message); }
-
-                if (root != null)
-                {
-                    JsonValue source = root["source"];
-                    string unitSystem = source != null && source["unitSystem"] != null ? source["unitSystem"].AsString("") : "";
-                    int lengthIndex = AxUnits.LengthIndexFromRhinoName(unitSystem);
-                    cboLength.SelectedIndex = lengthIndex;
-                    if (source != null && source["tolerance"] != null)
-                    {
-                        double tolMm = source["tolerance"].AsDouble(0.001) * AxUnits.LengthUnitFactors[lengthIndex] * 1000.0;
-                        // Never merge tighter than 0.1 mm or looser than 10 mm automatically.
-                        tolMm = Math.Max(0.1, Math.Min(10.0, tolMm));
-                        txtTolerance.Text = tolMm.ToString("0.###", CultureInfo.InvariantCulture);
-                    }
-
-                    JsonValue lib = root["library"];
-                    int warnings = root["warnings"] != null ? root["warnings"].Count : 0;
-                    bool unitOk = AxUnits.IsSupportedRhinoUnit(unitSystem);
-                    sb.AppendLine(string.Format("{0} points, {1} curves, {2} surfaces{3}{4}.  Rhino units: {5}.{6}",
-                        root["points"] != null ? root["points"].Count : 0, root["lines"] != null ? root["lines"].Count : 0, root["domains"] != null ? root["domains"].Count : 0,
-                        lib != null ? string.Format("; library: {0} load case(s), {1} section(s)", lib["loadCases"] != null ? lib["loadCases"].Count : 0, lib["sections"] != null ? lib["sections"].Count : 0) : "",
-                        warnings > 0 ? string.Format("; {0} export warning(s)", warnings) : "",
-                        string.IsNullOrEmpty(unitSystem) ? "not recorded" : unitSystem,
-                        unitOk ? "" : "  Only millimetres and metres are supported - check Length below."));
-                    if (!unitOk) attention = true;
-                }
-
-                if (LinkFile.IsLink(file))
-                {
-                    LinkFile.Status s = LinkFile.ReadStatus(file);
-                    sb.AppendLine("Rhino sent " + (s.RhinoSent.Length > 0 ? LinkFile.Local(s.RhinoSent) : "nothing yet") +
-                                  "; AxisVM sent " + (s.AxisVmSent.Length > 0 ? string.Format("{0} ({1} change(s))", LinkFile.Local(s.AxisVmSent), s.AxisVmChanges) : "nothing yet") +
-                                  "; loaded here: " + (s.AxisVmBasedOnRhino.Length > 0 ? "Rhino's send of " + LinkFile.Local(s.AxisVmBasedOnRhino) : "not yet") + ".");
-                    if (s.RhinoNewer) { sb.AppendLine("-> Rhino has sent a newer model: Load from Rhino."); attention = true; }
-                    if (s.AxisVmPending) { sb.AppendLine("-> AxisVM changes wait in the file until Rhino loads them (AxLink > Load from AxisVM)."); attention = true; }
-                }
-                lblFileInfo.Text = sb.ToString().TrimEnd();
-                if (attention) lblFileInfo.ForeColor = Theme.Accent;
-            }
-            catch (Exception ex)
-            {
-                lblFileInfo.ForeColor = Color.Firebrick;
-                lblFileInfo.Text = "This file could not be read: " + ex.Message;
-            }
-            ShowEarlierLoad();
+            string file = Path.Combine(CatalogExport.DefaultFolder(), CatalogExport.SectionsFile);
+            return File.Exists(file) ? "Last exported " + File.GetLastWriteTime(file).ToString("yyyy-MM-dd HH:mm") + "." : "Not exported yet.";
         }
 
-        /// <summary>
-        /// Looks in the model for what an earlier load of the picked file built, and turns the update option on when
-        /// there is something to update.
-        /// </summary>
-        private void ShowEarlierLoad()
+        private void ExportCatalog()
         {
-            string path = FilePath;
-            LinkedItems found = null;
-            if (findLinked != null && path.Length > 0)
-            {
-                try { found = findLinked(path); } catch { found = null; }
-            }
-            earlierLoad = found;
+            Cursor old = Cursor; Cursor = Cursors.WaitCursor;
+            try { catalogInfo.Text = host.ExportCatalog() + " In Rhino: AxLibrary, From AxisVM catalog."; }
+            catch (Exception ex) { catalogInfo.Text = "The lists could not be written. " + ex.Message; }
+            finally { Cursor = old; }
+        }
 
-            if (found == null || found.Total == 0)
+        // ------------------------------------------------------------------ pictures
+
+        private static void DrawFrom(Graphics g, RectangleF r) { Transfer(g, r, true); }
+        private static void DrawTo(Graphics g, RectangleF r) { Transfer(g, r, false); }
+
+        /// <summary>A Rhino surface at the left, an analysis frame at the right, an arrow between them.</summary>
+        private static void Transfer(Graphics g, RectangleF r, bool right)
+        {
+            float u = Math.Min(r.Width / 120f, r.Height / 44f), x = r.X + (r.Width - 120 * u) / 2, y = r.Y + (r.Height - 44 * u) / 2;
+            using (Pen rhino = new Pen(Kit.Ink2, 1.6f * u)) using (Pen axis = new Pen(Kit.Action, 2.4f * u)) using (Pen go = new Pen(Color.FromArgb(0xC0, 0x27, 0x1B), 2f * u)) using (Brush fill = new SolidBrush(Kit.Soft))
             {
-                chkReplace.Enabled = false;
-                chkReplace.Checked = false;
-                lblReplaceInfo.Text = path.Length == 0 ? "" : "This model holds nothing from an earlier load of this file, so everything is built as new.";
+                PointF[] s = { new PointF(x + 2 * u, y + 34 * u), new PointF(x + 12 * u, y + 10 * u), new PointF(x + 42 * u, y + 10 * u), new PointF(x + 32 * u, y + 34 * u) };
+                g.FillPolygon(fill, s); g.DrawPolygon(rhino, s);
+                g.DrawLines(axis, new[] { new PointF(x + 84 * u, y + 38 * u), new PointF(x + 84 * u, y + 10 * u), new PointF(x + 116 * u, y + 10 * u), new PointF(x + 116 * u, y + 38 * u) });
+                go.CustomEndCap = new System.Drawing.Drawing2D.AdjustableArrowCap(3.2f, 3.6f);
+                float a = x + 50 * u, b = x + 74 * u, m = y + 23 * u;
+                if (right) g.DrawLine(go, a, m, b, m); else g.DrawLine(go, b, m, a, m);
             }
-            else
-            {
-                chkReplace.Enabled = true;
-                chkReplace.Checked = true;
-                lblReplaceInfo.Text = string.Format(
-                    "Found from '{0}': {1}. With 'only what changed', objects Rhino did not change stay exactly as they are here " +
-                    "(edge hinges, supports, meshes and loads added in AxisVM included); changed ones are rebuilt with their neighbours. " +
-                    "Without it, everything from the file is deleted and rebuilt.",
-                    Path.GetFileName(path), found);
-            }
-            UpdateUpdateOptions();
+        }
+
+        private static void DrawChanges(Graphics g, RectangleF r) { Boxes(g, r, false); }
+        private static void DrawAll(Graphics g, RectangleF r) { Boxes(g, r, true); }
+
+        private static void Boxes(Graphics g, RectangleF r, bool all)
+        {
+            float u = Math.Min(r.Width / 100f, r.Height / 40f), x = r.X + (r.Width - 92 * u) / 2, y = r.Y + (r.Height - 34 * u) / 2;
+            using (Brush on = new SolidBrush(Color.FromArgb(0xD9, 0x6A, 0x0B))) using (Brush off = new SolidBrush(Color.FromArgb(0xC9, 0xD2, 0xDD)))
+                for (int i = 0; i < 8; i++) g.FillRectangle(all || i == 2 ? on : off, x + i % 4 * 24 * u, y + i / 4 * 19 * u, 20 * u, 15 * u);
         }
     }
 }

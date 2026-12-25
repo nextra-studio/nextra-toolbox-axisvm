@@ -2,7 +2,7 @@
 
 Choose a tool by the task you want to perform. Select objects in AxisVM before opening its dialog.
 
-[Install the toolbox](../INSTALLATION.md) | [Rhino commands](rhino-commands.md) | [Add a tool](../ADDING-A-TOOL.md) | [Build from source](../HOW-TO-BUILD.md)
+[Install the toolbox](../INSTALLATION.md) | [Rhino commands](rhino-commands.md) | [Grasshopper](grasshopper.md) | [Add a tool](../ADDING-A-TOOL.md) | [Build from source](../HOW-TO-BUILD.md)
 
 <!-- gen:tools-guide -->
 | | Tool | Use it for |
@@ -15,6 +15,8 @@ Choose a tool by the task you want to perform. Select objects in AxisVM before o
 | ![Section modifier](../images/icons/SectionModifier@4x.png) | [Section modifier](section-modifier.md) | Set rectangular section width and depth. |
 | ![Connection loads](../images/icons/ConnectionLoadExtractor@4x.png) | [Connection loads](connection-loads.md) | Extract concurrent forces and moments for governing combinations. |
 | ![Timber SLS check](../images/icons/TimberSls@4x.png) | [Timber SLS check (WIP)](timber-sls.md) | Timber deflection (EC5, NL NA / Harff) and floor vibration (EC5:2004 or 2025) for floor and roof members. |
+| ![Results](../images/icons/Results@4x.png) | [Results (WIP)](results.md) | Every result in one table and on the 3D model: displacements, forces, stresses, reactions, hinges; send them back to Rhino. |
+| ![Assistant link](../images/icons/Assistant@4x.png) | [Assistant link (WIP)](assistant.md) | Let Claude, ChatGPT and other assistants use the toolbox on the open model, also together with nextra.axisvm and nextra.rhinogh. |
 <!-- /gen:tools-guide -->
 
 A menu entry marked **(WIP)** is a tool still in development. Released tools carry no label.

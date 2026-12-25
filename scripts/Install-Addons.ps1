@@ -2,7 +2,8 @@
 param(
     [string]$SourceDir,
     [string]$AddOnsDir = 'C:\AXISVM X8\AddOns',
-    [string]$BackupRoot = (Join-Path $env:LOCALAPPDATA 'NextraToolbox\backups')
+    [string]$BackupRoot = (Join-Path $env:LOCALAPPDATA 'NextraToolbox\backups'),
+    [string]$AssistantDir = (Join-Path $env:LOCALAPPDATA 'NextraToolbox\assistant')
 )
 $ErrorActionPreference = 'Stop'
 if (-not $SourceDir) {
@@ -58,4 +59,19 @@ foreach ($name in $names) {
     Write-Output "Installed $name.dll"
 }
 if (Test-Path -LiteralPath $backup) { Write-Output "Previous versions: $backup" }
+
+# The server program for assistants (Claude, ChatGPT ...). A running one keeps its old file under another name until it stops.
+$assistant = @((Join-Path $PSScriptRoot 'Assistant'), (Join-Path $PSScriptRoot '..\dist\assistant\program')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if ($assistant) {
+    try {
+        New-Item -ItemType Directory -Path $AssistantDir -Force | Out-Null
+        Get-ChildItem -LiteralPath $AssistantDir -Filter 'nextra-axisvm-toolbox.*.old' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        $exe = Join-Path $AssistantDir 'nextra-axisvm-toolbox.exe'
+        if (Test-Path -LiteralPath $exe) { Rename-Item -LiteralPath $exe -NewName ('nextra-axisvm-toolbox.' + (Get-Date -Format 'yyyyMMddHHmmss') + '.old') }
+        Copy-Item -Path (Join-Path $assistant '*') -Destination $AssistantDir -Recurse -Force
+        Get-ChildItem -LiteralPath $AssistantDir -Recurse -File | Unblock-File
+        Write-Output "Installed the assistant part in $AssistantDir"
+        & $exe setup   # its scripts and skill for nextra.axisvm and nextra.rhinogh, where those are installed
+    } catch { Write-Warning "The assistant part was not installed: $($_.Exception.Message) The add-ons are." }
+}
 Write-Output 'Restart AxisVM to load the updated dialogs and icons.'

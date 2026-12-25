@@ -9,6 +9,8 @@ namespace AxisVM_plugin.Addons
 {
     public class LoadPanelToolsAddon : IAxisVMDotNetAddonPluginInterface_v1_0
     {
+        static LoadPanelToolsAddon() { AxisVM_plugin.Core.AxisVMLibrary.UseTheRunningOne(); }
+
         public int Version { get { return 1; } }
         public int SubVersion { get { return 0; } }
 

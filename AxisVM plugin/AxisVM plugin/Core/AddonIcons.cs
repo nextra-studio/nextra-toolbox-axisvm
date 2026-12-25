@@ -26,6 +26,8 @@ namespace AxisVM_plugin.Core
         /// <summary>The same drawing scaled to <paramref name="size"/> px (nearest neighbour), for toolbars with larger buttons.</summary>
         public static byte[] ConnectionLoadExtractor(int size) { return ToBmp(Scale(Preview("ConnectionLoadExtractor"), size), size); }
         public static byte[] RhinoImport() { return ToBmp(Preview("RhinoImport")); }
+        public static byte[] Results(int size) { return ToBmp(Scale(Preview("Results"), size), size); }
+        public static byte[] Assistant(int size) { return ToBmp(Scale(Preview("Assistant"), size), size); }
         public static byte[] TimberSls() { return ToBmp(Preview("TimberSls")); }
         public static byte[] TimberSls(int size) { return ToBmp(Scale(Preview("TimberSls"), size), size); }
 
@@ -100,6 +102,20 @@ namespace AxisVM_plugin.Core
                         g.DrawLine(grey, 3, 14, 9, 8);
                         g.FillRectangle(node, 10, 9, 4, 4);
                         Arrow(g, orange, 12, 1, 12, 7);
+                        break;
+                    case "Results":
+                        // A beam with its moment diagram below it, and the value read from it.
+                        g.DrawLine(blue, 1, 4, 14, 4);
+                        g.DrawLines(grey, new[] { new Point(1, 5), new Point(3, 10), new Point(6, 13), new Point(9, 13), new Point(12, 10), new Point(14, 5) });
+                        Arrow(g, orange, 8, 5, 8, 11);
+                        break;
+                    case "Assistant":
+                        // A question in a balloon, about the frame below it.
+                        g.DrawRectangle(orange, 1, 1, 13, 6);
+                        g.DrawLine(orange, 4, 8, 4, 9);
+                        g.DrawLine(orange, 5, 8, 5, 8);
+                        foreach (int x in new[] { 4, 7, 10 }) g.FillRectangle(node, x, 4, 2, 1);
+                        g.DrawLines(blue, new[] { new Point(8, 15), new Point(8, 11), new Point(14, 11), new Point(14, 15) });
                         break;
                     case "RhinoImport":
                         // A wireframe model entering the target: the standard import metaphor.

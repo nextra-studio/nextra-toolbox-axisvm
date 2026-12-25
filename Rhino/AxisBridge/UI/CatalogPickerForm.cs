@@ -69,7 +69,14 @@ namespace AxisBridge.UI
 
         private static string Subtitle(AxCatalog c, int n, string what)
         {
-            return string.Format("{0} {1} read from AxisVM on {2:yyyy-MM-dd HH:mm}   ·   {3}", n, what, c.Written, c.Folder);
+            return string.Format("{0} {1} read from AxisVM on {2:yyyy-MM-dd HH:mm}   ·   {3}", n, what, c.Written, Short(c.Folder));
+        }
+
+        /// <summary>The folder as Windows abbreviates it: %APPDATA%\AxisBridge.</summary>
+        private static string Short(string folder)
+        {
+            string app = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return app.Length > 0 && folder != null && folder.StartsWith(app, StringComparison.OrdinalIgnoreCase) ? "%APPDATA%" + folder.Substring(app.Length) : folder;
         }
 
         private CatalogPickerForm(string title, string subtitle, string[] columns, int[] widths)
@@ -121,7 +128,7 @@ namespace AxisBridge.UI
 
             Controls.Add(split);
             Controls.Add(bar);
-            Controls.Add(Theme.Header(title, subtitle));
+            Controls.Add(Theme.Header("library", title, subtitle));
             Controls.Add(Theme.Separator());
             Controls.Add(buttons);
 

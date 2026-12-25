@@ -24,7 +24,7 @@ using System.Text;
 using AxisVM;
 using AxisVM_plugin.Core;
 
-internal static class RhinoUpdateLiveChecks
+internal static partial class RhinoUpdateLiveChecks
 {
     private static int failures;
     private static IAxisVMApplication app;
@@ -100,6 +100,27 @@ internal static class RhinoUpdateLiveChecks
                 if (dot > 0.99999 && lu > 0.5 && lv > 0.5) return new[] { LinkFile.Get(lines[i], "guid"), LinkFile.Get(lines[j], "guid") };
             }
         return null;
+    }
+
+    private static string OtherSection(string s) { return s == "45x360" ? "45x220" : s == "45x220" ? "45x360" : s == "IPE300" ? "IPE400" : "IPE300"; }
+
+    /// <summary>The rib and "two collinear curves" steps need such curves: a model without them gets a small floor of its own,
+    /// far from the rest (ribs between two beams, one of the beams drawn as two curves).</summary>
+    private static void AddRibsWhenMissing(string linkPath)
+    {
+        LinkFile.Update(linkPath, root =>
+        {
+            JsonValue lines = root[LinkFile.RhinoSection]["lines"];
+            if (lines.ArrayValue.Any(e => LinkFile.Get(e["attrs"], "Ax_Type") == "Rib")) return;
+            Action<string, double, double, double, double> add = (type, x0, y0, x1, y1) =>
+            {
+                string id = Guid.NewGuid().ToString();
+                JsonValue attrs = JsonValue.Obj().Set("Ax_Type", JsonValue.Str(type)).Set("Ax_Material", JsonValue.Str("S355")).Set("Ax_Section", JsonValue.Str("IPE300")).Set("Ax_Guid", JsonValue.Str(id));
+                lines.Add(JsonValue.Obj().Set("guid", JsonValue.Str(id)).Set("geom", JsonValue.Str("line")).Set("start", JsonValue.Xyz(x0, y0, 0)).Set("end", JsonValue.Xyz(x1, y1, 0)).Set("attrs", attrs));
+            };
+            add("Beam", 200, 0, 206, 0); add("Beam", 200, 5, 203, 5); add("Beam", 203, 5, 206, 5);
+            foreach (double x in new[] { 201.0, 202, 204, 205 }) add("Rib", x, 0, x, 5);
+        });
     }
 
     /// <summary>A curve outside any diaphragm that AxisVM holds as one member of several lines.</summary>
@@ -218,6 +239,7 @@ internal static class RhinoUpdateLiveChecks
         if (args.Length > 1 && args[1] == "probe-diaphragm") return ProbeDiaphragm(json);
         if (args.Length > 1 && args[1] == "probe-elements") return ProbeElements();
         if (args.Length > 1 && args[1] == "elements") return ElementsMain();
+        if (args.Length > 1 && args[1] == "bridge") return BridgeMain();
         double lengthToM = args.Length > 1 && args[1] == "m" ? 1.0 : 0.001;
         if (args.Length > 2 && args[2] == "link") return LinkMain(json, lengthToM);
         // The mark is the file name, so every step imports "under" the same one.
@@ -277,11 +299,11 @@ internal static class RhinoUpdateLiveChecks
             RhinoLine gone = changed.Lines.First(l => l.Guid != beam.Guid && AxisModelBuilder.ParseLineRole(l.Attr(AxKeys.Type)) == AxisModelBuilder.LineRole.Beam);
             changed.Lines.Remove(gone);
 
-            double oldZ = beam.Vertices[0].Z * lengthToM;
             Import(changed, linkPath, lengthToM, true, notes);
             Console.WriteLine("      after change: " + Counts());
             List<double[][]> movedLines = LinesOf(beam.Guid);
-            Check(movedLines.Count > 0 && movedLines.All(l => Math.Abs(l[0][2] - (oldZ + 0.5)) < 1e-6 && Math.Abs(l[1][2] - (oldZ + 0.5)) < 1e-6),
+            double low = beam.Vertices.Min(v => v.Z) * lengthToM + 0.5, high = beam.Vertices.Max(v => v.Z) * lengthToM + 0.5;   // it may slope
+            Check(movedLines.Count > 0 && Math.Abs(movedLines.Min(l => Math.Min(l[0][2], l[1][2])) - low) < 1e-6 && Math.Abs(movedLines.Max(l => Math.Max(l[0][2], l[1][2])) - high) < 1e-6,
                 string.Format("change: the moved beam exists only at its new height ({0} line(s))", movedLines.Count));
             Check(LinesOf(gone.Guid).Count == 0, "change: the curve deleted in Rhino is gone from AxisVM");
             Check(C(() => model.CustomParts.RootFolder.PartCount) == 1, "change: still exactly one part");
@@ -708,6 +730,7 @@ internal static class RhinoUpdateLiveChecks
         Directory.CreateDirectory(dir);
         string linkPath = Path.Combine(dir, "diff.axlink.json");
         File.Copy(link, linkPath, true);
+        AddRibsWhenMissing(linkPath);
 
         app = AxisVmDialogGuard.Launch();
         try
@@ -761,7 +784,7 @@ internal static class RhinoUpdateLiveChecks
                 {
                     // Outside any diaphragm: a diaphragm is rebuilt whole when one of its members is (AxisVM cannot add to one).
                     if (sectionGuid != null || LinkFile.Get(e["attrs"], "Ax_Type") != "Rib" || LinkFile.Get(e["attrs"], "Ax_Diaphragm").Length > 0) continue;
-                    e["attrs"].Set("Ax_Section", JsonValue.Str(LinkFile.Get(e["attrs"], "Ax_Section") == "45x360" ? "45x220" : "45x360"));
+                    e["attrs"].Set("Ax_Section", JsonValue.Str(OtherSection(LinkFile.Get(e["attrs"], "Ax_Section"))));
                     sectionGuid = LinkFile.Get(e, "guid");
                 }
                 root[LinkFile.RhinoSection].Set("sent", JsonValue.Str("2026-02-03T00:00:00.000Z"));
@@ -796,7 +819,7 @@ internal static class RhinoUpdateLiveChecks
                 LinkFile.Update(linkPath, root =>
                 {
                     foreach (JsonValue e in root[LinkFile.RhinoSection]["lines"].ArrayValue)
-                        if (LinkFile.Get(e, "guid") == pair[0]) e["attrs"].Set("Ax_Section", JsonValue.Str(LinkFile.Get(e["attrs"], "Ax_Section") == "45x360" ? "45x220" : "45x360"));
+                        if (LinkFile.Get(e, "guid") == pair[0]) e["attrs"].Set("Ax_Section", JsonValue.Str(OtherSection(LinkFile.Get(e["attrs"], "Ax_Section"))));
                     root[LinkFile.RhinoSection].Set("sent", JsonValue.Str("2026-02-05T00:00:00.000Z"));
                 });
                 step("assembled pair, one changed");

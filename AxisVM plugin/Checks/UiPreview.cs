@@ -10,92 +10,49 @@ using AxisVM_plugin.Core;
 using AxisVM_plugin.Functions;
 
 // Offline visual check: renders synthetic data, never connects to or modifies an AxisVM model.
-internal static class UiPreview
+internal static partial class UiPreview
 {
     private static string output;
-    private static string binaries;
-    private static bool stress;
+    private static string only;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
     [STAThread]
     private static void Main(string[] args)
     {
-        stress = args.Length > 2;
-        binaries = Path.GetFullPath(args[0]);
-        output = Path.GetFullPath(args[1]);
+        SetProcessDPIAware(); // before any window, as in AxisVM; WPF would otherwise switch it halfway and fonts would grow
+        output = Path.GetFullPath(args[0]);
+        only = args.Length > 1 ? args[1] : "";
         Directory.CreateDirectory(output);
         AppDomain.CurrentDomain.AssemblyResolve += delegate(object s, ResolveEventArgs e)
         {
-            string dll = new AssemblyName(e.Name).Name + ".dll";
-            foreach (string dir in new[] { binaries, @"C:\AXISVM X8" })
-                if (File.Exists(Path.Combine(dir, dll))) return Assembly.LoadFrom(Path.Combine(dir, dll));
-            return null;
+            string dll = Path.Combine(@"C:\AXISVM X8", new AssemblyName(e.Name).Name + ".dll");
+            return File.Exists(dll) ? Assembly.LoadFrom(dll) : null;
         };
         Application.EnableVisualStyles();
-        Render("EndPinAssign", "EndPinAssignForm");
-        Render("SectionModifier", "SectionModifierForm");
-        Render("ReactionTransfer", "ReactionTransferForm");
-        Render("LoadPanelTools", "LoadPanelToolsForm", "200 mm shell; first concrete material in the active model.");
-        Render("RhinoImport", "RhinoImportForm", "");
-        Render("ConnectionLoadExtractor", "ConnectionLoadExtractorForm", "12 members, 8 target nodes", new List<string> { "ULS 01 - permanent + imposed load", "ULS 02 - wind X", "SLS - characteristic" });
-        Render("OneWayLoadPanel", "OneWayLoadPanelForm", false, "Create panels from 8 selected boundary lines.");
-        Render("OneWayLoadPanel", "OneWayLoadPanelForm", true, "Convert 3 selected load panels; retain their loads.");
-        Render("OneWayLoadPanel", "OneWayPanelReportForm", "3 panels converted. 6 edge strips created.", new List<string> { "Example report using synthetic data.", "No AxisVM model was opened or changed." }, true);
-        Render("RhinoImport", "RhinoImportReportForm", "Rhino Import", "12 curves and 2 surfaces imported.", "Synthetic preview data.\r\nUnits: m / kN.\r\nNo AxisVM model was opened or changed.");
-        ExtractionResult result = new ExtractionResult { Axes = LoadSystem.Global };
-        EndLoadRow row = new EndLoadRow { End = new MemberEnd { NodeId = 12, LineId = 4, MemberId = 2, IsStart = true }, ComboId = 1, ComboName = "ULS 01 - permanent + imposed", Global = new double[] { 12, -6, 40, 1, 8, -3 }, NodeLocal = new double[] { 12, -6, 40, 1, 8, -3 } };
-        result.All.Add(row);
-        for (int c = 0; c < 6; c++)
-            foreach (CriticalKind kind in new[] { CriticalKind.MaxPositive, CriticalKind.MinNegative })
-                result.Critical.Add(new CriticalRow { Component = c, Kind = kind, Row = row, SignMatches = kind == CriticalKind.MaxPositive ? row.Global[c] > 0 : row.Global[c] < 0 });
-        result.Checks.Add("Synthetic data for visual verification only.");
-        using (Form form = new AxisVM_plugin.UI.ConnectionLoadResultForm(result, delegate { }))
-        {
-            Save(form, "ConnectionLoadResultForm");
-            if (stress)
-            {
-                form.Size = form.MinimumSize;
-                Save(form, "ConnectionLoadResultForm-minimum");
-            }
-        }
-        Icons();
-        Console.WriteLine("Rendered dialogs and toolbar icons to " + output);
+        Application.SetCompatibleTextRenderingDefault(false);
+        UiPreviewWindows.All();
+        if (only.Length == 0 || only == "icons") Icons();
+        Console.WriteLine("Rendered to " + output);
     }
 
-    private static void Render(string addon, string type, params object[] args)
+    /// <summary>Renders one window; the actions afterwards each change it and give a second picture.</summary>
+    internal static void Render(string name, Func<Form> make, params KeyValuePair<string, Action<Form>>[] variants)
     {
-        Assembly assembly = Assembly.LoadFrom(Path.Combine(binaries, addon + "Addon.dll"));
-        using (Form form = (Form)Activator.CreateInstance(assembly.GetType("AxisVM_plugin.UI." + type, true), args))
+        if (only.Length > 0 && name.IndexOf(only, StringComparison.OrdinalIgnoreCase) < 0) return;
+        using (Form form = make())
         {
-            string name = type + (args.Length > 0 && args[0] is bool ? ((bool)args[0] ? "-convert" : "-create") : "");
             Save(form, name);
-            if (stress)
-            {
-                if (type == "EndPinAssignForm")
-                {
-                    ((ComboBox)form.GetType().GetField("cmbPinType", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form)).SelectedIndex = 0;
-                    Save(form, name + "-complete-pin");
-                    ((CheckBox)form.GetType().GetField("chkModifyIntermediate", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form)).Checked = false;
-                    Save(form, name + "-preserve-intermediate");
-                }
-                if (type == "ReactionTransferForm")
-                {
-                    ((RadioButton)assembly.GetType("AxisVM_plugin.UI." + type).GetField("rbExistingFile").GetValue(form)).Checked = true;
-                    ((ComboBox)assembly.GetType("AxisVM_plugin.UI." + type).GetField("cbResultType").GetValue(form)).SelectedIndex = 2;
-                    Save(form, name + "-existing-envelope");
-                }
-                if (type == "LoadPanelToolsForm")
-                    foreach (string field in new[] { "radDomainToPanel", "radSplit", "radMerge" })
-                    {
-                        ((RadioButton)form.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form)).Checked = true;
-                        Save(form, name + "-" + field);
-                    }
-                using (Form scaled = (Form)Activator.CreateInstance(assembly.GetType("AxisVM_plugin.UI." + type, true), args))
-                {
-                    scaled.Font = new Font("Segoe UI", 13.5f);
-                    scaled.Scale(new SizeF(1.5f, 1.5f));
-                    Save(scaled, name + "-150-percent-layout");
-                }
-            }
+            foreach (KeyValuePair<string, Action<Form>> v in variants) { v.Value(form); Save(form, name + "-" + v.Key); }
         }
+    }
+    internal static KeyValuePair<string, Action<Form>> Then(string name, Action<Form> a) { return new KeyValuePair<string, Action<Form>>(name, a); }
+    internal static T Get<T>(Form f, string field) where T : class
+    {
+        for (Type t = f.GetType(); t != null; t = t.BaseType)
+        {
+            FieldInfo i = t.GetField(field, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+            if (i != null) return (T)i.GetValue(f);
+        }
+        throw new MissingFieldException(f.GetType().Name, field);
     }
 
     private static void Save(Form form, string name)
@@ -138,7 +95,7 @@ internal static class UiPreview
     // One transparent PNG per tool (native 16 px and a 4x nearest-neighbour copy) so a new tool only adds files.
     private static void Icons()
     {
-        string[] names = { "RhinoImport", "OneWayLoadPanel", "LoadPanelTools", "EndPinAssign", "ReactionTransfer", "SectionModifier", "ConnectionLoadExtractor", "TimberSls" };
+        string[] names = { "RhinoImport", "OneWayLoadPanel", "LoadPanelTools", "EndPinAssign", "ReactionTransfer", "SectionModifier", "ConnectionLoadExtractor", "TimberSls", "Results", "Assistant" };
         string folder = Path.Combine(output, "icons");
         Directory.CreateDirectory(folder);
         foreach (string name in names)

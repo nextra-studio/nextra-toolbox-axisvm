@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using AxisVM;
 using AxisVM_plugin.Core;
 using AxisVM_plugin.UI;
+using Nextra.Ui;
 
 namespace AxisVM_plugin.Functions
 {
@@ -23,6 +24,8 @@ namespace AxisVM_plugin.Functions
         private static string lastPath = "";
         private static bool lastSend;
 
+        private static void Say(string headline, string text, Tone tone) { Kit.Say(null, ModelScene.Icon("RhinoImport"), "Rhino import", headline, text, tone); }
+
         public static int Execute(IAxisVMApplication app)
         {
             try
@@ -30,18 +33,23 @@ namespace AxisVM_plugin.Functions
                 IAxisVMModel model = app.Models.Item[1];
                 if (model == null)
                 {
-                    MessageBox.Show("No AxisVM model is open.", "Rhino Import", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Say("No model is open", "Open or make a model in AxisVM first.", Tone.Info);
                     return -1;
                 }
 
                 Func<string> exportCatalog = () =>
                 {
                     CatalogExport.Result r = CatalogExport.Export(app, CatalogExport.DefaultFolder());
-                    return string.Format("{0} materials and {1} cross-sections in {2} tables written to\r\n{3}", r.Materials, r.Sections, r.Tables, r.Folder);
+                    return string.Format("{0} materials and {1} sections are written.", r.Materials, r.Sections);
                 };
-                Func<string, LinkedItems> findLinked = path => AxisModelBuilder.FindLinked(model, path);
+                RhinoImportHost host = new RhinoImportHost
+                {
+                    ExportCatalog = exportCatalog,
+                    FindLinked = path => AxisModelBuilder.FindLinked(model, path),
+                    Plan = (path, units, tolerance) => LinkLoader.Preview(model, path, units, tolerance)
+                };
 
-                using (RhinoImportForm form = new RhinoImportForm(lastPath, exportCatalog, findLinked, lastSend))
+                using (RhinoImportForm form = new RhinoImportForm(lastPath, host, lastSend && model.Nodes.Count > 0))
                 {
                     if (form.ShowDialog() != DialogResult.OK) return 1;
                     lastPath = form.FilePath;
@@ -51,7 +59,7 @@ namespace AxisVM_plugin.Functions
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Rhino Import", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Say("Rhino import stopped", ex.Message, Tone.Bad);
                 return 0;
             }
         }
@@ -63,26 +71,6 @@ namespace AxisVM_plugin.Functions
         private static int Load(IAxisVMApplication app, IAxisVMModel model, RhinoImportForm form)
         {
             string path = form.FilePath;
-            JsonValue root;
-            try { root = LinkFile.Read(path); }
-            catch (Exception ex)
-            {
-                MessageBox.Show("The file could not be read:\r\n\r\n" + ex.Message, "Rhino Import", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return 0;
-            }
-
-            LinkFile.Status status = LinkFile.ReadStatus(root);
-            if (form.ReplacePrevious && !form.DryRun && status.AxisVmPending &&
-                MessageBox.Show(string.Format(
-                    "AxisVM sent {0} change(s) at {1} that Rhino has not loaded yet.\r\n\r\n" +
-                    (form.OnlyChanges
-                        ? "Elements Rhino did not change keep their AxisVM version; elements Rhino changed too are rebuilt from Rhino's version. "
-                        : "Loading replaces them with Rhino's version. ") +
-                    "To keep every AxisVM change, let Rhino load them first (AxLink > Load from AxisVM).\r\n\r\nLoad from Rhino anyway?",
-                    status.AxisVmChanges, LinkFile.Local(status.AxisVmSent)),
-                    "Rhino Import", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                return 1;
-
             ImportOptions opt = new ImportOptions
             {
                 Units = form.Units,
@@ -108,11 +96,11 @@ namespace AxisVM_plugin.Functions
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Loading from Rhino failed:\r\n\r\n" + ex.Message, "Rhino Import", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Say("Loading from Rhino failed", ex.Message + "\n\nPress Ctrl+Z in AxisVM to undo what was built so far.", Tone.Bad);
                 return 0;
             }
 
-            ShowReport(result, notes);
+            ShowReport(model, result, notes);
             return 1;
         }
 
@@ -127,11 +115,8 @@ namespace AxisVM_plugin.Functions
                 if (File.Exists(path) && new FileInfo(path).Length > 0)
                 {
                     LinkFile.Status status = LinkFile.ReadStatus(LinkFile.Read(path));
-                    if (status.RhinoNewer && status.AxisVmBasedOnRhino.Length > 0 &&
-                        MessageBox.Show("Rhino has sent a newer model that this AxisVM has not loaded yet. Rhino will apply only what you " +
-                                        "changed here on top of it.\r\n\r\nSend anyway?", "Rhino Import",
-                                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                        return 1;
+                    if (status.RhinoNewer && status.AxisVmBasedOnRhino.Length > 0 && !Kit.Sure(null, ModelScene.Icon("RhinoImport"), "Send to Rhino", "Send although Rhino has a newer model?",
+                        "Rhino has sent a newer model that this AxisVM has not loaded yet. Rhino will apply only what you changed here on top of it.", "Send anyway")) return 1;
                 }
 
                 SendResult r = RhinoLinkSender.Send(model, path);
@@ -156,15 +141,18 @@ namespace AxisVM_plugin.Functions
                 sb.AppendLine("In Rhino: AxLink > Load from AxisVM.");
 
                 string headline = r.Changed + r.Deleted + r.Adopted > 0
-                    ? string.Format("{0} change(s) are ready for Rhino.", r.Changed + r.Deleted + r.Adopted)
+                    ? Kit.Count(r.Changed + r.Deleted + r.Adopted, "change is", "changes are") + " ready for Rhino."
                     : "Nothing was changed in AxisVM since the last load from Rhino.";
-                using (RhinoImportReportForm report = new RhinoImportReportForm("Send to Rhino", headline, sb.ToString()))
-                    report.ShowDialog();
+                KeyValuePair<string, string>[] facts = { Fact(r.Changed, "changed"), Fact(r.Adopted, "new"), Fact(r.Deleted, "deleted"), Fact(r.Unchanged, "unchanged") };
+                List<string> lines = new List<string> { "Next, in Rhino: AxLink, Load from AxisVM." };
+                lines.AddRange(r.Notes);
+                using (ResultForm form = new ResultForm(ModelScene.Icon("RhinoImport"), "Send to Rhino", headline, Tone.Good, facts, lines, Whole(model), headline + "\r\n\r\n" + sb))
+                    form.ShowDialog();
                 return 1;
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Sending to Rhino failed:\r\n\r\n" + ex.Message, "Rhino Import", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Say("Sending to Rhino failed", ex.Message, Tone.Bad);
                 return 0;
             }
         }
@@ -173,7 +161,12 @@ namespace AxisVM_plugin.Functions
         // Reporting
         // ==================================================================
 
-        private static void ShowReport(LinkLoadResult result, List<string> notes)
+        private static KeyValuePair<string, string> Fact(int value, string name) { return new KeyValuePair<string, string>(value.ToString(), name); }
+
+        /// <summary>The model for the result picture; null when it is large or cannot be read (the report still opens).</summary>
+        private static Scene3 Whole(IAxisVMModel model) { try { return ModelScene.Whole(model); } catch { return null; } }
+
+        private static void ShowReport(IAxisVMModel model, LinkLoadResult result, List<string> notes)
         {
             RhinoModel rhino = result.Rhino;
             ImportOptions opt = result.Options;
@@ -182,12 +175,12 @@ namespace AxisVM_plugin.Functions
             bool partial = plan != null && !plan.Everything;
 
             string headline = opt.DryRun
-                ? "Dry run - nothing was written to the model."
-                : partial ? (plan.Build.Count + plan.Deleted == 0 ? "Nothing changed in Rhino - the model was left as it is." : "Updated what changed in Rhino.")
-                : stats.Replaced != null ? "Update finished." : "Import finished.";
+                ? "Only checked. The model was not changed."
+                : partial ? (plan.Build.Count + plan.Deleted == 0 ? "Nothing changed in Rhino. The model stays as it was." : "The model now has what changed in Rhino.")
+                : stats.Replaced != null ? "The model was built again from Rhino." : "The Rhino model is loaded.";
 
             if (stats.AttributeErrors > 0)
-                headline += string.Format("  {0} attribute problem(s) were found - see below.", stats.AttributeErrors);
+                headline += " " + Kit.Count(stats.AttributeErrors, "attribute problem", "attribute problems") + " to look at.";
 
             StringBuilder sb = new StringBuilder();
 
@@ -262,8 +255,20 @@ namespace AxisVM_plugin.Functions
                     : "One Ctrl+Z in AxisVM undoes this whole import.");
             }
 
-            using (RhinoImportReportForm report = new RhinoImportReportForm("Rhino Import", headline, sb.ToString()))
-                report.ShowDialog();
+            List<KeyValuePair<string, string>> facts = new List<KeyValuePair<string, string>>();
+            Action<int, string, string> fact = (n, one, many) => { if (n > 0) facts.Add(Fact(n, n == 1 ? one : many)); };
+            fact(stats.LinesCreated, "line", "lines"); fact(stats.DomainsCreated, "domain", "domains"); fact(stats.PanelsCreated, "load panel", "load panels");
+            fact(stats.NodesCreated, "node", "nodes"); fact(stats.SupportsCreated + stats.LineSupportsCreated, "support", "supports"); fact(stats.LoadsCreated, "load", "loads");
+            fact(stats.SpringsCreated, "spring", "springs"); fact(stats.LinksCreated + stats.RigidBodiesCreated, "link", "links"); fact(stats.HingesCreated, "edge hinge", "edge hinges");
+            List<string> shown = new List<string>();
+            if (partial) shown.Add(plan.Summary() + ".");
+            shown.AddRange(notes);
+            if (!opt.DryRun) shown.Add("One Ctrl+Z in AxisVM undoes all of this.");
+            Scene3 scene = opt.DryRun ? null : Whole(model);
+            if (scene == null || scene.Empty) scene = RhinoScene.Of(rhino, opt.Units.LengthToM, plan);
+            using (ResultForm form = new ResultForm(ModelScene.Icon("RhinoImport"), "Rhino import", headline, stats.AttributeErrors > 0 ? Tone.Warn : opt.DryRun ? Tone.Info : Tone.Good,
+                                                    facts, shown, scene, headline + "\r\n\r\n" + sb))
+                form.ShowDialog();
         }
     }
 }

@@ -41,7 +41,7 @@ namespace AxisBridge.UI
         private readonly FieldPage.Row rowSpan, rowSpacing, rowTolerance, rowTwoWayNote, rowTargets, rowOneWayNote, rowTwoWaySection, rowOneWaySection;
 
         public DomainAttrForm(SelectionState state, AxLibrary library, RhinoDoc doc)
-            : base("AxDomain - surface attributes",
+            : base("surface", "AxDomain - surface attributes",
                    state.Count == 1 ? "1 surface selected" : state.Count + " surfaces selected",
                    state, library, doc, new Size(820, 600))
         {

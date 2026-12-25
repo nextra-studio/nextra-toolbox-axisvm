@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Grasshopper components of the Nextra toolbox for AxisVM. The model, the attributes, the export and the results file are
+       the source files of the Rhino plug-in and the add-ons, not copies. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>NextraAxisVM.Grasshopper</AssemblyName>
+    <RootNamespace>AxisGrasshopper</RootNamespace>
+    <TargetExt>.gha</TargetExt>
+    <Version>1.1.0</Version>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <NoWarn>NU1701;NETSDK1086;NETSDK1137;CS0618</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Grasshopper" Version="8.0.23304.9001" ExcludeAssets="runtime" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <EmbeddedResource Include="Example\Toolbox-example.gh" LogicalName="Toolbox-example.gh" />
+    <Compile Include="..\AxisBridge\Attributes\*.cs;..\AxisBridge\Commands\AxLayerTidyUpCommand.cs;..\AxisBridge\Loads\*.cs;..\AxisBridge\Library\*.cs;..\AxisBridge\Export\*.cs;..\AxisBridge\Layers\*.cs;..\AxisBridge\Link\*.cs" LinkBase="AxisBridge" />
+    <Compile Include="..\..\Shared\Results\ResultData.cs;..\..\Shared\Results\ResultFile.cs;..\..\AxisVM plugin\AxisVM plugin\Core\Json.cs;..\..\AxisVM plugin\AxisVM plugin\Core\AttributeParser.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

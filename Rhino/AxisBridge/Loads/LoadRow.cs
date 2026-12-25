@@ -125,11 +125,11 @@ namespace AxisBridge.Loads
             return (ByLength ? "len:" : "ratio:") + N(v);
         }
 
-        /// <summary>A load case name cannot contain the field separators.</summary>
-        private static string Sanitize(string s)
+        /// <summary>A load case name cannot contain the field separators. The library and the combinations use the same name.</summary>
+        public static string Sanitize(string s)
         {
             if (string.IsNullOrWhiteSpace(s)) return "Dead";
-            return s.Trim().Replace(";", " ").Replace("=", " ");
+            return s.Replace(";", " ").Replace("=", " ").Trim();
         }
 
         public static bool Same(double[] a, double[] b)

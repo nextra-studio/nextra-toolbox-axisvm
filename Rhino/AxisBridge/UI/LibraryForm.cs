@@ -20,15 +20,17 @@ namespace AxisBridge.UI
 
         public AxLibrary Result { get; private set; }
 
+        private readonly AxLibrary source;
         private readonly DataGridView gridMat;
         private readonly DataGridView gridSec;
         private readonly DataGridView gridLc;
 
         public LibraryForm(AxLibrary source, int initialTab)
         {
+            this.source = source;
             Theme.Dialog(this, "AxisBridge library", new Size(760, 520));
 
-            var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
+            var tabs = new Nextra.Ui.KitTabs();
 
             // ---- Materials ------------------------------------------------------
             gridMat = MakeGrid();
@@ -106,7 +108,7 @@ namespace AxisBridge.UI
             ok.Click += (s, e) => Result = Collect();
 
             Controls.Add(tabs);
-            Controls.Add(Theme.Header("Document library", "Materials, cross-sections and load cases stored in this .3dm"));
+            Controls.Add(Theme.Header("library", "Document library", "Materials, cross-sections and load cases stored in this .3dm"));
             Controls.Add(Theme.Separator());
             Controls.Add(buttons);
         }
@@ -173,7 +175,8 @@ namespace AxisBridge.UI
             var hint = Theme.Hint(help);
             hint.Dock = DockStyle.Bottom;
             hint.AutoSize = false;   // fixed height so the text wraps to the dialog width instead of being cut off
-            hint.Height = 40;
+            hint.MaximumSize = Size.Empty;
+            hint.Height = Nextra.Ui.Kit.S(50);
             hint.Padding = new Padding(0, 4, 0, 0);
 
             page.Controls.Add(grid);
@@ -223,12 +226,11 @@ namespace AxisBridge.UI
             AxCatalog c = AxCatalog.FindDefault();
             if (c != null) return c;
 
-            MessageBox.Show(this,
-                "The AxisVM catalog has not been exported on this computer yet.\r\n\r\n" +
-                "In AxisVM open the Rhino Import tool and click 'Export catalog for Rhino' (once; again after an AxisVM update). " +
+            Theme.Say(this, "library", "Document library", "The AxisVM catalog is not on this computer yet",
+                "In AxisVM open the Rhino Import tool and choose To Rhino and press 'Export the lists' (once; again after an AxisVM update). " +
                 "It writes every Eurocode material and cross-section table to\r\n\r\n" + AxCatalog.DefaultFolder() +
                 "\r\n\r\nand they are listed here from then on.",
-                "AxisBridge library", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                false);
             return null;
         }
 
@@ -340,7 +342,8 @@ namespace AxisBridge.UI
         private AxLibrary Collect()
         {
             gridMat.EndEdit(); gridSec.EndEdit(); gridLc.EndEdit();
-            var lib = new AxLibrary();
+            // The combinations have no table here; they stay as they were.
+            var lib = new AxLibrary { Combinations = new List<LibCombination>(source.Combinations) };
 
             foreach (DataGridViewRow r in gridMat.Rows)
             {

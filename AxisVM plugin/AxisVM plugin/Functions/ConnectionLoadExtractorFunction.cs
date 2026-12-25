@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using AxisVM;
 using AxisVM_plugin.Core;
 using AxisVM_plugin.UI;
+using Nextra.Ui;
 
 /*
  * =====================================================================================
@@ -65,9 +66,9 @@ namespace AxisVM_plugin.Functions
         public double[] Custom;     // the same, custom axes (null until a custom system is set)
 
         /// <summary>The six components in the requested system.</summary>
-        public double[] In(LoadSystem system)
+        public double[] In(ForceAxes system)
         {
-            return system == LoadSystem.Local ? NodeLocal : system == LoadSystem.Custom ? Custom : Global;
+            return system == ForceAxes.Local ? NodeLocal : system == ForceAxes.Custom ? Custom : Global;
         }
     }
 
@@ -84,13 +85,13 @@ namespace AxisVM_plugin.Functions
     /// <summary>Everything the result window shows.</summary>
     public class ExtractionResult
     {
-        public LoadSystem Axes;                               // output AND critical search axes
+        public ForceAxes Axes;                               // output AND critical search axes
         public CustomAxes Custom = new CustomAxes(0, 0);      // the angles of the custom system (kept when another system is shown)
         public List<MemberEnd> Ends = new List<MemberEnd>();  // every reported member end, in table order
         public List<EndLoadRow> All = new List<EndLoadRow>();
 
         /// <summary>"Global axes", "Local axes" or "Custom: αz = 30°, αx = 0°" for titles and exports.</summary>
-        public string AxesText { get { return Axes == LoadSystem.Custom ? Custom.Describe() : Axes + " axes"; } }
+        public string AxesText { get { return Axes == ForceAxes.Custom ? Custom.Describe() : Axes + " axes"; } }
         public List<CriticalRow> Critical = new List<CriticalRow>(); // all six components
         public List<string> Checks = new List<string>();
         public List<int> TargetNodeIds = new List<int>();
@@ -98,10 +99,11 @@ namespace AxisVM_plugin.Functions
 
     public class ConnectionLoadExtractorFunction
     {
-        private const string Title = "Connection Load Extractor";
+        private const string Title = "Connection loads";
+        private static System.Drawing.Bitmap Icon { get { return ModelScene.Icon("ConnectionLoadExtractor"); } }
 
         /// <summary>A selected line as read from the model.</summary>
-        private class LineInfo
+        internal sealed class LineInfo
         {
             public int LineId;
             public int MemberId;
@@ -133,79 +135,19 @@ namespace AxisVM_plugin.Functions
                 model = app.Models.Item[1];
                 if (model == null) return -1;
 
-                // ------------------------------------------------------------------
-                // 1. Gather the selection
-                // ------------------------------------------------------------------
-                List<string> checks = new List<string>();
-                List<int> lineIds = GatherSelectedLineIds(model);
-                if (lineIds.Count == 0)
-                {
-                    MessageBox.Show("Select the beams / ribs (lines or members) and, optionally, the nodes of interest first.",
-                        Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return 0;
-                }
-
-                // Read every selected beam / rib; everything else is skipped and reported
-                Dictionary<int, LineInfo> lines = new Dictionary<int, LineInfo>();
-                List<int> skippedType = new List<int>();
-                foreach (int id in lineIds)
-                {
-                    LineInfo info = ReadLine(model, id, skippedType);
-                    if (info != null) lines[id] = info;
-                }
-                if (skippedType.Count > 0)
-                    checks.Add(string.Format("⚠ {0} selected line(s) are not beams / ribs and were skipped: {1}", skippedType.Count, ListIds(skippedType)));
-                if (lines.Count == 0)
-                {
-                    MessageBox.Show("None of the selected lines is a beam or a rib.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return 0;
-                }
-
-                // Local axes for every line (rows-vs-columns decided from the data, see ResolveFrames)
-                ResolveFrames(lines.Values, checks);
-
-                // Selected nodes decide which member ends are reported
-                HashSet<int> selectedNodes = new HashSet<int>();
-                try
-                {
-                    Array nodeArr;
-                    model.Nodes.GetSelectedItemIds(out nodeArr);
-                    if (nodeArr != null) foreach (object o in nodeArr) selectedNodes.Add(Convert.ToInt32(o));
-                }
-                catch { }
-
-                List<MemberEnd> ends = BuildTargetEnds(lines.Values, selectedNodes, checks);
-                if (ends.Count == 0)
-                {
-                    MessageBox.Show("No usable member end found at the selected node(s). Check that the nodes are ends of the selected beams / ribs, and see that each line has valid local axes.",
-                        Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return 0;
-                }
-
-                // Load combinations available in the model (1-based)
-                List<string> comboNames = new List<string>();
-                int comboCount = model.LoadCombinations.Count;
-                for (int i = 1; i <= comboCount; i++)
-                {
-                    string name;
-                    try { name = model.LoadCombinations.get_Name(i); } catch { name = "Combination " + i; }
-                    comboNames.Add(name);
-                }
-                if (comboNames.Count == 0)
-                {
-                    MessageBox.Show("The model has no load combinations.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return 0;
-                }
+                Scope scope;
+                try { scope = Prepare(model, GatherSelectedLineIds(model), SelectedNodes(model)); }
+                catch (Stopped stop) { Kit.Say(null, Icon, Title, stop.Headline, stop.Message, Tone.Info); return 0; }
+                List<MemberEnd> ends = scope.Ends;
+                List<string> comboNames = scope.Combinations;
 
                 // ------------------------------------------------------------------
                 // 2. Ask the user
                 // ------------------------------------------------------------------
-                string summary = string.Format("{0} beam/rib line(s), {1} member end(s) at {2} node(s){3}",
-                    lines.Count, ends.Count, ends.Select(e => e.NodeId).Distinct().Count(),
-                    selectedNodes.Count == 0 ? " (no node selected: all member ends)" : "");
+                string summary = Kit.Count(ends.Count, "member end", "member ends") + " · " + Kit.Count(ends.Select(e => e.NodeId).Distinct().Count(), "node", "nodes");
 
                 // The in-model axis triad: drawn on request from the dialog and the result window, for the ends found here
-                Func<LoadSystem, CustomAxes, string> showAxes = (system, custom) =>
+                Func<ForceAxes, CustomAxes, string> showAxes = (system, custom) =>
                     AxisTriadDrawer.Show(app, model, BuildTriads(ends, system, custom));
                 Action hideAxes = () => AxisTriadDrawer.Hide(model);
 
@@ -213,47 +155,19 @@ namespace AxisVM_plugin.Functions
                 if (openResultForm != null && !openResultForm.IsDisposed) openResultForm.Close();
                 hideAxes();
 
-                using (ConnectionLoadExtractorForm form = new ConnectionLoadExtractorForm(summary, comboNames, ends[0].Frame, showAxes, hideAxes))
+                using (ConnectionLoadExtractorForm form = new ConnectionLoadExtractorForm(summary, comboNames, ends, showAxes, hideAxes))
                 {
                     if (form.ShowDialog() != DialogResult.OK) { hideAxes(); return 1; }
 
-                    ExtractionResult result = new ExtractionResult
-                    {
-                        Axes = form.Axes,
-                        Custom = form.Custom,
-                        Ends = ends,
-                        TargetNodeIds = ends.Select(e => e.NodeId).Distinct().OrderBy(n => n).ToList()
-                    };
-                    result.Checks.AddRange(checks);
-                    EAnalysisType analysis = form.NonLinear ? EAnalysisType.atNonLinearStatic : EAnalysisType.atLinearStatic;
-
+                    ExtractionResult result;
                     Cursor.Current = Cursors.WaitCursor;
-                    try
-                    {
-                        // --------------------------------------------------------------
-                        // 3. Read forces, 4. sign + transform
-                        // --------------------------------------------------------------
-                        ReadAllRows(model, lines, ends, form.SelectedComboIds, comboNames, analysis, result);
-
-                        // --------------------------------------------------------------
-                        // 5. Custom components + critical combinations
-                        // --------------------------------------------------------------
-                        Recompute(result, result.Axes, result.Custom);
-
-                        // --------------------------------------------------------------
-                        // 6. Checks that need forces
-                        // --------------------------------------------------------------
-                        CheckJointEquilibrium(model, lines, ends, result);
-                        CrossCheckNodeReader(model, ends, analysis, result);
-                    }
+                    try { result = Extract(model, scope, form.SelectedComboIds, form.NonLinear, form.Axes, form.Custom); }
                     finally { Cursor.Current = Cursors.Default; }
 
                     if (result.All.Count == 0)
                     {
                         hideAxes();
-                        MessageBox.Show("No results could be read for the chosen combinations. Has the model been calculated (" +
-                            (form.NonLinear ? "non-linear" : "linear") + " static)?\n\n" + string.Join("\n", result.Checks),
-                            Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        Kit.Say(null, Icon, Title, "There are no results to read", "Run the " + (form.NonLinear ? "nonlinear" : "linear") + " static analysis in AxisVM first.\n\n" + string.Join("\n", result.Checks), Tone.Warn);
                         return 0;
                     }
 
@@ -275,9 +189,88 @@ namespace AxisVM_plugin.Functions
             {
                 // A triad drawn from the dialog must not stay behind when the run fails before the result window owns it
                 if (model != null && (openResultForm == null || openResultForm.IsDisposed)) AxisTriadDrawer.Hide(model);
-                MessageBox.Show("Error: " + ex.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Kit.Say(null, Icon, Title, "Connection loads stopped", ex.Message, Tone.Bad);
                 return -1;
             }
+        }
+
+        /// <summary>Nothing to work on, in words for the person.</summary>
+        internal sealed class Stopped : Exception
+        {
+            public readonly string Headline;
+            public Stopped(string headline, string message) : base(message) { Headline = headline; }
+        }
+
+        /// <summary>The member ends to report and what they were made from.</summary>
+        internal sealed class Scope
+        {
+            internal readonly Dictionary<int, LineInfo> Lines = new Dictionary<int, LineInfo>();
+            public List<MemberEnd> Ends; public List<string> Combinations = new List<string>();
+            public readonly List<string> Checks = new List<string>();
+        }
+
+        private static HashSet<int> SelectedNodes(IAxisVMModel model)
+        {
+            HashSet<int> nodes = new HashSet<int>();
+            try
+            {
+                Array found;
+                model.Nodes.GetSelectedItemIds(out found);
+                if (found != null) foreach (object o in found) nodes.Add(Convert.ToInt32(o));
+            }
+            catch { }
+            return nodes;
+        }
+
+        /// <summary>Reads the beams and ribs among the lines, their local axes and the ends at the given nodes (no nodes: every end). No windows.</summary>
+        internal static Scope Prepare(IAxisVMModel model, List<int> lineIds, HashSet<int> nodes)
+        {
+            Scope s = new Scope();
+            if (lineIds.Count == 0)
+                throw new Stopped("Nothing is selected", "Select the beams or ribs of the connection in AxisVM, and the node if you want only that end. Then start this tool again.");
+
+            List<LineInfo> lines = new List<LineInfo>();
+            List<int> skippedType = new List<int>();
+            foreach (int id in lineIds)
+            {
+                LineInfo info = ReadLine(model, id, skippedType);
+                if (info != null) { lines.Add(info); s.Lines[id] = info; }
+            }
+            if (skippedType.Count > 0)
+                s.Checks.Add(string.Format("⚠ {0} selected line(s) are not beams / ribs and were skipped: {1}", skippedType.Count, ListIds(skippedType)));
+            if (lines.Count == 0) throw new Stopped("No beam or rib is selected", "The selected lines have no beam or rib on them.");
+
+            ResolveFrames(lines, s.Checks);   // rows or columns: decided from the data
+            s.Ends = BuildTargetEnds(lines, nodes, s.Checks);
+            if (s.Ends.Count == 0) throw new Stopped("No member ends at the selected nodes", "Select nodes where the selected beams or ribs start or end.");
+
+            int count = model.LoadCombinations.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                string name;
+                try { name = model.LoadCombinations.get_Name(i); } catch { name = "Combination " + i; }
+                s.Combinations.Add(name);
+            }
+            if (count <= 0) throw new Stopped("The model has no load combinations", "Make the combinations in AxisVM first; this tool searches them for the governing loads.");
+            return s;
+        }
+
+        /// <summary>The loads on the ends for the given combinations (numbers from 1), the governing ones and the checks. No windows; All is empty when there are no results.</summary>
+        internal static ExtractionResult Extract(IAxisVMModel model, Scope scope, List<int> combinations, bool nonlinear, ForceAxes axes, CustomAxes custom)
+        {
+            ExtractionResult result = new ExtractionResult
+            {
+                Axes = axes, Custom = custom, Ends = scope.Ends,
+                TargetNodeIds = scope.Ends.Select(e => e.NodeId).Distinct().OrderBy(n => n).ToList()
+            };
+            result.Checks.AddRange(scope.Checks);
+            Dictionary<int, LineInfo> lines = scope.Lines;
+            EAnalysisType analysis = nonlinear ? EAnalysisType.atNonLinearStatic : EAnalysisType.atLinearStatic;
+            ReadAllRows(model, lines, scope.Ends, combinations, scope.Combinations, analysis, result);   // forces, sign, axes
+            Recompute(result, axes, custom);                                                              // governing combinations
+            CheckJointEquilibrium(model, lines, scope.Ends, result);
+            CrossCheckNodeReader(model, scope.Ends, analysis, result);
+            return result;
         }
 
         // ------------------------------------------------------------------
@@ -446,12 +439,16 @@ namespace AxisVM_plugin.Functions
             foreach (int comboId in comboIds)
             {
                 string comboName = comboNames[comboId - 1];
-                int failures = 0;
+                int failures = 0, level;
+                double factor; bool converged;
+                if (!ResultLevels.Last(model, comboId, true, analysis, out level, out factor, out converged)) { failedCombos.Add(comboName); continue; }
+                string warning = analysis == EAnalysisType.atNonLinearStatic ? ResultLevels.Warning(comboName, factor, converged) : "";
+                if (warning.Length > 0) result.Checks.Add("⚠ " + warning);
                 foreach (int lineId in neededLines)
                 {
                     double[] rawStart, rawEnd;
                     string posxNote;
-                    if (!ReadLineEnds(forces, lineId, comboId, analysis, lines[lineId].Length, out rawStart, out rawEnd, out posxNote))
+                    if (!ReadLineEnds(forces, lineId, comboId, level, analysis, lines[lineId].Length, out rawStart, out rawEnd, out posxNote))
                     {
                         failures++;
                         continue;
@@ -493,7 +490,7 @@ namespace AxisVM_plugin.Functions
         /// smallest PosX is taken as the start and the largest as the end, so the order of the returned array
         /// does not matter. <paramref name="posxNote"/> is set when those sections are not at 0 / L.
         /// </summary>
-        private static bool ReadLineEnds(IAxisVMForces forces, int lineId, int comboId, EAnalysisType analysis, double length,
+        private static bool ReadLineEnds(IAxisVMForces forces, int lineId, int comboId, int level, EAnalysisType analysis, double length,
             out double[] rawStart, out double[] rawEnd, out string posxNote)
         {
             rawStart = rawEnd = null;
@@ -501,13 +498,7 @@ namespace AxisVM_plugin.Functions
             Array fArr = null, xArr = null;
             int rc = -1;
 
-            // Load level 0 is what the linear readers elsewhere in this plugin use; for non-linear results
-            // level 1 is tried as well before giving up.
-            try { rc = forces.GetLineForcesByLoadCombinationId(lineId, comboId, 0, analysis, out fArr, out xArr); } catch { rc = -1; }
-            if ((rc <= 0 || fArr == null) && analysis == EAnalysisType.atNonLinearStatic)
-            {
-                try { rc = forces.GetLineForcesByLoadCombinationId(lineId, comboId, 1, analysis, out fArr, out xArr); } catch { rc = -1; }
-            }
+            try { rc = forces.GetLineForcesByLoadCombinationId(lineId, comboId, level, analysis, out fArr, out xArr); } catch { rc = -1; }
             if (rc <= 0 || fArr == null || xArr == null || fArr.Length == 0) return false;
 
             // Locate the first / last section by position
@@ -546,7 +537,7 @@ namespace AxisVM_plugin.Functions
         /// components are recomputed from the global ones, then the critical rows are searched afresh.
         /// Called after reading and every time the result window changes the axes.
         /// </summary>
-        public static void Recompute(ExtractionResult result, LoadSystem axes, CustomAxes custom)
+        public static void Recompute(ExtractionResult result, ForceAxes axes, CustomAxes custom)
         {
             result.Axes = axes;
             result.Custom = custom;
@@ -558,7 +549,7 @@ namespace AxisVM_plugin.Functions
 
             // One line in the Checks tab says which axes the tables use (replaced on every change)
             result.Checks.RemoveAll(c => c.StartsWith(AxesCheckPrefix));
-            string text = axes == LoadSystem.Custom
+            string text = axes == ForceAxes.Custom
                 ? string.Format("{0} {1}: x' = {2}, y' = {3}, z' = {4} in global axes{5}", AxesCheckPrefix, custom.Describe(), f.Ex, f.Ey, f.Ez,
                     f.OrthonormalError() < 1e-9 ? "" : " ⚠ NOT orthonormal")
                 : AxesCheckPrefix + " " + result.AxesText;
@@ -571,11 +562,11 @@ namespace AxisVM_plugin.Functions
         /// The arrow triads that show the given system on the model: Global / Custom one per node, Local one per
         /// member end, set 20 % along the member so several members at one node do not hide each other.
         /// </summary>
-        public static List<AxisTriad> BuildTriads(IList<MemberEnd> ends, LoadSystem system, CustomAxes custom)
+        public static List<AxisTriad> BuildTriads(IList<MemberEnd> ends, ForceAxes system, CustomAxes custom)
         {
             const int maxTriads = 60;
             List<AxisTriad> triads = new List<AxisTriad>();
-            if (system == LoadSystem.Local)
+            if (system == ForceAxes.Local)
             {
                 foreach (MemberEnd e in ends.Take(maxTriads))
                 {
@@ -591,8 +582,8 @@ namespace AxisVM_plugin.Functions
                 return triads;
             }
 
-            LocalFrame frame = system == LoadSystem.Custom ? custom.Frame : LocalFrame.GlobalAxes;
-            string[] labels = system == LoadSystem.Custom ? new[] { "x'", "y'", "z'" } : new[] { "X", "Y", "Z" };
+            LocalFrame frame = system == ForceAxes.Custom ? custom.Frame : LocalFrame.GlobalAxes;
+            string[] labels = system == ForceAxes.Custom ? new[] { "x'", "y'", "z'" } : new[] { "X", "Y", "Z" };
             foreach (var g in ends.GroupBy(e => e.NodeId).Take(maxTriads))
                 triads.Add(new AxisTriad { Origin = g.First().NodePoint, Axes = frame, Size = Clamp(0.3 * g.Min(e => e.LineLength)), Labels = labels });
             return triads;
@@ -607,7 +598,7 @@ namespace AxisVM_plugin.Functions
         /// </summary>
         private static void FindCriticalRows(List<MemberEnd> ends, ExtractionResult result)
         {
-            LoadSystem s = result.Axes;
+            ForceAxes s = result.Axes;
             for (int c = 0; c < 6; c++)
             {
                 foreach (MemberEnd e in ends)
@@ -705,6 +696,9 @@ namespace AxisVM_plugin.Functions
             int comboId = result.All[0].ComboId;
             string comboName = result.All[0].ComboName;
 
+            int level; double factor; bool converged;
+            if (!ResultLevels.Last(model, comboId, true, analysis, out level, out factor, out converged)) return;
+
             // [start/end][component] -> counts of "same" / "negated" / "different"
             int[,] same = new int[2, 6], neg = new int[2, 6], diff = new int[2, 6];
             int compared = 0;
@@ -715,7 +709,7 @@ namespace AxisVM_plugin.Functions
                 int rc;
                 try
                 {
-                    rc = model.Results.Forces.GetLineForcesByLoadCombinationIdConnectedToNode(nodeId, 1, comboId, 0, analysis,
+                    rc = model.Results.Forces.GetLineForcesByLoadCombinationIdConnectedToNode(nodeId, 1, comboId, level, analysis,
                         EConnectedToNodeType.ctntAll, ESeismicComponentSumType.scstUsual, out fArr, out idArr, out names);
                 }
                 catch { rc = -1; }
@@ -782,7 +776,7 @@ namespace AxisVM_plugin.Functions
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Could not change the selection: " + ex.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Kit.Say(null, Icon, Title, "The selection could not be changed", ex.Message, Tone.Warn);
             }
         }
 

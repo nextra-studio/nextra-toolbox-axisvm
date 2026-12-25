@@ -123,6 +123,14 @@ namespace AxisVM_plugin.Core
             return sb.ToString();
         }
 
+        /// <summary>The same on one line (messages between programs).</summary>
+        public string ToLine()
+        {
+            StringBuilder sb = new StringBuilder();
+            Write(sb, int.MinValue);
+            return sb.ToString();
+        }
+
         private void Write(StringBuilder sb, int indent)
         {
             switch (Type)
@@ -166,6 +174,7 @@ namespace AxisVM_plugin.Core
 
         private static void NewLine(StringBuilder sb, int indent)
         {
+            if (indent < 0) return;
             sb.Append("\r\n");
             sb.Append(' ', indent * 2);
         }

@@ -1,10 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 using AxisVM;
 using AxisVM_plugin.Core;
 using AxisVM_plugin.UI;
+using Nextra.Ui;
 
 /*
  * =====================================================================================
@@ -143,7 +144,7 @@ namespace AxisVM_plugin.Functions
 
     public static class TimberSlsFunction
     {
-        public const string Title = "Timber SLS Check";
+        public const string Title = "Timber SLS";
         public const string LayerName = "Timber SLS check (temporary)";
         private static TimberSlsForm openForm;
 
@@ -172,7 +173,7 @@ namespace AxisVM_plugin.Functions
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Error: " + ex.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Kit.Say(null, ModelScene.Icon("TimberSls"), Title, "Timber SLS stopped", ex.Message, Tone.Bad);
                 return -1;
             }
         }
@@ -188,14 +189,21 @@ namespace AxisVM_plugin.Functions
 
         public TimberSlsBackend(IAxisVMApplication app, IAxisVMModel model) { this.app = app; this.model = model; }
 
-        public string ModelPath { get { try { return model.FileName; } catch { return ""; } } }
+        public virtual string ModelPath { get { try { return model.FileName; } catch { return ""; } } }
+
+        /// <summary>The settings of this model on this computer; the window previews replace both.</summary>
+        public virtual TimberSlsSettings LoadSettings() { return TimberSlsSettings.Load(ModelPath); }
+        public virtual string SaveSettings(TimberSlsSettings st) { return st.Save(ModelPath); }
+
+        /// <summary>A line with its section for the 3D view; null when it is not in the model any more.</summary>
+        internal virtual Bar3 Bar(int lineId) { return ModelScene.Bar(model, lineId, true); }
 
         // ------------------------------------------------------------------
         // Selection
         // ------------------------------------------------------------------
 
         /// <summary>Selected beam / rib lines, including every line of every selected member.</summary>
-        public List<int> SelectedLines(out int skipped)
+        public virtual List<int> SelectedLines(out int skipped)
         {
             skipped = 0;
             List<int> ids = new List<int>();
@@ -230,7 +238,7 @@ namespace AxisVM_plugin.Functions
         }
 
         /// <summary>A short description of a line for the member lists.</summary>
-        public string Describe(int lineId)
+        public virtual string Describe(int lineId)
         {
             try
             {
@@ -243,7 +251,7 @@ namespace AxisVM_plugin.Functions
         }
 
         /// <summary>Length, material, section, kdef and service class of a line for the member table.</summary>
-        public string[] LineCells(int lineId)
+        public virtual string[] LineCells(int lineId)
         {
             try
             {
@@ -268,7 +276,7 @@ namespace AxisVM_plugin.Functions
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Could not change the selection: " + ex.Message, TimberSlsFunction.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Kit.Say(null, ModelScene.Icon("TimberSls"), TimberSlsFunction.Title, "The selection could not be changed", ex.Message, Tone.Warn);
             }
         }
 
@@ -277,7 +285,7 @@ namespace AxisVM_plugin.Functions
         // ------------------------------------------------------------------
 
         /// <summary>Load cases with defaults from their AxisVM load groups (doc §6). Vibration and special cases are left out.</summary>
-        public List<ModelLoadCase> ReadLoadCases()
+        public virtual List<ModelLoadCase> ReadLoadCases()
         {
             List<ModelLoadCase> list = new List<ModelLoadCase>();
             IAxisVMLoadCases cases = model.LoadCases;
@@ -322,7 +330,7 @@ namespace AxisVM_plugin.Functions
             return list;
         }
 
-        public List<ModelCombination> ReadCombinations()
+        public virtual List<ModelCombination> ReadCombinations()
         {
             List<ModelCombination> list = new List<ModelCombination>();
             try
@@ -849,20 +857,22 @@ namespace AxisVM_plugin.Functions
         }
 
         /// <summary>Reads results and checks every span of both groups.</summary>
-        public SlsRun Run(TimberSlsSettings st, List<ModelLoadCase> modelCases)
+        public virtual SlsRun Run(TimberSlsSettings st, List<ModelLoadCase> modelCases)
         {
             ClearCache();
             SlsRun run = new SlsRun { Settings = st };
             run.Cases = EffectiveCases(modelCases, st);
             run.Combinations = Combinations(st, run.Cases, run.Notes);
             List<int> caseIds = run.Combinations.SelectMany(c => c.Terms.Select(t => t.CaseId)).Distinct().ToList();
+            string[] left = run.Cases.Values.Where(c => c.Role == LoadRole.Ignore).Select(c => c.Name).ToArray();
+            if (left.Length > 0) run.Notes.Add("Not counted, because their role is Ignore (a load case without a load group starts so): " + string.Join(", ", left) + ".");
 
             List<SpanInfo> spans = new List<SpanInfo>();
             spans.AddRange(BuildSpans(st.FloorLines, "Floor", st.General, run.Notes));
             spans.AddRange(BuildSpans(st.RoofLines, "Roof", st.General, run.Notes));
             for (int i = 0; i < spans.Count; i++) spans[i].Index = i;
             if (spans.Count == 0) { run.Notes.Add("No members in Floor or Roof."); return run; }
-            if (run.Combinations.Count == 0 || caseIds.Count == 0) { run.Notes.Add("No load combination to check."); return run; }
+            if (caseIds.Count == 0) { run.Notes.Add("No load combination to check."); return run; }
 
             HashSet<int> missingAll = new HashSet<int>();
             foreach (SpanInfo s in spans)
@@ -1065,7 +1075,7 @@ namespace AxisVM_plugin.Functions
         public class Piece { public SpanInfo Span; public double X0, X1, Uc; }
 
         /// <summary>Replaces the overlay layer. Returns null when it worked, otherwise a message.</summary>
-        public string ShowOverlay(IList<Piece> pieces, IList<KeyValuePair<SpanInfo, string>> labels, DisplaySettings display)
+        public virtual string ShowOverlay(IList<Piece> pieces, IList<KeyValuePair<SpanInfo, string>> labels, DisplaySettings display)
         {
             Scale = display.Scale;
             try
@@ -1107,7 +1117,7 @@ namespace AxisVM_plugin.Functions
             catch (Exception ex) { return "Could not draw the overlay: " + ex.Message; }
         }
 
-        public void HideOverlay(bool redraw = true)
+        public virtual void HideOverlay(bool redraw = true)
         {
             try
             {

@@ -207,6 +207,24 @@ internal static class AxisVmDialogGuard
         throw new InvalidOperationException("No empty model could be created in the scratch AxisVM - refusing to run on an existing model.");
     }
 
+    /// <summary>Set before Launch to leave the "Welcome" window open, as an assistant may find it.</summary>
+    public static bool KeepStartWindow;
+    /// <summary>How often AxisVM showed its own error window.</summary>
+    public static int AxisVmErrors;
+
+    /// <summary>Closes the "Welcome" window of the AxisVM this check started, as a person does. While it is open, an undo ends in an AxisVM error.</summary>
+    public static void CloseStartWindow()
+    {
+        HashSet<int> pids; lock (owned) pids = new HashSet<int>(owned);
+        EnumWindows((h, l) =>
+        {
+            int pid; GetWindowThreadProcessId(h, out pid); StringBuilder c = new StringBuilder(64); GetClassName(h, c, c.Capacity);
+            if (pids.Contains(pid) && c.ToString() == "TfrmWelcome") PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+        Thread.Sleep(1000);
+    }
+
     private static void Watch()
     {
         while (true)
@@ -241,6 +259,8 @@ internal static class AxisVmDialogGuard
         // Never anything else - an analysis progress window also has a Cancel button, and pressing it stops a calculation.
         StringBuilder windowClass = new StringBuilder(64);
         GetClassName(window, windowClass, windowClass.Capacity);
+        // While the "Welcome" window is open, AxisVM answers an undo, a save and now and then a reading with an error window that waits.
+        if (windowClass.ToString() == "TfrmWelcome" && !KeepStartWindow) { PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero); return; }
         if (Array.IndexOf(KnownDialogs, windowClass.ToString()) < 0) return;
 
         // Buttons of this window by caption ("&No" -> "No").
@@ -262,6 +282,13 @@ internal static class AxisVmDialogGuard
 
         // A dialog is a window whose buttons are only answers; the main window has none of these alone.
         if (buttons.Count == 0 || buttons.Count > 5) return;
+        // AxisVM's own error window ("Exit / Continue"). It draws its text, so only a picture shows it. Said aloud, and counted.
+        IntPtr go;
+        if (!KeepStartWindow && buttons.Count == 2 && buttons.ContainsKey("Exit") && buttons.TryGetValue("Continue", out go))
+        {
+            AxisVmErrors++; Console.WriteLine("      AXISVM ERROR WINDOW " + AxisVmErrors + " -> Continue");
+            PostMessage(go, BM_CLICK, IntPtr.Zero, IntPtr.Zero); return;
+        }
         foreach (string want in Safe)
         {
             IntPtr b;

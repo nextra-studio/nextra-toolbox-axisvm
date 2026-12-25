@@ -48,11 +48,11 @@ namespace AxisVM_plugin.Core
                     rec.Mx = load.F[3]; rec.My = load.F[4]; rec.Mz = load.F[5];
 
                     if (model.Loads.AddNodalForce(ref rec) > 0) stats.LoadsCreated++;
-                    else notes.Add(context + ": AxisVM rejected a nodal load.");
+                    else Fail(p, context + ": AxisVM rejected a nodal load.");
                 }
                 catch (Exception ex)
                 {
-                    notes.Add(string.Format("{0}: a nodal load could not be created ({1}).", context, ex.Message));
+                    Fail(p, string.Format("{0}: a nodal load could not be created ({1}).", context, ex.Message));
                 }
             }
         }
@@ -297,11 +297,11 @@ namespace AxisVM_plugin.Core
                     id = model.Loads.AddBeamConcentrated(ref rec);
                 }
                 if (id > 0) stats.LoadsCreated++;
-                else notes.Add(string.Format("{0}: AxisVM rejected a point load (code {1}).", job.Context, id));
+                else Fail(job.Src, string.Format("{0}: AxisVM rejected a point load (code {1}).", job.Context, id));
             }
             catch (Exception ex)
             {
-                notes.Add(string.Format("{0}: a point load could not be created ({1}).", job.Context, ex.Message));
+                Fail(job.Src, string.Format("{0}: a point load could not be created ({1}).", job.Context, ex.Message));
             }
         }
 
@@ -367,11 +367,11 @@ namespace AxisVM_plugin.Core
                         id = model.Loads.AddBeamDistributed(ref rec);
                     }
                     if (id > 0) made++;
-                    else notes.Add(string.Format("{0}: AxisVM rejected a distributed load (code {1}).", job.Context, id));
+                    else Fail(job.Src, string.Format("{0}: AxisVM rejected a distributed load (code {1}).", job.Context, id));
                 }
                 catch (Exception ex)
                 {
-                    notes.Add(string.Format("{0}: a distributed load could not be created ({1}).", job.Context, ex.Message));
+                    Fail(job.Src, string.Format("{0}: a distributed load could not be created ({1}).", job.Context, ex.Message));
                 }
             }
 
@@ -436,7 +436,7 @@ namespace AxisVM_plugin.Core
                         rec.Mx = load.F[3]; rec.My = load.F[4]; rec.Mz = load.F[5];
                         rec.x = load.At.X; rec.y = load.At.Y; rec.z = load.At.Z;
                         if (model.Loads.AddDomainConcentrated(ref rec) > 0) stats.LoadsCreated++;
-                        else notes.Add(s.Context + ": AxisVM rejected a point load (is it inside the surface?).");
+                        else Fail(s.Src, s.Context + ": AxisVM rejected a point load (is it inside the surface?).");
                     }
                     else
                     {
@@ -454,12 +454,12 @@ namespace AxisVM_plugin.Core
                             if (id > 0) { ok = true; break; }
                         }
                         if (ok) stats.LoadsCreated++;
-                        else notes.Add(s.Context + ": AxisVM rejected a point load on the load panel (is it inside the panel?).");
+                        else Fail(s.Src, s.Context + ": AxisVM rejected a point load on the load panel (is it inside the panel?).");
                     }
                 }
                 catch (Exception ex)
                 {
-                    notes.Add(string.Format("{0}: a point load could not be created ({1}).", s.Context, ex.Message));
+                    Fail(s.Src, string.Format("{0}: a point load could not be created ({1}).", s.Context, ex.Message));
                 }
             }
 
@@ -499,11 +499,11 @@ namespace AxisVM_plugin.Core
                 rec.qz = load.Q1[2];
 
                 if (model.Loads.AddDomainConstant(ref rec) > 0) stats.LoadsCreated++;
-                else notes.Add(s.Context + ": AxisVM rejected a uniform domain load.");
+                else Fail(s.Src, s.Context + ": AxisVM rejected a uniform domain load.");
             }
             catch (Exception ex)
             {
-                notes.Add(string.Format("{0}: a uniform domain load could not be created ({1}).", s.Context, ex.Message));
+                Fail(s.Src, string.Format("{0}: a uniform domain load could not be created ({1}).", s.Context, ex.Message));
             }
         }
 
@@ -543,7 +543,7 @@ namespace AxisVM_plugin.Core
                 if (loadId <= 0) loadId = AddPanelPolyAreaLoad(panelId, loadCaseId, axes[i], dist, load.Q1[i]);
 
                 if (loadId > 0) stats.LoadsCreated++;
-                else notes.Add(string.Format("{0}: AxisVM rejected a load on load panel {1} ({2}).", s.Context, panelId, errDetail));
+                else Fail(s.Src, string.Format("{0}: AxisVM rejected a load on load panel {1} ({2}).", s.Context, panelId, errDetail));
             }
         }
 

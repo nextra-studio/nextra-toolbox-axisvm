@@ -2,9 +2,9 @@
 # export again as an update, then with a beam moved and a curve deleted - all in a fresh AxisVM started here through
 # COM and closed again; then the live link round trip (Send to Rhino / Load from Rhino) in another fresh AxisVM.
 # Each run starts its own AxisVM and never touches one that is already open (the user's or another agent's).
-# Usage: scripts\Check-RhinoUpdate.ps1 <AxExport.json> [-Meters]
+# Usage: scripts\Check-RhinoUpdate.ps1 <AxExport.json> [-Meters]   or   scripts\Check-RhinoUpdate.ps1 -Only bridge
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Json, [switch]$Meters)
+param([string]$Json, [switch]$Meters, [ValidateSet('', 'bridge', 'elements')][string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -19,9 +19,11 @@ $sources = @('Core\AxisModelBuilder.cs', 'Core\AxisModelBuilder.Elements.cs', 'C
     'Functions\EdgeChainBuilder.cs') | ForEach-Object { Join-Path $core $_ }
 $exe = Join-Path $temp 'RhinoUpdateLiveChecks.exe'
 Copy-Item $interop $temp   # a few interop types (struct arrays) cannot be embedded
-& $csc /nologo /target:exe /platform:x64 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll "/link:$interop" "/out:$exe" (Join-Path $repo 'AxisVM plugin\Checks\RhinoUpdateLiveChecks.cs') (Join-Path $repo 'AxisVM plugin\Checks\AxisVmDialogGuard.cs') @sources
+& $csc /nologo /target:exe /platform:x64 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll "/link:$interop" "/out:$exe" (Join-Path $repo 'AxisVM plugin\Checks\RhinoUpdateLiveChecks.cs') (Join-Path $repo 'AxisVM plugin\Checks\RhinoBridgeLiveChecks.cs') (Join-Path $repo 'AxisVM plugin\Checks\AxisVmDialogGuard.cs') @sources
 if ($LASTEXITCODE) { throw 'Compilation failed.' }
 
+if ($Only) { & $exe '-' $Only; exit $LASTEXITCODE }   # small models the check makes itself: no export needed
+if (-not $Json) { throw 'Give the path of an AxExport file, or -Only bridge / elements.' }
 $units = if ($Meters) { 'm' } else { 'mm' }
 Write-Host '== Update on re-import'
 & $exe (Resolve-Path $Json) $units; $updateExit = $LASTEXITCODE

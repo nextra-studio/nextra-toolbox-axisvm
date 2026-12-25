@@ -247,7 +247,7 @@ namespace AxisVM_plugin.Checks
 
             c = ConnectionLoadMath.GlobalToLocal(new double[] { 1, 2, 3, 4, 5, 6 }, new CustomAxes(0, 0).Frame);
             Check("8i. αz = αx = 0: custom = global", Near(c, new double[] { 1, 2, 3, 4, 5, 6 }));
-            Check("8j. Custom component names", ConnectionLoadMath.Names(LoadSystem.Custom)[0] == "Fx'" && ConnectionLoadMath.Names(LoadSystem.Custom)[5] == "Mz'");
+            Check("8j. Custom component names", ConnectionLoadMath.Names(ForceAxes.Custom)[0] == "Fx'" && ConnectionLoadMath.Names(ForceAxes.Custom)[5] == "Mz'");
         }
     }
 }

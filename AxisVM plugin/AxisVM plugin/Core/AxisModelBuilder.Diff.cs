@@ -137,7 +137,10 @@ namespace AxisVM_plugin.Core
             public int[] PanelUid = new int[0];
             public readonly Dictionary<string, List<int>> LinesOf = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
             public readonly Dictionary<string, int> DomainOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            public readonly Dictionary<string, int> PanelOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            /// <summary>A one-way surface with edge strips is several load panels.</summary>
+            public readonly Dictionary<string, List<int>> PanelOf = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+            /// <summary>Node -> every Rhino point that stands on it (coincident points share one node).</summary>
+            public readonly Dictionary<int, List<string>> NodeOwners = new Dictionary<int, List<string>>();
             public readonly Dictionary<string, int> NodeOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             public readonly Dictionary<int, List<int>> SurfaceEdges = new Dictionary<int, List<int>>();   // domain index -> edges
             public readonly Dictionary<int, List<int>> PanelEdges = new Dictionary<int, List<int>>();     // panel index -> edges
@@ -188,6 +191,7 @@ namespace AxisVM_plugin.Core
                 List<string> g;
                 if (!OursFor(na, i, inp.Key, inp.RhinoKnows, out g)) continue;
                 foreach (string x in g) live.NodeOf[x] = i;
+                if (g.Count > 1) live.NodeOwners[i] = g;
             }
 
             int nl = TryCount(() => model.Lines.Count);
@@ -276,7 +280,12 @@ namespace AxisVM_plugin.Core
                         string g;
                         if (state != null && inp.AdoptedPanels.TryGetValue(state, out g) && inp.RhinoKnows != null && inp.RhinoKnows.Contains(g)) guid = g;
                     }
-                    if (guid != null && guid.Length > 0) live.PanelOf[guid] = i;
+                    if (guid != null && guid.Length > 0)
+                    {
+                        List<int> own;
+                        if (!live.PanelOf.TryGetValue(guid, out own)) { own = new List<int>(); live.PanelOf[guid] = own; }
+                        own.Add(i);
+                    }
                     foreach (int l in edges) if (l >= 1 && l <= nl) live.LineSurfaces[l - 1].Add(guid ?? "");
                 }
             }
@@ -355,7 +364,7 @@ namespace AxisVM_plugin.Core
             HashSet<string> gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string g in live.Guids()) if (!entity.ContainsKey(g) && gone.Add(g)) plan.Deleted++;
             // Every identified panel stays known to the link file, also when nothing is rebuilt (removed below for those that go).
-            foreach (KeyValuePair<string, int> kv in live.PanelOf) plan.KeptPanels[live.PanelUid[kv.Value - 1]] = kv.Key;
+            foreach (KeyValuePair<string, List<int>> kv in live.PanelOf) foreach (int pi in kv.Value) plan.KeptPanels[live.PanelUid[pi - 1]] = kv.Key;
             if (dirty.Count == 0 && gone.Count == 0) return plan;   // nothing to do
 
             // Old geometry of what changed or went: as last built (signature) and as AxisVM holds it now.
@@ -369,7 +378,8 @@ namespace AxisVM_plugin.Core
                     foreach (int l in lines) { int[] e = live.Ends[l - 1]; if (e != null) oldGeom.Add(new List<double[]> { NodeAt(live, e[0]), NodeAt(live, e[1]) }); }
                 int idx;
                 if (live.DomainOf.TryGetValue(g, out idx)) foreach (int l in live.SurfaceEdges[idx]) AddLineGeom(live, l, oldGeom);
-                if (live.PanelOf.TryGetValue(g, out idx)) foreach (int l in live.PanelEdges[idx]) AddLineGeom(live, l, oldGeom);
+                List<int> panels;
+                if (live.PanelOf.TryGetValue(g, out panels)) foreach (int pi in panels) foreach (int l in live.PanelEdges[pi]) AddLineGeom(live, l, oldGeom);
                 if (live.NodeOf.TryGetValue(g, out idx)) oldGeom.Add(new List<double[]> { NodeAt(live, idx) });
             };
 
@@ -514,7 +524,8 @@ namespace AxisVM_plugin.Core
             {
                 int idx;
                 if (live.DomainOf.TryGetValue(g, out idx)) plan.DomainUids.Add(live.DomainUid[idx - 1]);
-                if (live.PanelOf.TryGetValue(g, out idx)) plan.PanelUids.Add(live.PanelUid[idx - 1]);
+                List<int> panels;
+                if (live.PanelOf.TryGetValue(g, out panels)) foreach (int pi in panels) plan.PanelUids.Add(live.PanelUid[pi - 1]);
                 if (live.NodeOf.TryGetValue(g, out idx))
                 {
                     plan.NodeUids.Add(live.NodeUid[idx - 1]);
@@ -524,7 +535,7 @@ namespace AxisVM_plugin.Core
                     if (hadSupport || (entity.TryGetValue(g, out e) && e.Attr(AxKeys.Support) != null)) plan.SupportNodeUids.Add(live.NodeUid[idx - 1]);
                 }
             }
-            foreach (KeyValuePair<string, int> kv in live.PanelOf) if (all.Contains(kv.Key)) plan.KeptPanels.Remove(live.PanelUid[kv.Value - 1]);
+            foreach (KeyValuePair<string, List<int>> kv in live.PanelOf) if (all.Contains(kv.Key)) foreach (int pi in kv.Value) plan.KeptPanels.Remove(live.PanelUid[pi - 1]);
 
             // Parts are rebuilt per name (the group rule put every member in the build).
             HashSet<string> partNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -690,6 +701,11 @@ namespace AxisVM_plugin.Core
                 while (q.Count > 0)
                 {
                     string g = q.Dequeue();
+                    // Points on one node: its supports and loads are deleted and made again together.
+                    int node;
+                    List<string> sharing;
+                    if (live.NodeOf.TryGetValue(g, out node) && live.NodeOwners.TryGetValue(node, out sharing))
+                        foreach (string h in sharing) if (set.Add(h)) { q.Enqueue(h); grew = true; }
                     List<int> lines;
                     if (!isMember(g) || !live.LinesOf.TryGetValue(g, out lines)) continue;
                     foreach (int l in lines)
@@ -1254,7 +1270,7 @@ namespace AxisVM_plugin.Core
         /// </summary>
         private void AdoptKept()
         {
-            string key = LinkKey(opt.SourcePath);
+            string key = Key;
             HashSet<string> knows = opt.RhinoKnownGuids;
             if (knows == null || key.Length == 0) return;
             Action<AxisVMAttachments, int> one = (a, n) =>

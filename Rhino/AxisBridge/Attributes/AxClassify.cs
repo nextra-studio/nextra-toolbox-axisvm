@@ -35,7 +35,11 @@ namespace AxisBridge.Attributes
 
         public static AxGeomKind KindOf(RhinoObject obj, IDictionary<string, string> attrs)
         {
-            GeometryBase geom = obj?.Geometry;
+            return KindOf(obj?.Geometry, attrs);
+        }
+
+        public static AxGeomKind KindOf(GeometryBase geom, IDictionary<string, string> attrs)
+        {
             if (geom == null) return AxGeomKind.Other;
 
             if (geom is Point) return AxGeomKind.Point;

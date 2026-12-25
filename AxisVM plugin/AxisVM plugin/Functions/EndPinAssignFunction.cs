@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Drawing;
 using System.Windows.Forms;
 using AxisVM;
+using AxisVM_plugin.Core;
 using AxisVM_plugin.UI;
+using Nextra.Ui;
 
 /*
  * =====================================================================================
@@ -67,7 +69,7 @@ using AxisVM_plugin.UI;
  * 6. APPLYING PINS:
  *    - Based on the user's UI choice (Both Ends, Start Node Only, End Node Only), it identifies
  *      which of the free ends should receive the pin.
- *    - It applies a complete hinge (yy, zz, and optionally xx torsion) or a semi-rigid spring
+ *    - It applies a complete hinge (yy and zz, or one of them, and optionally xx torsion) or a semi-rigid spring
  *      to those specific ends, without overwriting existing translational releases.
  *    - "Modify intermediate releases" (on by default) first resets both ends of every selected
  *      beam/rib to fully fixed, then pins only the requested chain ends. Off preserves every
@@ -77,6 +79,25 @@ using AxisVM_plugin.UI;
 
 namespace AxisVM_plugin.Functions
 {
+    /// <summary>The bending axes that are released; the other one stays as it is.</summary>
+    public enum PinAxes { Both, LocalY, LocalZ }
+
+    public enum PinTarget { ChainBothEnds, ChainStartNode, ChainEndNode }
+
+    /// <summary>What the user chose. The defaults are those of the window.</summary>
+    internal sealed class EndPinSettings
+    {
+        public PinTarget Target = PinTarget.ChainBothEnds;
+        public bool IsSemiRigid = true;
+        public double Stiffness = 1.0;                 // kNm/rad
+        public PinAxes Axes = PinAxes.Both;
+        public bool ReleaseTorsion;
+        public bool ModifyIntermediateReleases = true; // first reset the selection to fixed
+        public bool AutoOrient = true;
+        public bool CheckModelContinuity;
+        public double AngleTolerance = 15.0;           // deg
+    }
+
     internal struct Coord : IEquatable<Coord>
     {
         public int NodeId;
@@ -92,7 +113,7 @@ namespace AxisVM_plugin.Functions
     public class EndPinAssignFunction
     {
         /// <summary>Everything known about one selected line, kept in local-x order.</summary>
-        private class LineInfo
+        internal class LineInfo
         {
             public int LineId;
             public int StartNodeId;   // node at the start of the local x axis
@@ -111,313 +132,281 @@ namespace AxisVM_plugin.Functions
             public Coord End;
         }
 
+        /// <summary>The selected beams and ribs, their chains and which chain ends may get a pin. Reading only, unless told to turn lines.</summary>
+        internal sealed class ChainPlan
+        {
+            public readonly List<int> LineIds = new List<int>();
+            internal readonly Dictionary<int, LineInfo> Lines = new Dictionary<int, LineInfo>();
+            internal readonly Dictionary<int, int> ChainOf = new Dictionary<int, int>();
+            internal Dictionary<int, List<Coord>> FreeEnds = new Dictionary<int, List<Coord>>();
+            internal readonly Dictionary<int, List<Coord>> ValidEnds = new Dictionary<int, List<Coord>>();
+            internal readonly Dictionary<int, Dictionary<Coord, int>> NodeCounts = new Dictionary<int, Dictionary<Coord, int>>();
+            internal readonly HashSet<int> Unordered = new HashSet<int>();
+            public readonly List<string> Warnings = new List<string>();
+            public int Chains, Turned;
+        }
+
+        /// <summary>One line end that gets the pin.</summary>
+        internal struct PinEnd { public int LineId; public bool AtStart; public Coord At; }
+
+        internal sealed class EndPinResult
+        {
+            public int Chains, Turned, Pinned, Reset;
+            public readonly List<PinEnd> Ends = new List<PinEnd>();
+            public readonly List<string> Warnings = new List<string>();
+        }
+
+        /// <summary>The command: the window, then the run, then what it did.</summary>
         public static int Execute(IAxisVMApplication app)
         {
+            Bitmap icon = ModelScene.Icon("EndPinAssign");
             try
             {
                 var model = app.Models.Item[1];
                 if (model == null) return -1;
 
-                Array selectedLines;
-                if (model.Lines.GetSelectedItemIds(out selectedLines) < 0)
+                Array selected;
+                if (model.Lines.GetSelectedItemIds(out selected) < 0)
                     throw new InvalidOperationException("Could not read the selected lines.");
 
-                if (selectedLines == null || selectedLines.Length == 0)
+                List<int> ids = new List<int>();
+                if (selected != null) foreach (object o in selected) ids.Add(Convert.ToInt32(o));
+                if (ids.Count == 0)
                 {
-                    MessageBox.Show("No lines selected.", "End Pin Assign", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Kit.Say(null, icon, Title, "Nothing is selected", "Select the beams or ribs in AxisVM first, then start End pins again.", Tone.Info);
                     return 0;
                 }
 
-                using (EndPinAssignForm form = new EndPinAssignForm())
+                Scene3 scene = ModelScene.Lines(model, ids, Scene3.Quiet);
+                EndPinSettings settings;
+                using (EndPinAssignForm form = new EndPinAssignForm(scene, delegate(EndPinSettings s) { return Plan(model, ids, s, false); }))
                 {
                     if (form.ShowDialog() != DialogResult.OK) return 1;
-
-                    List<string> warnings = new List<string>();
-                    int chainCount = 0;
-                    int reorientedLines = 0;
-                    int pinnedEnds = 0;
-                    int fixedIntermediateEnds = 0;
-
-                    List<int> linesToProcessForSync = new List<int>();
-                    model.BeginUpdate();
-                    try
-                    {
-                        // ------------------------------------------------------------------
-                        // 1. Read the selection in local-x order
-                        // ------------------------------------------------------------------
-                        List<int> linesToProcess = new List<int>();
-                        Dictionary<int, LineInfo> lines = new Dictionary<int, LineInfo>();
-
-                        foreach (object selectedId in selectedLines)
-                        {
-                            int lineId = Convert.ToInt32(selectedId);
-                            if (lines.ContainsKey(lineId)) continue;
-                            LineInfo info = ReadLine(model, lineId);
-                            if (info == null)
-                                throw new InvalidOperationException("Could not read selected line " + lineId + ". No releases were assigned.");
-                            if (!info.CanTakeReleases)
-                            {
-                                warnings.Add("Line " + lineId + " is not a beam or rib and was excluded from the chains.");
-                                continue;
-                            }
-                            lines[lineId] = info;
-                            linesToProcess.Add(lineId);
-                        }
-
-                        // Stable ordering makes majority-vote ties independent of selection order.
-                        linesToProcess.Sort();
-                        linesToProcessForSync = linesToProcess;
-
-                        if (lines.Count == 0)
-                        {
-                            MessageBox.Show("None of the selected lines could be read.", "End Pin Assign", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            return 0;
-                        }
-
-                        // model node identity -> the selected beams/ribs touching it
-                        Dictionary<Coord, List<int>> linesAtNode = new Dictionary<Coord, List<int>>();
-                        foreach (int lineId in linesToProcess)
-                        {
-                            LineInfo info = lines[lineId];
-                            AddAt(linesAtNode, info.StartCoord, lineId);
-                            AddAt(linesAtNode, info.EndCoord, lineId);
-                        }
-
-                        // ------------------------------------------------------------------
-                        // 2. Build strictly continuous chains based on the angle tolerance
-                        // ------------------------------------------------------------------
-                        Dictionary<int, int> lineToChainMap = new Dictionary<int, int>();
-                        chainCount = 0;
-
-                        foreach (int lId in linesToProcess)
-                        {
-                            if (lineToChainMap.ContainsKey(lId)) continue;
-
-                            Queue<int> q = new Queue<int>();
-                            q.Enqueue(lId);
-                            lineToChainMap[lId] = chainCount;
-
-                            while (q.Count > 0)
-                            {
-                                int curr = q.Dequeue();
-                                foreach (Coord shared in new Coord[] { lines[curr].StartCoord, lines[curr].EndCoord })
-                                {
-                                    foreach (int neighbor in linesAtNode[shared])
-                                    {
-                                        if (neighbor == curr || lineToChainMap.ContainsKey(neighbor)) continue;
-                                        if (!IsContinuousStrict(lines[curr], lines[neighbor], shared, form.AngleTolerance)) continue;
-
-                                        lineToChainMap[neighbor] = chainCount;
-                                        q.Enqueue(neighbor);
-                                    }
-                                }
-                            }
-                            chainCount++;
-                        }
-
-                        // chainId -> its lines
-                        Dictionary<int, List<int>> chainLines = new Dictionary<int, List<int>>();
-                        foreach (int lineId in linesToProcess)
-                        {
-                            int chainId = lineToChainMap[lineId];
-                            if (!chainLines.ContainsKey(chainId)) chainLines[chainId] = new List<int>();
-                            chainLines[chainId].Add(lineId);
-                        }
-
-                        // ------------------------------------------------------------------
-                        // 3. Free ends: a node used exactly once inside its own chain
-                        // ------------------------------------------------------------------
-                        Dictionary<int, Dictionary<Coord, int>> chainNodeCounts = new Dictionary<int, Dictionary<Coord, int>>();
-                        Dictionary<int, List<Coord>> chainFreeEnds = new Dictionary<int, List<Coord>>();
-
-                        foreach (var kvp in chainLines)
-                        {
-                            Dictionary<Coord, int> counts = new Dictionary<Coord, int>();
-                            foreach (int lineId in kvp.Value)
-                            {
-                                Bump(counts, lines[lineId].StartCoord);
-                                Bump(counts, lines[lineId].EndCoord);
-                            }
-                            chainNodeCounts[kvp.Key] = counts;
-
-                            List<Coord> ends = new List<Coord>();
-                            foreach (int lineId in kvp.Value)
-                            {
-                                Coord c1 = lines[lineId].StartCoord;
-                                Coord c2 = lines[lineId].EndCoord;
-                                if (counts[c1] == 1 && !ends.Contains(c1)) ends.Add(c1);
-                                if (counts[c2] == 1 && !ends.Contains(c2)) ends.Add(c2);
-                            }
-                            chainFreeEnds[kvp.Key] = ends;
-                        }
-
-                        // ------------------------------------------------------------------
-                        // 4. Re-orient every chain so its lines all run the same way
-                        // ------------------------------------------------------------------
-                        HashSet<int> unorderedChains = new HashSet<int>();
-                        reorientedLines = NormaliseChainDirections(model, chainLines, chainFreeEnds, lines, warnings, form.AutoOrient, unorderedChains);
-
-                        // ------------------------------------------------------------------
-                        // 5. Drop free ends that continue into an unselected line
-                        // ------------------------------------------------------------------
-                        Dictionary<int, List<Coord>> chainValidEnds = new Dictionary<int, List<Coord>>();
-                        foreach (var kvp in chainFreeEnds)
-                        {
-                            chainValidEnds[kvp.Key] = form.CheckModelContinuity
-                                ? FilterAgainstUnselectedLines(model, kvp.Value, chainLines[kvp.Key], lines, linesToProcess, form.AngleTolerance, warnings)
-                                : new List<Coord>(kvp.Value);
-                        }
-
-                        // ------------------------------------------------------------------
-                        // 6. Apply the releases
-                        // ------------------------------------------------------------------
-                        // Modify intermediate: first make BOTH ends of EVERY selected beam/rib fully
-                        // fixed, then pin only the requested chain ends below. Any old pin elsewhere in
-                        // the selection (intermediate joints, untargeted or filtered-out ends, chains
-                        // without a Start/End) is therefore removed. Done before the torsion check so a
-                        // removed torsion hinge does not block a requested terminal torsion release.
-                        if (form.ModifyIntermediateReleases)
-                        {
-                            foreach (int lineId in linesToProcess)
-                            {
-                                var item = model.Lines.Item[lineId];
-                                RReleases start = new RReleases(), end = new RReleases();
-                                if (item.GetStartReleases(ref start) <= 0 || item.GetEndReleases(ref end) <= 0)
-                                {
-                                    warnings.Add("Could not read releases on line " + lineId + "; they were not reset to fixed.");
-                                    continue;
-                                }
-                                if (HasAnyRelease(start))
-                                {
-                                    start = FullyFixed();
-                                    if (item.SetStartReleases(ref start) > 0) fixedIntermediateEnds++;
-                                    else warnings.Add("Could not reset start releases on line " + lineId + " to fixed.");
-                                }
-                                if (HasAnyRelease(end))
-                                {
-                                    end = FullyFixed();
-                                    if (item.SetEndReleases(ref end) > 0) fixedIntermediateEnds++;
-                                    else warnings.Add("Could not reset end releases on line " + lineId + " to fixed.");
-                                }
-                            }
-                        }
-
-                        HashSet<int> chainTorsionReleased = new HashSet<int>();
-                        // Respect torsion releases already present anywhere in the chain. Repeated runs
-                        // must not add a second torsion hinge simply because the target end changed.
-                        if (form.ReleaseTorsion)
-                        {
-                            foreach (int id in linesToProcess)
-                            {
-                                RReleases start = new RReleases(), end = new RReleases();
-                                var item = model.Lines.Item[id];
-                                if (item.GetStartReleases(ref start) <= 0 || item.GetEndReleases(ref end) <= 0)
-                                    throw new InvalidOperationException("Could not read existing releases on line " + id + ".");
-                                if (start.xx.ReleaseType != EReleaseType.rtRigid || end.xx.ReleaseType != EReleaseType.rtRigid)
-                                    chainTorsionReleased.Add(lineToChainMap[id]);
-                            }
-                        }
-
-                        foreach (int lineId in linesToProcess)
-                        {
-                            LineInfo info = lines[lineId];
-                            int chainId = lineToChainMap[lineId];
-
-                            // A branch has no unique chain Start/End. Both Ends can still pin its leaves.
-                            if (form.Target != PinTarget.ChainBothEnds && unorderedChains.Contains(chainId)) continue;
-                            List<Coord> ordered = chainFreeEnds[chainId];
-                            List<Coord> valid = chainValidEnds[chainId];
-
-                            Coord? chainStart = ordered.Count > 0 ? ordered[0] : (Coord?)null;
-                            Coord? chainEnd = ordered.Count > 1 ? ordered[ordered.Count - 1] : (Coord?)null;
-
-                            // A node earns a pin only if it is a free end of its chain AND survived the
-                            // continuity filter.
-                            bool c1Free = chainNodeCounts[chainId][info.StartCoord] == 1 && valid.Contains(info.StartCoord);
-                            bool c2Free = chainNodeCounts[chainId][info.EndCoord] == 1 && valid.Contains(info.EndCoord);
-
-                            bool isStartFree = false;
-                            bool isEndFree = false;
-
-                            if (form.Target == PinTarget.ChainBothEnds)
-                            {
-                                isStartFree = c1Free;
-                                isEndFree = c2Free;
-                            }
-                            else if (form.Target == PinTarget.ChainStartNode)
-                            {
-                                isStartFree = c1Free && chainStart.HasValue && info.StartCoord.Equals(chainStart.Value);
-                                isEndFree = c2Free && chainStart.HasValue && info.EndCoord.Equals(chainStart.Value);
-                            }
-                            else if (form.Target == PinTarget.ChainEndNode)
-                            {
-                                isStartFree = c1Free && chainEnd.HasValue && info.StartCoord.Equals(chainEnd.Value);
-                                isEndFree = c2Free && chainEnd.HasValue && info.EndCoord.Equals(chainEnd.Value);
-                            }
-
-                            if (!isStartFree && !isEndFree) continue;
-
-                            if (!info.CanTakeReleases)
-                            {
-                                warnings.Add(string.Format("Line {0} is not a beam or rib, so it cannot take end releases.", lineId));
-                                continue;
-                            }
-
-                            var lineItem = model.Lines.Item[lineId];
-
-                            // Read before modifying, and count only successful COM writes. A failed
-                            // write does not consume the chain's one new torsion release.
-                            RReleases relStart = new RReleases();
-                            RReleases relEnd = new RReleases();
-                            if (lineItem.GetStartReleases(ref relStart) <= 0 || lineItem.GetEndReleases(ref relEnd) <= 0)
-                            {
-                                warnings.Add("Could not read releases on line " + lineId + "; it was skipped.");
-                                continue;
-                            }
-
-                            if (isStartFree)
-                            {
-                                bool torsion = form.ReleaseTorsion && !chainTorsionReleased.Contains(chainId);
-                                relStart = ModifyRelease(relStart, form, torsion);
-                                if (lineItem.SetStartReleases(ref relStart) > 0)
-                                {
-                                    pinnedEnds++;
-                                    if (torsion) chainTorsionReleased.Add(chainId);
-                                }
-                                else warnings.Add("Could not assign start releases on line " + lineId + ".");
-                            }
-                            if (isEndFree)
-                            {
-                                bool torsion = form.ReleaseTorsion && !chainTorsionReleased.Contains(chainId);
-                                relEnd = ModifyRelease(relEnd, form, torsion);
-                                if (lineItem.SetEndReleases(ref relEnd) > 0)
-                                {
-                                    pinnedEnds++;
-                                    if (torsion) chainTorsionReleased.Add(chainId);
-                                }
-                                else warnings.Add("Could not assign end releases on line " + lineId + ".");
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        model.EndUpdate();
-                    }
-                    // AxisVM draws end-release symbols from the structural member, and a line-level
-                    // write made from inside AxisVM does not update the member's copy, so the old
-                    // pins stay on screen. Writing the same releases through the member does.
-                    SyncMemberReleases(model, linesToProcessForSync, warnings);
-
-                    ShowSummary(chainCount, reorientedLines, pinnedEnds, fixedIntermediateEnds, warnings);
+                    settings = form.Settings;
                 }
+
+                EndPinResult r = Run(model, ids, settings);
+
+                List<KeyValuePair<string, string>> facts = new List<KeyValuePair<string, string>>
+                {
+                    new KeyValuePair<string, string>(r.Pinned.ToString(), "ends released"),
+                    new KeyValuePair<string, string>(r.Chains.ToString(), r.Chains == 1 ? "chain" : "chains"),
+                    new KeyValuePair<string, string>(r.Reset.ToString(), "old releases removed"),
+                    new KeyValuePair<string, string>(r.Turned.ToString(), "lines turned")
+                };
+                Scene3 after = ModelScene.Lines(model, ids, Scene3.Dark);
+                foreach (PinEnd e in r.Ends) after.Marks.Add(Mark(e, settings));
+                bool done = r.Pinned > 0 || r.Reset > 0;
+                using (ResultForm f = new ResultForm(icon, Title,
+                    done ? "Assigned the release to " + Kit.Count(r.Pinned, "end", "ends") + " of " + Kit.Count(r.Chains, "chain", "chains") + "." : "No end was changed.",
+                    !done || r.Warnings.Count > 0 ? Tone.Warn : Tone.Good, facts, r.Warnings, after)) f.ShowDialog();
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Kit.Say(null, icon, Title, "End pins stopped", ex.Message, Tone.Bad);
                 return 0;
             }
-
             return 1;
+        }
+
+        private const string Title = "End pins";
+
+        internal static Mark3 Mark(PinEnd e, EndPinSettings s)
+        {
+            return new Mark3 { At = new System.Windows.Media.Media3D.Point3D(e.At.X, e.At.Y, e.At.Z), Sign = s.IsSemiRigid ? Sign3.Spring : Sign3.Hinge, Colour = Scene3.Blue };
+        }
+
+        /// <summary>Assigns the releases. No windows: the add-on, the checks and the MCP server all use this.</summary>
+        internal static EndPinResult Run(IAxisVMModel model, IList<int> lineIds, EndPinSettings settings)
+        {
+            EndPinResult result = new EndPinResult();
+            ChainPlan plan;
+            ModelScene.UndoStep(model, "End pins");
+            model.BeginUpdate();
+            try
+            {
+                plan = Plan(model, lineIds, settings, true);
+                result.Chains = plan.Chains; result.Turned = plan.Turned; result.Warnings.AddRange(plan.Warnings);
+                if (plan.LineIds.Count == 0) return result;
+
+                // Reset first: BOTH ends of EVERY selected beam/rib become fully fixed, then only the requested chain
+                // ends are pinned. Any old pin elsewhere in the selection is therefore removed. Done before the torsion
+                // check, so a removed torsion hinge does not block a requested one.
+                if (settings.ModifyIntermediateReleases) result.Reset = ResetToFixed(model, plan.LineIds, result.Warnings);
+
+                HashSet<int> torsionDone = new HashSet<int>();
+                // Respect torsion releases already present anywhere in the chain. Repeated runs must not add a
+                // second torsion hinge simply because the target end changed.
+                if (settings.ReleaseTorsion)
+                    foreach (int id in plan.LineIds)
+                    {
+                        RReleases start = new RReleases(), end = new RReleases();
+                        var item = model.Lines.Item[id];
+                        if (item.GetStartReleases(ref start) <= 0 || item.GetEndReleases(ref end) <= 0)
+                            throw new InvalidOperationException("Could not read existing releases on line " + id + ".");
+                        if (start.xx.ReleaseType != EReleaseType.rtRigid || end.xx.ReleaseType != EReleaseType.rtRigid)
+                            torsionDone.Add(plan.ChainOf[id]);
+                    }
+
+                foreach (PinEnd pin in Targets(plan, settings))
+                {
+                    var line = model.Lines.Item[pin.LineId];
+                    int chain = plan.ChainOf[pin.LineId];
+                    string end = pin.AtStart ? "start" : "end";
+                    // Read before modifying, and count only successful writes. A failed write does not
+                    // consume the chain's one new torsion release.
+                    RReleases rel = new RReleases();
+                    if ((pin.AtStart ? line.GetStartReleases(ref rel) : line.GetEndReleases(ref rel)) <= 0)
+                    {
+                        result.Warnings.Add("Could not read the " + end + " releases of line " + pin.LineId + "; it was skipped.");
+                        continue;
+                    }
+                    bool torsion = settings.ReleaseTorsion && !torsionDone.Contains(chain);
+                    rel = ModifyRelease(rel, settings, torsion);
+                    if ((pin.AtStart ? line.SetStartReleases(ref rel) : line.SetEndReleases(ref rel)) > 0)
+                    {
+                        result.Pinned++; result.Ends.Add(pin);
+                        if (torsion) torsionDone.Add(chain);
+                    }
+                    else result.Warnings.Add("Could not assign the " + end + " releases of line " + pin.LineId + ".");
+                }
+            }
+            finally { model.EndUpdate(); }
+
+            // AxisVM draws end-release symbols from the structural member, and a line-level write made from inside
+            // AxisVM does not update the member's copy, so the old pins stay on screen. Writing the same releases
+            // through the member does.
+            SyncMemberReleases(model, plan.LineIds, result.Warnings);
+            return result;
+        }
+
+        private static int ResetToFixed(IAxisVMModel model, List<int> lineIds, List<string> warnings)
+        {
+            int count = 0;
+            foreach (int lineId in lineIds)
+            {
+                var item = model.Lines.Item[lineId];
+                RReleases start = new RReleases(), end = new RReleases();
+                if (item.GetStartReleases(ref start) <= 0 || item.GetEndReleases(ref end) <= 0)
+                {
+                    warnings.Add("Could not read releases on line " + lineId + "; they were not reset to fixed.");
+                    continue;
+                }
+                if (HasAnyRelease(start))
+                {
+                    start = FullyFixed();
+                    if (item.SetStartReleases(ref start) > 0) count++;
+                    else warnings.Add("Could not reset start releases on line " + lineId + " to fixed.");
+                }
+                if (HasAnyRelease(end))
+                {
+                    end = FullyFixed();
+                    if (item.SetEndReleases(ref end) > 0) count++;
+                    else warnings.Add("Could not reset end releases on line " + lineId + " to fixed.");
+                }
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// Steps 1 to 5: reads the lines, joins them into chains and finds the ends that may get a pin.
+        /// With <paramref name="change"/> the lines of a chain are also turned to one direction, when the settings ask for it.
+        /// </summary>
+        internal static ChainPlan Plan(IAxisVMModel model, IList<int> selected, EndPinSettings settings, bool change)
+        {
+            ChainPlan plan = new ChainPlan();
+            foreach (int lineId in selected)
+            {
+                if (plan.Lines.ContainsKey(lineId)) continue;
+                LineInfo info = ReadLine(model, lineId);
+                if (info == null) throw new InvalidOperationException("Could not read selected line " + lineId + ". No releases were assigned.");
+                if (!info.CanTakeReleases) { plan.Warnings.Add("Line " + lineId + " is not a beam or rib and was left out."); continue; }
+                plan.Lines[lineId] = info;
+                plan.LineIds.Add(lineId);
+            }
+            plan.LineIds.Sort(); // makes majority-vote ties independent of the selection order
+
+            // model node identity -> the selected beams/ribs touching it
+            Dictionary<Coord, List<int>> linesAtNode = new Dictionary<Coord, List<int>>();
+            foreach (int lineId in plan.LineIds)
+            {
+                AddAt(linesAtNode, plan.Lines[lineId].StartCoord, lineId);
+                AddAt(linesAtNode, plan.Lines[lineId].EndCoord, lineId);
+            }
+
+            // chains: lines that continue each other within the angle tolerance
+            Dictionary<int, List<int>> chainLines = new Dictionary<int, List<int>>();
+            foreach (int first in plan.LineIds)
+            {
+                if (plan.ChainOf.ContainsKey(first)) continue;
+                Queue<int> q = new Queue<int>();
+                q.Enqueue(first);
+                plan.ChainOf[first] = plan.Chains;
+                while (q.Count > 0)
+                {
+                    int curr = q.Dequeue();
+                    foreach (Coord shared in new Coord[] { plan.Lines[curr].StartCoord, plan.Lines[curr].EndCoord })
+                        foreach (int neighbor in linesAtNode[shared])
+                        {
+                            if (neighbor == curr || plan.ChainOf.ContainsKey(neighbor)) continue;
+                            if (!IsContinuousStrict(plan.Lines[curr], plan.Lines[neighbor], shared, settings.AngleTolerance)) continue;
+                            plan.ChainOf[neighbor] = plan.Chains;
+                            q.Enqueue(neighbor);
+                        }
+                }
+                plan.Chains++;
+            }
+            foreach (int lineId in plan.LineIds)
+            {
+                List<int> list;
+                if (!chainLines.TryGetValue(plan.ChainOf[lineId], out list)) chainLines[plan.ChainOf[lineId]] = list = new List<int>();
+                list.Add(lineId);
+            }
+
+            // free ends: a node used exactly once inside its own chain
+            foreach (var kvp in chainLines)
+            {
+                Dictionary<Coord, int> counts = new Dictionary<Coord, int>();
+                foreach (int lineId in kvp.Value) { Bump(counts, plan.Lines[lineId].StartCoord); Bump(counts, plan.Lines[lineId].EndCoord); }
+                plan.NodeCounts[kvp.Key] = counts;
+                List<Coord> ends = new List<Coord>();
+                foreach (int lineId in kvp.Value)
+                    foreach (Coord c in new Coord[] { plan.Lines[lineId].StartCoord, plan.Lines[lineId].EndCoord })
+                        if (counts[c] == 1 && !ends.Contains(c)) ends.Add(c);
+                plan.FreeEnds[kvp.Key] = ends;
+            }
+
+            plan.Turned = NormaliseChainDirections(model, chainLines, plan.FreeEnds, plan.Lines, plan.Warnings, change && settings.AutoOrient, plan.Unordered);
+
+            // an end that runs on into an unselected line is no end
+            foreach (var kvp in plan.FreeEnds)
+                plan.ValidEnds[kvp.Key] = settings.CheckModelContinuity
+                    ? FilterAgainstUnselectedLines(model, kvp.Value, chainLines[kvp.Key], plan.Lines, plan.LineIds, settings.AngleTolerance, plan.Warnings)
+                    : new List<Coord>(kvp.Value);
+            return plan;
+        }
+
+        /// <summary>The line ends that get the pin: free ends of their chain that also match "both", "start" or "end".</summary>
+        internal static List<PinEnd> Targets(ChainPlan plan, EndPinSettings settings)
+        {
+            List<PinEnd> list = new List<PinEnd>();
+            foreach (int lineId in plan.LineIds)
+            {
+                LineInfo info = plan.Lines[lineId];
+                int chain = plan.ChainOf[lineId];
+                // A branch has no unique chain start/end. "Both" can still pin its leaves.
+                if (settings.Target != PinTarget.ChainBothEnds && plan.Unordered.Contains(chain)) continue;
+                List<Coord> ordered = plan.FreeEnds[chain];
+                foreach (bool atStart in new[] { true, false })
+                {
+                    Coord c = atStart ? info.StartCoord : info.EndCoord;
+                    if (plan.NodeCounts[chain][c] != 1 || !plan.ValidEnds[chain].Contains(c)) continue;
+                    if (settings.Target == PinTarget.ChainStartNode && !c.Equals(ordered[0])) continue;
+                    if (settings.Target == PinTarget.ChainEndNode && (ordered.Count < 2 || !c.Equals(ordered[ordered.Count - 1]))) continue;
+                    list.Add(new PinEnd { LineId = lineId, AtStart = atStart, At = c });
+                }
+            }
+            return list;
         }
 
 
@@ -444,6 +433,16 @@ namespace AxisVM_plugin.Functions
                     RReleases rel;
                     if (ReleaseAtNode(model, memberLines, member.StartNode, out rel) && member.SetStartReleases(ref rel) <= 0) failed++;
                     if (ReleaseAtNode(model, memberLines, member.EndNode, out rel) && member.SetEndReleases(ref rel) <= 0) failed++;
+
+                    // A rigid release written through the member is drawn as a hinge circle although the joint
+                    // carries moment. Writing the same values once more through the lines removes that circle.
+                    foreach (object o in memberLines)
+                    {
+                        var line = model.Lines.Item[Convert.ToInt32(o)];
+                        RReleases s = new RReleases(), e = new RReleases();
+                        if (line.GetStartReleases(ref s) <= 0 || line.GetEndReleases(ref e) <= 0) continue;
+                        if (line.SetStartReleases(ref s) <= 0 || line.SetEndReleases(ref e) <= 0) failed++;
+                    }
                 }
                 catch { failed++; }
             }
@@ -462,26 +461,6 @@ namespace AxisVM_plugin.Functions
                 if (line.EndNode == nodeId) return line.GetEndReleases(ref rel) > 0;
             }
             return false;
-        }
-
-        private static void ShowSummary(int chainCount, int reorientedLines, int pinnedEnds, int fixedIntermediateEnds, List<string> warnings)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine(string.Format("Assigned {0} end release(s) across {1} chain(s).", pinnedEnds, chainCount));
-            sb.AppendLine(string.Format("Lines re-oriented along their chain: {0}", reorientedLines));
-            sb.AppendLine(string.Format("Line ends reset to fixed before pinning: {0}", fixedIntermediateEnds));
-
-            if (warnings.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine("Warnings:");
-                int shown = Math.Min(warnings.Count, 10);
-                for (int i = 0; i < shown; i++) sb.AppendLine("  " + warnings[i]);
-                if (warnings.Count > shown) sb.AppendLine("  ... and " + (warnings.Count - shown) + " more");
-            }
-
-            MessageBox.Show(sb.ToString(), "End Pin Assign", MessageBoxButtons.OK,
-                pinnedEnds > 0 || fixedIntermediateEnds > 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         // ------------------------------------------------------------------
@@ -879,26 +858,12 @@ namespace AxisVM_plugin.Functions
             return new RReleases { x = rigid, y = rigid, z = rigid, xx = rigid, yy = rigid, zz = rigid };
         }
 
-        private static RReleases ModifyRelease(RReleases rel, EndPinAssignForm form, bool applyTorsion)
+        private static RReleases ModifyRelease(RReleases rel, EndPinSettings form, bool applyTorsion)
         {
-            if (form.IsSemiRigid)
-            {
-                rel.yy = new RRelease() { ReleaseType = EReleaseType.rtSemiRigid, Init = form.Stiffness };
-                rel.zz = new RRelease() { ReleaseType = EReleaseType.rtSemiRigid, Init = form.Stiffness };
-
-                if (applyTorsion)
-                    rel.xx = new RRelease() { ReleaseType = EReleaseType.rtSemiRigid, Init = form.Stiffness };
-
-            }
-            else
-            {
-                rel.yy = new RRelease() { ReleaseType = EReleaseType.rtHinged };
-                rel.zz = new RRelease() { ReleaseType = EReleaseType.rtHinged };
-
-                if (applyTorsion)
-                    rel.xx = new RRelease() { ReleaseType = EReleaseType.rtHinged };
-
-            }
+            RRelease free = form.IsSemiRigid ? new RRelease() { ReleaseType = EReleaseType.rtSemiRigid, Init = form.Stiffness } : new RRelease() { ReleaseType = EReleaseType.rtHinged };
+            if (form.Axes != PinAxes.LocalZ) rel.yy = free;
+            if (form.Axes != PinAxes.LocalY) rel.zz = free;
+            if (applyTorsion) rel.xx = free;
 
             // Note: We intentionally DO NOT modify x, y, and z translational releases.
             // Existing torsion is preserved unless this end explicitly receives a new torsion release.

@@ -278,7 +278,7 @@ namespace AxisBridge.UI
             custom.Controls.Add(start, 1, 0);
             custom.Controls.Add(new Label { Text = "End", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
             custom.Controls.Add(end, 1, 1);
-            custom.Controls.Add(Theme.Hint("0 = released, 1e10 = rigid, anything between = semi-rigid [kN/m, kNm/rad]. Start/end follow the Rhino curve direction."), 1, 2);
+            custom.Controls.Add(new Label { Dock = DockStyle.Fill, AutoSize = false, Height = Nextra.Ui.Kit.S(34), Font = Theme.Small, ForeColor = Theme.HintColor, Text = "0 = released, 1e10 = rigid, anything between = semi-rigid [kN/m, kNm/rad]. Start/end follow the Rhino curve direction." }, 1, 2);
 
             panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, AutoSize = true, Margin = new Padding(0) };
             panel.Controls.Add(preset, 0, 0);

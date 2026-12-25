@@ -55,8 +55,7 @@ namespace AxisBridge.Commands
             if (selectedOnly && selectedCount == 0)
             {
                 RhinoApp.WriteLine("AxExport: OnlySelected chosen but nothing is selected.");
-                MessageBox.Show("Nothing is selected. Select the objects to export, or choose Scope=All.",
-                    "AxisBridge Export", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                AxisBridge.UI.Theme.Say(null, "link", "AxExport", "Nothing is selected", "Select the objects to export, or choose Scope=All.", true);
                 return Result.Nothing;
             }
 
@@ -105,14 +104,14 @@ namespace AxisBridge.Commands
                 }
 
                 RhinoApp.WriteLine(sb.ToString());
-                MessageBox.Show(sb.ToString(), "AxisBridge Export", MessageBoxButtons.OK, res.Warnings.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+                AxisBridge.UI.Theme.Say(null, "link", "AxExport", res.Warnings.Count > 0 ? "Exported, with warnings" : "Exported", sb.ToString().Trim(), res.Warnings.Count > 0);
 
                 return Result.Success;
             }
             catch (Exception ex)
             {
                 RhinoApp.WriteLine($"AxisBridge Export Failed: {ex.Message}");
-                MessageBox.Show($"Export failed: {ex.Message}", "AxisBridge Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                AxisBridge.UI.Theme.Say(null, "link", "AxExport", "The export did not work", ex.Message, true);
                 return Result.Failure;
             }
         }

@@ -1,8 +1,10 @@
 # Rhino commands (Nextra-AxisRhinoImport)
 
-The Rhino plug-in adds ten commands that all start with `Ax`. You tag Rhino geometry with structural attributes, check the result, export a JSON file, and read it into AxisVM with [N. Rhino Import](rhino-import.md). Install the plug-in first: [Installation](../INSTALLATION.md#3-rhino-plug-in-nextra-axisrhinoimport).
+The Rhino plug-in adds twelve commands that all start with `Ax`. You tag Rhino geometry with structural attributes, check the result, export a JSON file, and read it into AxisVM with [N. Rhino Import](rhino-import.md). Install the plug-in first: [Installation](../INSTALLATION.md#3-rhino-plug-in-nextra-axisrhinoimport).
 
 ![Rhino to AxisVM: classify, check, export, import](../images/rhino/workflow.svg)
+
+AxisVM has a Grasshopper plug-in of its own as well. [When to use which](grasshopper.md#why-this-when-axisvm-has-a-grasshopper-plug-in-of-its-own).
 
 ## Using the commands
 
@@ -19,11 +21,18 @@ The Rhino plug-in adds ten commands that all start with `Ax`. You tag Rhino geom
 | `AxLine` | curves, or surface / mesh edges | Beam, rib, truss, spring, rigid link, node link, edge hinge or simple line, with material, section, releases and loads. |
 | `AxDomain` | surfaces | Shell, plate or membrane domain, load panel or one-way load panel, with thickness and loads. |
 | `AxLibrary` | nothing | Document library of materials, sections and load cases, stored in the .3dm file. |
+| `AxLink` | nothing (whole file) | Keeps this file and an AxisVM model in step: sends only what changed, and loads changes made in AxisVM. |
+| `AxPickup` | one tagged object | Copies its attributes to other objects. |
+| `AxResults` | nothing | Shows the results AxisVM sent, linked to the Rhino objects. |
 | `AxVisualize` | nothing | Opens the AxVisualize window and draws supports, releases, load arrows and element info in the viewports. Run again or close the window to turn it off. |
 | `AxClear` | any objects | Removes all `Ax_*` attributes from the selected objects. |
 | `AxUpdateGuid` | nothing (whole file) | Gives copied objects a fresh `Ax_Guid` so duplicates do not share an id. |
 | `AxLayerTidyUp` | nothing (whole file) | Moves tagged objects into the layer tree `AxLayer :: Members / Domains / LoadPanels / Nodes :: type :: property`. |
 | `AxExport` | optional | Writes the JSON file for AxisVM. |
+
+## The picture beside the settings
+
+AxPoint, AxLine and AxDomain show at the right what the settings mean: the section, the ends that can turn (a ring; amber for a spring), the supports, and the loads of the first load case. For six stiffness values it says which directions are held (green), sprung (amber) or free. It changes while you type, before anything is written. It is a sketch, not to scale.
 
 ## AxPoint: nodes
 
@@ -54,6 +63,8 @@ Select surfaces and run `AxDomain`. Meshes work too: on export each flat region 
 
 ![AxDomain loads tab](../images/rhino/AxDomain-loads.png)
 
+![AxDomain one-way load panel](../images/rhino/AxDomain-panel.png)
+
 ## AxLibrary: materials, sections, load cases
 
 `AxLibrary` opens the document library. Elements refer to these names, so set it up once per file. **Add preset** inserts common materials and sections; **Remove** deletes the selected rows. Names are looked up in the AxisVM catalog when the file is imported.
@@ -64,7 +75,7 @@ The **Materials** and **Load cases** tabs work the same way.
 
 **From AxisVM catalog...** (Materials and Sections tabs) lists every Eurocode material and every AxisVM cross-section table, grouped as in AxisVM: code > type > kind for materials, shape > table for sections. Search ignores spaces and case (`hea300` finds `HEA 300`). Tick entries and press **Add to library**; only what you add appears in the AxLine / AxDomain dropdowns. Names are kept exactly as AxisVM spells them, and on import each section comes from the table it was picked from, even where another table has a profile with the same name.
 
-The list comes from AxisVM. Once per computer (and again after an AxisVM update), open **Rhino Import** in AxisVM and click **Export catalog for Rhino**. It writes `AxisVM-materials.csv` and `AxisVM-sections.csv` to `%APPDATA%\AxisBridge` (`C:\Users\<you>\AppData\Roaming\AxisBridge`). Both programs find that folder on their own, whatever the user name or install location.
+The list comes from AxisVM. Once per computer (and again after an AxisVM update), open **Rhino Import** in AxisVM and click **Export the lists**. It writes `AxisVM-materials.csv` and `AxisVM-sections.csv` to `%APPDATA%\AxisBridge` (`C:\Users\<you>\AppData\Roaming\AxisBridge`). Both programs find that folder on their own, whatever the user name or install location.
 
 ### Edge hinges
 
@@ -84,8 +95,30 @@ The list comes from AxisVM. Once per computer (and again after an AxisVM update)
 
 Then open **N. Rhino Import** in AxisVM and choose the file; see [Rhino import](rhino-import.md).
 
+## AxLink: keep Rhino and AxisVM in step
+
+![AxLink window](../images/rhino/AxLink.png)
+
+1. Choose the link file. Both programs use the same file.
+2. **Send to AxisVM** writes this model into it. In AxisVM, load it in **Rhino Import**.
+3. **Load from AxisVM** applies what was changed and sent there. One Undo takes it back.
+
+The drawing at the top shows where you are: a green arrow is done, an amber one says *waiting*, so a send has not been loaded on the other side yet.
+
+Objects inside a block are not sent; AxLink and AxExport name such a block, and you can explode it. A SubD must first become a polysurface (ToNURBS) or a mesh with flat faces.
+
+## Results from AxisVM
+
+1. In AxisVM, open [N. Results](results.md) and press **Send to Rhino**.
+2. In Rhino, run `AxResults`. It finds the file next to the link file or the Rhino file, or asks for it. `-AxResults` takes the path on the command line.
+3. Tick **Colour the model in Rhino** to draw the moment diagrams, deformed members, slab colours or reactions over the Rhino model. This is display only: nothing is added to the file.
+4. **Select in Rhino** selects the objects of the chosen rows; **Only what is selected in Rhino** keeps only the rows of the selected objects.
+
+The link works for elements that came from Rhino. What was drawn in AxisVM is shown too, but has no Rhino object to select. The file holds the results of the moment you sent them: after a new analysis, send them again.
+
 ## Notes
 
+- **Undo** (`Ctrl+Z`) takes back what AxPoint, AxLine, AxDomain, AxClear and AxUpdateGuid changed on the objects.
 - The pictures are rendered offline from the real dialogs with example data (`scripts/Preview-RhinoUI.ps1`). They show no real model.
 - Load values entered in these dialogs are in kN-based units (kN, kNm, kN/m).
 - Attribute keys (`Ax_Type`, `Ax_Section`, ...) are plain Rhino user strings, so they also survive copy, paste and file exchange.

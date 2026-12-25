@@ -1,8 +1,14 @@
 # Nextra toolbox for AxisVM
 
-AxisVM X8 and AxisVM 2027 add-ons for model preparation and result extraction, plus the companion Rhino 8 plug-in **Nextra-AxisRhinoImport**. Each tool has its own icon, dialog and illustrated guide. The toolbox keeps growing: new tools are added to one list ([tools.json](tools.json)) and then appear in the installer, the download ZIP and these docs.
+AxisVM X8 and AxisVM 2027 add-ons for model preparation and result extraction, plus the companion Rhino 8 plug-in **Nextra-AxisRhinoImport** with [Grasshopper components](AxisVM%20plugin/docs/user-guide/grasshopper.md), and a [link for assistants](AxisVM%20plugin/docs/user-guide/assistant.md) such as Claude and ChatGPT. Each tool has its own icon, dialog and illustrated guide. The toolbox keeps growing: new tools are added to one list ([tools.json](tools.json)) and then appear in the installer, the download ZIP and these docs.
 
 **[Install (about 3 minutes)](#install)** | **[Download ZIP](https://github.com/nextra-studio/nextra-toolbox-axisvm/releases/latest/download/nextra-axisvm-toolbox.zip)** | [Illustrated user guide](AxisVM%20plugin/docs/user-guide/README.md) | [Rhino commands](AxisVM%20plugin/docs/user-guide/rhino-commands.md) | [Add a tool](AxisVM%20plugin/docs/ADDING-A-TOOL.md) | [Build from source](AxisVM%20plugin/docs/HOW-TO-BUILD.md)
+
+![Rhino, Grasshopper, AxisVM and assistants work on one model](AxisVM%20plugin/docs/images/overview.jpg)
+
+**[Watch the films](https://nextra.studio/tools/axisvm-toolbox/docs/videos)**: every tool in a short film with subtitles.
+
+> The toolbox does not update itself. Support for new AI models and new functions comes with a new version: download the latest ZIP and install it again. In Rhino, update the plug-in in PackageManager.
 
 ## Tools
 
@@ -17,9 +23,11 @@ AxisVM X8 and AxisVM 2027 add-ons for model preparation and result extraction, p
 | ![Section modifier](AxisVM%20plugin/docs/images/icons/SectionModifier@4x.png) | [Section modifier](AxisVM%20plugin/docs/user-guide/section-modifier.md) | Set rectangular section width and depth. | Released |
 | ![Connection loads](AxisVM%20plugin/docs/images/icons/ConnectionLoadExtractor@4x.png) | [Connection loads](AxisVM%20plugin/docs/user-guide/connection-loads.md) | Extract concurrent forces and moments for governing combinations. | Released |
 | ![Timber SLS check](AxisVM%20plugin/docs/images/icons/TimberSls@4x.png) | [Timber SLS check](AxisVM%20plugin/docs/user-guide/timber-sls.md) | Timber deflection (EC5, NL NA / Harff) and floor vibration (EC5:2004 or 2025) for floor and roof members. | **WIP** |
+| ![Results](AxisVM%20plugin/docs/images/icons/Results@4x.png) | [Results](AxisVM%20plugin/docs/user-guide/results.md) | Every result in one table and on the 3D model: displacements, forces, stresses, reactions, hinges; send them back to Rhino. | **WIP** |
+| ![Assistant link](AxisVM%20plugin/docs/images/icons/Assistant@4x.png) | [Assistant link](AxisVM%20plugin/docs/user-guide/assistant.md) | Let Claude, ChatGPT and other assistants use the toolbox on the open model, also together with nextra.axisvm and nextra.rhinogh. | **WIP** |
 <!-- /gen:tools-root -->
 
-A tool that is still being developed carries **(WIP)** in its AxisVM menu text and in this table. New tools start as WIP until they are validated; all current tools are released.
+A tool that is still being developed carries **(WIP)** in its AxisVM menu text and in this table. New tools start as WIP until they are validated.
 
 ## Install
 
@@ -31,7 +39,7 @@ A tool that is still being developed carries **(WIP)** in its AxisVM menu text a
 
 ### 1. Download
 
-**[Download nextra-axisvm-toolbox.zip](https://github.com/nextra-studio/nextra-toolbox-axisvm/releases/latest/download/nextra-axisvm-toolbox.zip)** and extract it anywhere (for example your Downloads folder). It contains the add-on DLLs, the Rhino plug-in files, `Install-AxisVM-X8.bat`, `Install-AxisVM-2027.bat`, `Install-Addons.bat`, `Install-Addons.ps1`, `tools.json` and an offline copy of the install guide.
+**[Download nextra-axisvm-toolbox.zip](https://github.com/nextra-studio/nextra-toolbox-axisvm/releases/latest/download/nextra-axisvm-toolbox.zip)** and extract it anywhere (for example your Downloads folder). It contains the add-on DLLs, the Rhino and Grasshopper plug-in files, the assistant part, `Install-AxisVM-X8.bat`, `Install-AxisVM-2027.bat`, `Install-Addons.bat`, `Install-Addons.ps1`, `tools.json` and an offline copy of the install guide.
 
 ![On the GitHub Releases page, download nextra-axisvm-toolbox.zip](AxisVM%20plugin/docs/images/install/download-release.svg)
 
@@ -67,7 +75,7 @@ Open PowerShell in the extracted folder (Shift + right-click in the folder, then
 
 The script backs up existing toolbox DLLs to `%LOCALAPPDATA%\NextraToolbox\backups\<timestamp>`, copies every DLL listed in `tools.json`, and checks the SHA-256 hash of each copy. It never deletes other files. Add `-WhatIf` to preview.
 
-If PowerShell refuses to run it, use `powershell -ExecutionPolicy Bypass -File .\Install-Addons.ps1`, or option B.
+If PowerShell refuses to run it, use `powershell -ExecutionPolicy Bypass -File .\Install-Addons.ps1`, or double-click the file (option A).
 
 </details>
 
@@ -86,6 +94,8 @@ If PowerShell refuses to run it, use `powershell -ExecutionPolicy Bypass -File .
 - `SectionModifierAddon.dll`
 - `ConnectionLoadExtractorAddon.dll`
 - `TimberSlsAddon.dll`
+- `ResultsAddon.dll`
+- `AssistantAddon.dll`
 <!-- /gen:dll-list -->
 
 ![Copy the DLLs from the ZIP into the AxisVM AddOns folder](AxisVM%20plugin/docs/images/install/manual-copy.svg)
@@ -162,6 +172,8 @@ Details: [ADDING-A-TOOL.md](AxisVM%20plugin/docs/ADDING-A-TOOL.md).
 - `AxisVM plugin/AxisVM plugin/`: add-on entry points, WinForms dialogs, functions and shared helpers.
 - `AxisVM plugin/Checks/`: algorithm checks and the offline UI rendering fixture.
 - `AxisVM plugin/docs/`: installation, illustrated guides (`images/icons/` holds one icon per tool) and technical notes.
+- `Assistant/`: the server for assistants, its tools (`Tools/`), checks and the skill (`Package/`).
+- `Rhino/AxisGrasshopper/`: the Grasshopper components.
 - `Rhino/AxisBridge/`: Rhino plug-in source; `Rhino/yak/` holds its Package Manager manifest.
 - `scripts/`: `Install-Addons.ps1`, `New-Release.ps1`, `Build-Docs.py`, `Build-YakPackage.ps1`, `Preview-UI.ps1`.
 

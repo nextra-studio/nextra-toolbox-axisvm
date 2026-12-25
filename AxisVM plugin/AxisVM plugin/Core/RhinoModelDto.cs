@@ -91,19 +91,6 @@ namespace AxisVM_plugin.Core
         }
     }
 
-    /// <summary>A 3d point in Rhino document units, straight out of the JSON.</summary>
-    public struct RhinoXyz
-    {
-        public double X, Y, Z;
-
-        public RhinoXyz(double x, double y, double z) { X = x; Y = y; Z = z; }
-
-        public override string ToString()
-        {
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.###},{1:0.###},{2:0.###}", X, Y, Z);
-        }
-    }
-
     /// <summary>Anything the exporter tagged: a bag of Ax_* attributes plus the Rhino object id.</summary>
     public abstract class RhinoEntity
     {

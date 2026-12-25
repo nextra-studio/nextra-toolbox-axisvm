@@ -63,9 +63,16 @@ namespace AxisBridge.Commands
 
                 if (obj.Attributes.LayerIndex != li)
                 {
+                    // Hidden or locked through its old layer: the new layer is on and unlocked, so the object itself keeps that state.
+                    Layer from = doc.Layers[obj.Attributes.LayerIndex];
+                    bool hide = !from.IsVisible, freeze = from.IsLocked;
+                    Guid id = obj.Id;
                     ObjectAttributes a = obj.Attributes.Duplicate();
                     a.LayerIndex = li;
-                    if (doc.Objects.ModifyAttributes(obj, a, true)) moved++;
+                    if (!doc.Objects.ModifyAttributes(obj, a, true)) continue;
+                    moved++;
+                    if (hide) doc.Objects.Hide(id, true);
+                    else if (freeze) doc.Objects.Lock(id, true);
                 }
             }
 

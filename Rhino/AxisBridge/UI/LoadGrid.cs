@@ -21,6 +21,12 @@ namespace AxisBridge.UI
         /// <summary>True once the user changed anything; only then are the loads rewritten.</summary>
         public bool Touched { get; private set; }
 
+        /// <summary>Raised after the user changed a row.</summary>
+        public event Action Changed;
+
+        /// <summary>The rows as they stand, without ending the edit of a cell.</summary>
+        public IEnumerable<LoadRow> Rows { get { return rows; } }
+
         /// <summary>The selection had different loads on different objects.</summary>
         public bool StartedVaries { get; private set; }
 
@@ -61,8 +67,8 @@ namespace AxisBridge.UI
             Padding = new Padding(0, 0, 0, 6);
 
             // ---- toolbar ----------------------------------------------------
-            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, WrapContents = false, Padding = new Padding(0, 2, 0, 0) };
-            var lbl = new Label { Text = title, Font = Theme.Bold, ForeColor = Theme.Accent, AutoSize = true, Margin = new Padding(0, 6, 14, 0) };
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Nextra.Ui.Kit.S(36), WrapContents = false, Padding = new Padding(0, 2, 0, 0) };
+            var lbl = new Label { Text = title, Font = Theme.Bold, ForeColor = Nextra.Ui.Kit.Ink, AutoSize = true, Margin = new Padding(0, 6, 14, 0) };
             var add = SmallButton("+ Add");
             var dup = SmallButton("Duplicate");
             var del = SmallButton("Remove");
@@ -97,7 +103,7 @@ namespace AxisBridge.UI
                 SelectionMode = DataGridViewSelectionMode.CellSelect,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 BackgroundColor = SystemColors.Window,
-                BorderStyle = BorderStyle.FixedSingle,
+                BorderStyle = BorderStyle.None,
                 EditMode = DataGridViewEditMode.EditOnEnter,
                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize
             };
@@ -142,7 +148,7 @@ namespace AxisBridge.UI
 
         private static Button SmallButton(string text)
         {
-            return new Button { Text = text, AutoSize = true, Height = 26, Margin = new Padding(0, 0, 6, 0), FlatStyle = FlatStyle.System };
+            return new Button { Text = text, AutoSize = true, Height = 26, Margin = new Padding(0, 0, 6, 0) };
         }
 
         // ==================================================================
@@ -168,13 +174,13 @@ namespace AxisBridge.UI
                     SystemColumn("Global", "Local");
                     ByColumn();
                     Num("from", "From", r => r.From, (r, v) => r.From = v);
-                    Num("to", "To\n(blank=end)", r => r.To, (r, v) => r.To = v);
+                    Num("to", "To", r => r.To, (r, v) => r.To = v);
                     specs[specs.Count - 1].IsNull = r => double.IsNaN(r.To);
                     specs[specs.Count - 1].OnBlank = r => r.To = r.ByLength ? double.NaN : 1.0;
                     Num("qx1", "qx start\n[kN/m]", r => r.V[0], (r, v) => r.V[0] = v);
                     Num("qy1", "qy start\n[kN/m]", r => r.V[1], (r, v) => r.V[1] = v);
                     Num("qz1", "qz start\n[kN/m]", r => r.V[2], (r, v) => r.V[2] = v);
-                    NumEnd("qx2", "qx end\n(blank=uniform)", 0);
+                    NumEnd("qx2", "qx end", 0);
                     NumEnd("qy2", "qy end", 1);
                     NumEnd("qz2", "qz end", 2);
                     break;
@@ -346,6 +352,7 @@ namespace AxisBridge.UI
             rows[rowIndex].Z = z;
             Touched = true;
             banner.Visible = false;
+            if (Changed != null) Changed();
             Rebuild();
         }
 
@@ -426,6 +433,7 @@ namespace AxisBridge.UI
         {
             Touched = true;
             banner.Visible = false;
+            if (Changed != null) Changed();
         }
 
         // ==================================================================

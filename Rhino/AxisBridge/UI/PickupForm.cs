@@ -72,7 +72,7 @@ namespace AxisBridge.UI
             Controls.Add(page);
             Controls.Add(Theme.Separator());
             Controls.Add(bar);
-            Controls.Add(Theme.Header("AxPickup", "Copy structural properties from one object to others of the same kind"));
+            Controls.Add(Theme.Header("copy", "AxPickup", "Copy structural properties from one object to others of the same kind"));
         }
     }
 }

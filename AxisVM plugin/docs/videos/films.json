@@ -1,0 +1,2987 @@
+{
+ "rhino-start": {
+  "group": "Rhino and AxisVM",
+  "title": "All commands in Rhino",
+  "sub": "What to type, and what you get",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-point:geometry..select",
+   "rhino-library:materials..materials",
+   "rhino-point:open..open",
+   "rhino-line:open..open",
+   "rhino-domain:open..open",
+   "rhino-pickup:tick..tick",
+   "rhino-visualize:open..dead",
+   "rhino-export:exported..exported",
+   "rhino-link-send:open..open",
+   "rhino-results-film:window..moments",
+   "rhino-tidy:after..cleared"
+  ],
+  "hook": "rhino-visualize/dead",
+  "can": [
+   "Give points, lines and surfaces a section, a support and loads",
+   "See the structure on your model before you send it",
+   "Send it to AxisVM, and take changes back",
+   "See the results on the Rhino model"
+  ],
+  "steps": {
+   "rhino-point/geometry": {
+    "cap": "Install it once",
+    "say": "Type PackageManager. Search for Nextra-AxisRhinoImport, install it, and start Rhino again.",
+    "cmd": "PackageManager"
+   },
+   "rhino-point/select": {
+    "cap": "Type Ax to see every command",
+    "say": "Type Ax in the command line. Rhino lists all commands of the toolbox.",
+    "cmd": "Ax"
+   },
+   "rhino-library/materials": {
+    "cap": "AxLibrary: the names you use",
+    "say": "Materials, sections and load cases of this file. Most people start here.",
+    "cmd": "AxLibrary"
+   },
+   "rhino-point/open": {
+    "cap": "AxPoint: supports and forces",
+    "say": "For points: a support, or a force on a node.",
+    "cmd": "AxPoint > Select points for support / nodal load attributes"
+   },
+   "rhino-line/open": {
+    "cap": "AxLine: members",
+    "say": "For curves: beams, columns, trusses, springs, links and line supports.",
+    "cmd": "AxLine > Select curves, or surface / mesh edges for edge hinges"
+   },
+   "rhino-domain/open": {
+    "cap": "AxDomain: slabs, walls and load panels",
+    "say": "For surfaces: slabs, walls and load panels.",
+    "cmd": "AxDomain > Select planar surfaces, polysurfaces, meshes or closed planar curves for domain / load panel attributes"
+   },
+   "rhino-pickup/tick": {
+    "cap": "AxPickup: copy from one to many",
+    "say": "Copies properties from one object to others. You choose which.",
+    "cmd": "AxPickup > Pick the object to copy properties from"
+   },
+   "rhino-visualize/open": {
+    "cap": "AxVisualize: see it",
+    "say": "Shows supports, loads, sections and span directions on your model.",
+    "cmd": "AxVisualize"
+   },
+   "rhino-visualize/dead": {
+    "cap": "AxVisualize: see it",
+    "say": "Here the dead load. It is only drawn: nothing is added to your file."
+   },
+   "rhino-export/exported": {
+    "cap": "AxExport: write the file for AxisVM",
+    "say": "Writes one file. Open it in AxisVM with N. Rhino Import.",
+    "cmd": "AxExport > AxisBridge export - press Enter to continue"
+   },
+   "rhino-link-send/open": {
+    "cap": "AxLink: keep both models the same",
+    "say": "Sends changes to AxisVM, and takes changes from AxisVM back.",
+    "cmd": "AxLink"
+   },
+   "rhino-results-film/window": {
+    "cap": "AxResults: results in Rhino",
+    "say": "The forces, reactions, stresses and displacements from AxisVM.",
+    "cmd": "AxResults"
+   },
+   "rhino-results-film/moments": {
+    "cap": "AxResults: results in Rhino",
+    "say": "In a table, and in colour on your model."
+   },
+   "rhino-tidy/after": {
+    "cap": "AxLayerTidyUp: sort the layers",
+    "say": "Puts every element on a layer by its type and section.",
+    "cmd": "AxLayerTidyUp"
+   },
+   "rhino-tidy/guid": {
+    "cap": "AxUpdateGuid: after copying",
+    "say": "Gives every copy its own id, so that AxisVM sees two elements.",
+    "cmd": "AxUpdateGuid"
+   },
+   "rhino-tidy/cleared": {
+    "cap": "AxClear: take it off again",
+    "say": "Removes the structure from the objects. The geometry stays.",
+    "cmd": "AxClear > Select objects to clear structural Ax_* attributes from"
+   }
+  },
+  "tips": [
+   "You can select first and then type the command, or the other way round",
+   "The properties are ordinary Rhino attributes: Properties > Attribute User Text shows them",
+   "They are saved in the Rhino file, and copied along with the object"
+  ]
+ },
+ "rhino-library": {
+  "group": "Rhino and AxisVM",
+  "title": "AxLibrary: materials, sections and load cases",
+  "sub": "One library in each Rhino file",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-library"
+  ],
+  "hook": "materials",
+  "can": [
+   "Choose from the whole AxisVM catalogue",
+   "Your own rectangles, circles, pipes and boxes in mm",
+   "Load cases with a description",
+   "The names come back in every window"
+  ],
+  "steps": {
+   "model": {
+    "cap": "Open the library",
+    "say": "Type AxLibrary.",
+    "cmd": "AxLibrary"
+   },
+   "materials": {
+    "cap": "Materials",
+    "beats": [
+     [
+      "+ Add",
+      "Add: type a name yourself."
+     ],
+     [
+      "Add preset",
+      "Add preset: the usual grades of steel, concrete and timber."
+     ]
+    ]
+   },
+   "sections": {
+    "cap": "Cross-sections",
+    "beats": [
+     [
+      "column Shape",
+      "A catalogue profile, or a shape of your own:"
+     ],
+     [
+      "column b [mm]",
+      "then type its sizes in mm."
+     ]
+    ]
+   },
+   "catalog": {
+    "cap": "From the AxisVM catalogue",
+    "say": "For all others, press From AxisVM catalog."
+   },
+   "catalog-open": {
+    "cap": "From the AxisVM catalogue",
+    "beats": [
+     [
+      "Search",
+      "Here is every section of AxisVM, in the groups of AxisVM."
+     ]
+    ]
+   },
+   "catalog-search": {
+    "cap": "Find a section",
+    "say": "Type a part of the name."
+   },
+   "catalog-add": {
+    "cap": "Tick, and add",
+    "say": "Tick what you need, and press Add to library."
+   },
+   "cases": {
+    "cap": "Load cases",
+    "say": "Add your load cases. AxisVM makes them with the same names."
+   },
+   "ok": {
+    "cap": "Press OK",
+    "say": "Press OK. The library is saved in the Rhino file."
+   },
+   "result": {
+    "cap": "Ready to use",
+    "say": "The names are now in the lists of AxPoint, AxLine and AxDomain."
+   }
+  },
+  "tips": [
+   "The catalogue is empty? In AxisVM: N. Rhino Import, Export the lists. Once per computer",
+   "A name that is not in the library works too, if AxisVM knows it",
+   "Save a Rhino template with your library, and every new file has it"
+  ]
+ },
+ "rhino-points": {
+  "group": "Rhino and AxisVM",
+  "title": "AxPoint: supports and forces",
+  "sub": "For points in Rhino",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-point"
+  ],
+  "hook": "result",
+  "can": [
+   "Pinned, fixed and roller supports",
+   "Springs: your own stiffness in six directions",
+   "Forces and moments, for each load case",
+   "A plain node, for example to split a line"
+  ],
+  "steps": {
+   "geometry": {
+    "cap": "Points where the structure stands",
+    "say": "Draw a point where you want a support or a force."
+   },
+   "select": {
+    "cap": "Select the points",
+    "say": "Select all points that get the same, and type AxPoint.",
+    "cmd": "AxPoint"
+   },
+   "open": {
+    "cap": "The window of AxPoint",
+    "beats": [
+     [
+      "tab Support",
+      "The support is on the first tab,"
+     ],
+     [
+      "tab Loads",
+      "and forces are on the second."
+     ],
+     [
+      "Parts",
+      "Parts: the names of AxisVM parts, to find these nodes again in AxisVM."
+     ]
+    ]
+   },
+   "support": {
+    "cap": "Choose the support",
+    "say": "Choose the support. Here fixed, in all six directions."
+   },
+   "custom": {
+    "cap": "Or your own stiffness",
+    "beats": [
+     [
+      "Support",
+      "Custom takes six numbers: three directions and three rotations."
+     ],
+     [
+      "#picture",
+      "The picture shows what is held and what is free. 1e10 is rigid, 0 is free."
+     ]
+    ]
+   },
+   "fixed": {
+    "cap": "Fixed",
+    "beats": [
+     [
+      "Support",
+      "These columns are fixed at the foot."
+     ]
+    ]
+   },
+   "loads": {
+    "cap": "A force on a node",
+    "say": "On the tab Loads, press Add."
+   },
+   "load-row": {
+    "cap": "A force on a node",
+    "beats": [
+     [
+      "column Fz [kN]",
+      "Type the force. Minus is downwards."
+     ],
+     [
+      "Duplicate",
+      "Duplicate copies the row to the next load case."
+     ]
+    ]
+   },
+   "apply": {
+    "cap": "Press Apply",
+    "say": "Press Apply. All selected points get it at once."
+   },
+   "result": {
+    "cap": "The supports in Rhino",
+    "say": "Six fixed supports. AxVisualize shows them on the model."
+   }
+  },
+  "tips": [
+   "Run AxPoint again on the same points to change something",
+   "Only what you change is written. Other properties stay as they are",
+   "A point on a member is joined to that member in AxisVM"
+  ]
+ },
+ "rhino-lines": {
+  "group": "Rhino and AxisVM",
+  "title": "AxLine: beams, columns and line loads",
+  "sub": "For curves in Rhino",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-line"
+  ],
+  "hook": "result",
+  "can": [
+   "Material and section, from lists or typed",
+   "Hinges, eccentricity and the direction of local z",
+   "Line loads and point loads, for each load case",
+   "Line supports",
+   "Change many members at once"
+  ],
+  "steps": {
+   "geometry": {
+    "cap": "One line is one member",
+    "say": "Draw every member as a line."
+   },
+   "select": {
+    "cap": "Select the columns",
+    "say": "Select the columns, and type AxLine.",
+    "cmd": "AxLine"
+   },
+   "open": {
+    "cap": "The window of AxLine",
+    "beats": [
+     [
+      "Element type",
+      "At the top: what kind of member it is."
+     ],
+     [
+      "tab Member",
+      "Then four tabs: the member,"
+     ],
+     [
+      "tab Support",
+      "a support along the line,"
+     ],
+     [
+      "tab Loads",
+      "the loads,"
+     ],
+     [
+      "tab Parts",
+      "and AxisVM parts."
+     ]
+    ]
+   },
+   "type": {
+    "cap": "What kind of member?",
+    "say": "Usually a beam. A rib is a beam that works with a slab. The others are in the film on springs and hinges."
+   },
+   "section": {
+    "cap": "Material and section",
+    "beats": [
+     [
+      "Material",
+      "Choose a material from the list, or type its name."
+     ],
+     [
+      "Cross-section",
+      "The section too: HEA200, or 300x500 for a rectangle in mm."
+     ],
+     [
+      "Library...",
+      "Library opens the lists, with the whole AxisVM catalogue."
+     ]
+    ]
+   },
+   "apply": {
+    "cap": "Press Apply",
+    "say": "Press Apply: all twelve columns are done."
+   },
+   "select-beams": {
+    "cap": "Now the beams",
+    "say": "Select the beams. Press Enter to run the last command again.",
+    "cmd": "AxLine"
+   },
+   "release": {
+    "cap": "Hinges",
+    "say": "End releases: choose Pinned for a hinge at both ends."
+   },
+   "release-own": {
+    "cap": "Hinges at one end, or springs",
+    "beats": [
+     [
+      "End releases",
+      "Custom has one line for each end."
+     ],
+     [
+      "Start",
+      "Six numbers: 1e10 is rigid, 0 is free, and anything between is a spring."
+     ]
+    ]
+   },
+   "more": {
+    "cap": "The position of the member",
+    "beats": [
+     [
+      "Local z reference",
+      "Local z: a direction, to turn the section."
+     ],
+     [
+      "Eccentricity",
+      "Eccentricity: the member lies beside its line, in m."
+     ],
+     [
+      "Line link to",
+      "Line link: tie this line to another line that lies beside it."
+     ]
+    ]
+   },
+   "line-support": {
+    "cap": "A support along the line",
+    "beats": [
+     [
+      "Support",
+      "For a strip foundation, or a wall below an edge."
+     ]
+    ]
+   },
+   "loads": {
+    "cap": "Loads",
+    "say": "On the tab Loads, press Add for a load along the member."
+   },
+   "load-row": {
+    "cap": "One row is one load",
+    "beats": [
+     [
+      "column Load case",
+      "Choose the load case."
+     ],
+     [
+      "column From",
+      "From and To: the part of the member that is loaded, from 0 to 1."
+     ],
+     [
+      "column qz start",
+      "qz is the load in kN/m. Minus is downwards. Fill in the end too for a sloping load."
+     ],
+     [
+      "Point loads",
+      "Point loads have their own table."
+     ]
+    ]
+   },
+   "parts": {
+    "cap": "AxisVM parts",
+    "beats": [
+     [
+      "Parts",
+      "The names of parts, for example Level 2; Steel framing. AxisVM can show and hide by part."
+     ]
+    ]
+   },
+   "apply2": {
+    "cap": "Press Apply again",
+    "say": "Press Apply."
+   },
+   "result": {
+    "cap": "Members with their loads",
+    "say": "The members, with 6 kN/m on each beam."
+   },
+   "mixed": {
+    "cap": "Change many at once",
+    "say": "Select everything, columns and beams, and run AxLine.",
+    "cmd": "AxLine"
+   },
+   "varies": {
+    "cap": "Change many at once",
+    "beats": [
+     [
+      "Cross-section",
+      "Varies means: the members differ here."
+     ],
+     [
+      "Apply",
+      "Leave it as it is and nothing changes there. Only the fields that you change are written."
+     ]
+    ]
+   }
+  },
+  "tips": [
+   "Sections: a name like IPE300, or b x h in mm. HEA200; HEA300 is a tapered member",
+   "Curves with an arc become arcs. Free curves are divided into straight pieces",
+   "One line across several supports is allowed: AxisVM joins what crosses"
+  ]
+ },
+ "rhino-surfaces": {
+  "group": "Rhino and AxisVM",
+  "title": "AxDomain: slabs, walls and load panels",
+  "sub": "For surfaces in Rhino",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-domain"
+  ],
+  "hook": "result",
+  "can": [
+   "Slabs, walls and membranes with a thickness",
+   "Load panels that only pass on load, one-way or two-way",
+   "Area loads and point loads, for each load case",
+   "An elastic foundation below a slab"
+  ],
+  "steps": {
+   "geometry": {
+    "cap": "Flat surfaces, meshes or closed curves",
+    "say": "A slab is a flat surface, a mesh or a closed curve."
+   },
+   "select": {
+    "cap": "Select the slabs",
+    "say": "Select the slabs, and type AxDomain.",
+    "cmd": "AxDomain"
+   },
+   "open": {
+    "cap": "The window of AxDomain",
+    "beats": [
+     [
+      "Surface type",
+      "At the top: what kind of surface it is."
+     ],
+     [
+      "tab Domain",
+      "Below it the slab itself,"
+     ],
+     [
+      "tab Loads",
+      "its loads,"
+     ],
+     [
+      "tab Parts",
+      "and AxisVM parts."
+     ]
+    ]
+   },
+   "type": {
+    "cap": "What kind of surface?",
+    "say": "Shell for slabs and walls in general. A plate only bends, a membrane is only stretched."
+   },
+   "thickness": {
+    "cap": "Material and thickness",
+    "say": "Choose the concrete, and type the thickness in m."
+   },
+   "more": {
+    "cap": "More for a slab",
+    "beats": [
+     [
+      "Local x reference",
+      "Local x: the direction of the results and the reinforcement."
+     ],
+     [
+      "Eccentricity",
+      "Eccentricity: the slab lies above or below its surface."
+     ],
+     [
+      "Elastic foundation",
+      "Elastic foundation: the ground below the whole slab, in kN/m/m2."
+     ]
+    ]
+   },
+   "load-row": {
+    "cap": "Area loads",
+    "beats": [
+     [
+      "column qz",
+      "The load in kN/m2. Minus is downwards."
+     ],
+     [
+      "Load cases...",
+      "A new load case? Add it here."
+     ],
+     [
+      "Point loads",
+      "Or a point load: Pick lets you click its place in Rhino."
+     ]
+    ]
+   },
+   "apply": {
+    "cap": "Press Apply",
+    "say": "Press Apply. The slabs are ready."
+   },
+   "select-roof": {
+    "cap": "Now the roof",
+    "say": "The roof only carries load to the beams. Select it, and run AxDomain.",
+    "cmd": "AxDomain"
+   },
+   "panel": {
+    "cap": "Make it a load panel",
+    "say": "Choose Load panel, one-way. It has no thickness and no stiffness."
+   },
+   "span": {
+    "cap": "Which way does it span?",
+    "say": "Choose the direction. The picture shows which edges take the load, in orange."
+   },
+   "strips": {
+    "cap": "Edge strips",
+    "beats": [
+     [
+      "Edge strip width",
+      "Edge strips: for a joist floor, where the edge beams carry only a small strip."
+     ]
+    ]
+   },
+   "two-way": {
+    "cap": "Or a two-way load panel",
+    "beats": [
+     [
+      "Automatic",
+      "A two-way panel loads all members around it,"
+     ],
+     [
+      "Only the members",
+      "or only the members that you pick."
+     ]
+    ]
+   },
+   "apply2": {
+    "cap": "Press Apply again",
+    "say": "Add the load, and press Apply."
+   },
+   "result": {
+    "cap": "Slabs and roof with their loads",
+    "say": "The dead load on the slabs and on the roof."
+   }
+  },
+  "tips": [
+   "Openings: a hole in the surface is a hole in the slab",
+   "Surfaces must be flat. A mesh gives one slab for each flat part",
+   "A face of a polysurface can be a slab of its own"
+  ]
+ },
+ "rhino-special": {
+  "group": "Rhino and AxisVM",
+  "title": "Springs, links and edge hinges",
+  "sub": "The other element types of AxLine",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-types",
+   "rhino-hinge"
+  ],
+  "hook": "rhino-hinge/result",
+  "can": [
+   "Ribs, trusses and springs",
+   "Rigid links and node-node links",
+   "A hinge along the edge of a slab",
+   "A spring along an edge"
+  ],
+  "steps": {
+   "rhino-types/model": {
+    "cap": "Lines can be more than beams",
+    "say": "Joints between parts of a structure are lines too."
+   },
+   "rhino-types/select": {
+    "cap": "Select a line",
+    "say": "Select the line, and type AxLine.",
+    "cmd": "AxLine"
+   },
+   "rhino-types/list": {
+    "cap": "Eight element types",
+    "say": "Element type has eight choices."
+   },
+   "rhino-types/rib": {
+    "cap": "Rib",
+    "beats": [
+     [
+      "Element type",
+      "Rib: a beam on a slab. Both work together."
+     ],
+     [
+      "Cross-section",
+      "It has a material and a section, like a beam."
+     ]
+    ]
+   },
+   "rhino-types/truss": {
+    "cap": "Truss",
+    "beats": [
+     [
+      "Element type",
+      "Truss: only tension and compression, no bending. For bracing and ties."
+     ]
+    ]
+   },
+   "rhino-types/spring": {
+    "cap": "Spring",
+    "beats": [
+     [
+      "Stiffness",
+      "Spring: a stiffness in six directions, between the two ends of the line."
+     ],
+     [
+      "#picture",
+      "kN/m for the directions, kNm/rad for the rotations."
+     ]
+    ]
+   },
+   "rhino-types/rigidlink": {
+    "cap": "Rigid link",
+    "beats": [
+     [
+      "Element type",
+      "Rigid link: both ends move as one. For a beam that sits beside a column."
+     ]
+    ]
+   },
+   "rhino-types/nodelink": {
+    "cap": "Node-node link",
+    "beats": [
+     [
+      "Coupled DOFs",
+      "Node-node link: choose which directions move together. 1 is tied, 0 is free."
+     ]
+    ]
+   },
+   "rhino-hinge/model": {
+    "cap": "A hinge between two slabs",
+    "say": "Two slabs meet here. AxisVM joins them rigidly, unless you put a hinge between them."
+   },
+   "rhino-hinge/edge": {
+    "cap": "Click the edge",
+    "say": "Type AxLine, and click the edge of the slab. No line is needed.",
+    "cmd": "AxLine > Select curves, or surface / mesh edges for edge hinges"
+   },
+   "rhino-hinge/open": {
+    "cap": "The edge hinge",
+    "beats": [
+     [
+      "Element type",
+      "The type is already Edge hinge."
+     ],
+     [
+      "Stiffness",
+      "Six numbers per metre. X runs along the edge."
+     ],
+     [
+      "#picture",
+      "XX is free: the slabs can turn around their common edge."
+     ]
+    ]
+   },
+   "rhino-hinge/stiffness": {
+    "cap": "Presets",
+    "say": "Presets fills in the usual ones."
+   },
+   "rhino-hinge/domains": {
+    "cap": "Which slabs?",
+    "beats": [
+     [
+      "Hinged domains",
+      "All slabs at this edge, or only the ones that you pick."
+     ]
+    ]
+   },
+   "rhino-hinge/apply": {
+    "cap": "Press Apply",
+    "say": "Press Apply."
+   },
+   "rhino-hinge/result": {
+    "cap": "The hinge is in the model",
+    "say": "Now there is a line on the edge, with the hinge."
+   }
+  },
+  "tips": [
+   "The picture on the right shows what is held, free, or a spring",
+   "1e10 means rigid, 0 means free",
+   "Results of springs and edge hinges come back to Rhino too"
+  ]
+ },
+ "rhino-visualize": {
+  "group": "Rhino and AxisVM",
+  "title": "AxVisualize: check before you send",
+  "sub": "See the structure on your model",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-visualize"
+  ],
+  "hook": "dead",
+  "can": [
+   "Supports, hinges and span directions",
+   "Loads, case by case, with their values",
+   "Type, section and material of every element",
+   "Show only some types, in the size you like"
+  ],
+  "steps": {
+   "model": {
+    "cap": "Is everything right?",
+    "say": "Type AxVisualize.",
+    "cmd": "AxVisualize"
+   },
+   "open": {
+    "cap": "Choose what to show",
+    "beats": [
+     [
+      "Supports",
+      "Tick what you want to see."
+     ],
+     [
+      "Refresh",
+      "The window stays open while you work. Refresh draws it again."
+     ]
+    ]
+   },
+   "supports": {
+    "cap": "Supports and spans",
+    "say": "Supports are blue. The arrows show the span of each load panel."
+   },
+   "loads": {
+    "cap": "Loads",
+    "say": "Choose a load case."
+   },
+   "dead": {
+    "cap": "Dead load",
+    "say": "The dead load, on the slab."
+   },
+   "snow": {
+    "cap": "Snow",
+    "say": "And the snow, on the roof."
+   },
+   "info": {
+    "cap": "Names",
+    "say": "Tick Element info for the names."
+   },
+   "types": {
+    "cap": "Only some types",
+    "say": "Untick a type to hide its symbols: for example only the beams."
+   },
+   "off": {
+    "cap": "Close",
+    "say": "Close the window and all symbols are gone. Your file has not changed."
+   }
+  },
+  "tips": [
+   "No symbol where you expect one? Then that property is not set",
+   "Symbols too small? Change Symbols and Text size",
+   "It does not change the export: AxExport takes everything that you tagged"
+  ]
+ },
+ "rhino-tidy": {
+  "group": "Rhino and AxisVM",
+  "title": "AxPickup and the tidy-up commands",
+  "sub": "Copy properties, sort layers, clear",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-pickup",
+   "rhino-tidy"
+  ],
+  "hook": "rhino-tidy/after",
+  "can": [
+   "Copy a section, a support or loads to other objects",
+   "Sort all elements into layers",
+   "Give copied elements their own id",
+   "Take the structure off again"
+  ],
+  "steps": {
+   "source": {
+    "cap": "One beam is right",
+    "say": "One beam has the right section. Type AxPickup, and pick it.",
+    "cmd": "AxPickup > Pick the object to copy properties from"
+   },
+   "tick": {
+    "cap": "Tick what to copy",
+    "say": "Tick what you want to copy: the section, the loads, or all."
+   },
+   "targets": {
+    "cap": "Pick the others",
+    "say": "Then pick the beams that should get it, and press Enter."
+   },
+   "result": {
+    "cap": "Done for all of them",
+    "say": "All beams have the same section now."
+   },
+   "after": {
+    "cap": "Sort the layers",
+    "say": "AxLayerTidyUp puts each element on a layer with its type and section.",
+    "cmd": "AxLayerTidyUp"
+   },
+   "copied": {
+    "cap": "After copying objects",
+    "say": "A copy in Rhino has the same id as the original."
+   },
+   "guid": {
+    "cap": "After copying objects",
+    "say": "AxUpdateGuid gives each copy its own id.",
+    "cmd": "AxUpdateGuid"
+   },
+   "cleared": {
+    "cap": "Take it off again",
+    "say": "AxClear removes the structure from what you select. The geometry stays.",
+    "cmd": "AxClear > Select objects to clear structural Ax_* attributes from"
+   }
+  },
+  "tips": [
+   "Ctrl+Z in Rhino takes back AxPickup, AxClear and AxUpdateGuid",
+   "AxExport also finds copies with the same id, and tells you",
+   "Click a layer to select, hide or lock all elements of one section"
+  ]
+ },
+ "rhino-to-axisvm": {
+  "group": "Rhino and AxisVM",
+  "title": "From Rhino to AxisVM",
+  "sub": "AxExport, then N. Rhino Import",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-export",
+   "rhino-import"
+  ],
+  "hook": "deflection",
+  "can": [
+   "Send members, slabs, supports, loads and load cases",
+   "Only the selected objects, if you like",
+   "Check first, without changing the model",
+   "Choose units, and how near ends are joined"
+  ],
+  "steps": {
+   "model": {
+    "cap": "In Rhino: AxExport",
+    "say": "Type AxExport, press Enter, and save the file.",
+    "cmd": "AxExport > AxisBridge export - press Enter to continue"
+   },
+   "exported": {
+    "cap": "In Rhino: AxExport",
+    "say": "Options in the command line: Scope for only the selected objects, Untagged for objects without a structure."
+   },
+   "open": {
+    "cap": "In AxisVM: N. Rhino Import",
+    "say": "Choose the file.",
+    "cmd": "menu: Add-ons > N. Rhino Import"
+   },
+   "units": {
+    "cap": "More options",
+    "say": "Is the length unit right? It should be the unit of the Rhino file."
+   },
+   "dry": {
+    "cap": "Check first",
+    "say": "Only check: AxisVM tells what it would make, and changes nothing."
+   },
+   "load": {
+    "cap": "Load",
+    "say": "Press Load."
+   },
+   "report": {
+    "cap": "Read the report",
+    "say": "The report counts everything, and names every problem with its object."
+   },
+   "result": {
+    "cap": "The model is in AxisVM",
+    "say": "Members, slabs, load panels and supports."
+   },
+   "loads": {
+    "cap": "With its loads",
+    "say": "The load cases and the loads are there too."
+   },
+   "deflection": {
+    "cap": "Calculate",
+    "say": "Make the mesh and calculate, as with any AxisVM model."
+   }
+  },
+  "tips": [
+   "Load the same file again after a change: AxisVM updates its elements and makes no doubles",
+   "Work back and forth often? Use the live link, AxLink",
+   "Ends that are closer than Same node within become one node"
+  ]
+ },
+ "rhino-link": {
+  "group": "Rhino and AxisVM",
+  "title": "AxLink: both models stay the same",
+  "sub": "Send changes to AxisVM, and take changes back",
+  "icon": "RhinoImport",
+  "scenes": [
+   "rhino-link-send",
+   "rhino-link",
+   "rhino-link-load"
+  ],
+  "hook": "after",
+  "can": [
+   "Send only what changed",
+   "Take a new section or a new member back to Rhino",
+   "A list of all changes, before and after",
+   "What you do in AxisVM stays: combinations, mesh, design"
+  ],
+  "steps": {
+   "rhino-link-send/model": {
+    "cap": "In Rhino: AxLink",
+    "say": "The Rhino file is saved, and its objects have a structure. Type AxLink.",
+    "cmd": "AxLink"
+   },
+   "rhino-link-send/send": {
+    "cap": "In Rhino: AxLink",
+    "say": "Press Send. A link file is written next to the Rhino file."
+   },
+   "rhino-link/load": {
+    "cap": "In AxisVM: load",
+    "say": "Choose the link file, and load it.",
+    "cmd": "menu: Add-ons > N. Rhino Import"
+   },
+   "rhino-link/loaded": {
+    "cap": "The model in AxisVM",
+    "say": "The same model is in AxisVM."
+   },
+   "rhino-link/changed": {
+    "cap": "Change it in AxisVM",
+    "say": "Here a beam gets a new section, and a brace is added."
+   },
+   "rhino-link/send": {
+    "cap": "In AxisVM: send",
+    "say": "Choose Send to Rhino. AxisVM writes the same link file."
+   },
+   "rhino-link-load/before": {
+    "cap": "In Rhino: load",
+    "say": "Rhino still shows the old beam. Type AxLink again.",
+    "cmd": "AxLink"
+   },
+   "rhino-link-load/status": {
+    "cap": "In Rhino: load",
+    "say": "It says that AxisVM has changes. Press Load."
+   },
+   "rhino-link-load/done": {
+    "cap": "What changed",
+    "say": "Every change is in the list."
+   },
+   "rhino-link-load/after": {
+    "cap": "Both are the same again",
+    "say": "The new section and the brace are in Rhino."
+   }
+  },
+  "tips": [
+   "One side at a time: load before you send, when the other side has changed",
+   "Keep the link file beside both models",
+   "Changes on the other side that are not loaded yet? The window says so, and waits"
+  ]
+ },
+ "grasshopper": {
+  "group": "Grasshopper",
+  "title": "Your first model in Grasshopper",
+  "sub": "From curves to AxisVM and back, step by step",
+  "icon": "RhinoImport",
+  "scenes": [
+   "gh-first:..send",
+   "gh-axisvm",
+   "gh-first:results.."
+  ],
+  "hook": "example",
+  "can": [
+   "Give curves, surfaces and points a section, a support and loads",
+   "Choose everything from lists: no names to remember",
+   "Send the model to AxisVM with one button",
+   "Get the results back on the same canvas"
+  ],
+  "steps": {
+   "geometry": {
+    "cap": "Start in Rhino",
+    "say": "A floor on four columns: lines, a surface and points in Rhino.",
+    "cmd": "Grasshopper"
+   },
+   "start": {
+    "cap": "The quick way: Start Here",
+    "say": "Click Place the example.",
+    "beats": [
+     [
+      "Start Here:Example",
+      "Tab Nextra.AxisVM, first group: put Start Here on the canvas."
+     ]
+    ]
+   },
+   "example": {
+    "cap": "The quick way: Start Here",
+    "beats": [
+     [
+      null,
+      "A complete model appears. Change it, or build your own: that comes next."
+     ]
+    ]
+   },
+   "params": {
+    "cap": "Your geometry",
+    "beats": [
+     [
+      [
+       "Columns",
+       "Floor"
+      ],
+      "Use Curve, Surface and Point. Right-click one, and choose Set Multiple Curves."
+     ],
+     [
+      "Column feet",
+      "The points at the feet of the columns will get the supports."
+     ]
+    ]
+   },
+   "member": {
+    "cap": "Lines become members",
+    "beats": [
+     [
+      "Member:Columns",
+      "Place Member. Wire your curves into Curve."
+     ],
+     [
+      "Member:Columns",
+      "Orange means: something is still missing. Here the material and the section."
+     ]
+    ]
+   },
+   "material": {
+    "cap": "Choose the material",
+    "say": "Click the white box and choose. The list comes from AxisVM."
+   },
+   "section": {
+    "cap": "Choose the section",
+    "say": "The same for the section: first the family, then the size."
+   },
+   "member-done": {
+    "cap": "The columns are ready",
+    "beats": [
+     [
+      "Member:Columns",
+      "Grey again: this one is complete."
+     ]
+    ]
+   },
+   "beams": {
+    "cap": "The beams, with the same steel",
+    "beats": [
+     [
+      "Material:Steel",
+      "Material is one choice for many members: wire it to all of them."
+     ],
+     [
+      "Member:Beams",
+      "The beams are ribs here: they work together with the slab."
+     ]
+    ]
+   },
+   "support": {
+    "cap": "Points become supports",
+    "say": "Then choose the support.",
+    "beats": [
+     [
+      "Node:Supports",
+      "Place Node. Wire the points into Pt."
+     ]
+    ]
+   },
+   "surface": {
+    "cap": "The surface becomes a slab",
+    "say": "Choose the concrete.",
+    "beats": [
+     [
+      "Surface:Floor",
+      "Place Surface. Wire the surface into Srf."
+     ]
+    ]
+   },
+   "thickness": {
+    "cap": "Its thickness",
+    "beats": [
+     [
+      "Thickness",
+      "The thickness comes from a slider, in the units of the Rhino file."
+     ]
+    ]
+   },
+   "load": {
+    "cap": "Loads",
+    "beats": [
+     [
+      "P:3",
+      "Type the load in a panel: 3 kN/m2."
+     ],
+     [
+      "Distributed Load:Live",
+      "Distributed Load makes a load of it. A number always acts downwards."
+     ],
+     [
+      "Floor.in Load",
+      "Wire it into Load of the slab."
+     ]
+    ]
+   },
+   "case": {
+    "cap": "The load case",
+    "say": "Choose the load case, or type a new name. AxisVM makes it."
+   },
+   "loads": {
+    "cap": "More loads, one input",
+    "beats": [
+     [
+      "Floor.in Load",
+      "Hold Shift to wire a second load into the same input."
+     ]
+    ]
+   },
+   "combination": {
+    "cap": "A load combination",
+    "beats": [
+     [
+      "P:ULS 1",
+      "Give it a name."
+     ],
+     [
+      "P:Live",
+      "The load cases, one per line."
+     ],
+     [
+      "Comb.in Fact",
+      "And one factor for each of them, in the same order."
+     ]
+    ]
+   },
+   "model": {
+    "cap": "Everything goes into Model",
+    "beats": [
+     [
+      "Model:Model",
+      "Wire all elements into Elem, and the combination into Comb."
+     ]
+    ]
+   },
+   "report": {
+    "cap": "Read the report",
+    "beats": [
+     [
+      "P<Model",
+      "The report counts everything, and says what is missing. Read it before you send."
+     ]
+    ]
+   },
+   "send": {
+    "cap": "Send",
+    "say": "Connect a button, and press it.",
+    "beats": [
+     [
+      "Send:Send",
+      "Send writes a link file next to your Grasshopper file."
+     ]
+    ]
+   },
+   "gh-axisvm/load": {
+    "cap": "In AxisVM: load it",
+    "say": "Choose the link file, and press Load.",
+    "cmd": "menu: Add-ons > N. Rhino Import"
+   },
+   "gh-axisvm/report": {
+    "cap": "Read the report",
+    "say": "It names what was made: the load cases and the combination too."
+   },
+   "gh-axisvm/ax-model": {
+    "cap": "The model in AxisVM",
+    "say": "Members with their sections, the slab, supports, loads and the combination."
+   },
+   "gh-axisvm/ax-result": {
+    "cap": "Calculate",
+    "say": "Make the mesh and calculate. Then open N. Results, and press Send to Rhino."
+   },
+   "results": {
+    "cap": "Back in Grasshopper",
+    "beats": [
+     [
+      "Results:Results",
+      "The component Results reads them: the moments of your beams."
+     ]
+    ]
+   },
+   "change": {
+    "cap": "Change something",
+    "say": "Change the thickness."
+   },
+   "again": {
+    "cap": "Send again",
+    "say": "Press Send again. AxisVM changes only what is different."
+   }
+  },
+  "tips": [
+   "Save the Grasshopper file first: the link file is made next to it",
+   "Keep the components: an element keeps its place in AxisVM by its component",
+   "Lengths are in the units of the Rhino file, sections in mm, loads in kN and m",
+   "Component missing? Install Nextra-AxisRhinoImport in Rhino's PackageManager"
+  ]
+ },
+ "grasshopper-choose": {
+  "group": "Grasshopper",
+  "title": "Choose, type or wire",
+  "sub": "Three ways to fill in a component",
+  "icon": "RhinoImport",
+  "scenes": [
+   "gh-choose"
+  ],
+  "hook": "options",
+  "can": [
+   "Choose from the lists on the component",
+   "Type any other name or size",
+   "Put a list on the canvas, and wire it to many components",
+   "Open Options for hinges, eccentricity and more"
+  ],
+  "steps": {
+   "parts": {
+    "cap": "The parts of a component",
+    "beats": [
+     [
+      "Member.in Curve",
+      "Beside the name: the inputs that you always need."
+     ],
+     [
+      "Member.Type",
+      "In the white boxes you choose: here the type of member,"
+     ],
+     [
+      "Member.Material",
+      "the material,"
+     ],
+     [
+      "Member.Section",
+      "and the section."
+     ],
+     [
+      "Member.Options",
+      "Under Options is what you need less often."
+     ]
+    ]
+   },
+   "material": {
+    "cap": "Choose",
+    "say": "Click a box. The materials are in groups, as in AxisVM."
+   },
+   "section": {
+    "cap": "Choose",
+    "say": "Sections too: common profiles first, then all of AxisVM."
+   },
+   "type": {
+    "cap": "Type",
+    "say": "Not in the list? Choose Type a value."
+   },
+   "typed": {
+    "cap": "Type",
+    "beats": [
+     [
+      "Member.Section",
+      "For example 300x500: a rectangle, width times height in mm."
+     ]
+    ]
+   },
+   "put": {
+    "cap": "Wire",
+    "say": "Put this list on the canvas makes a list outside the component."
+   },
+   "listed": {
+    "cap": "Wire",
+    "beats": [
+     [
+      "Type",
+      "Now one list can go to many components."
+     ]
+    ]
+   },
+   "shared": {
+    "cap": "One choice for many",
+    "beats": [
+     [
+      "Material:Steel",
+      "Material and Profile do the same: one choice, many members."
+     ],
+     [
+      "Member:Columns",
+      "A wire always wins. The box disappears while a wire is connected."
+     ]
+    ]
+   },
+   "bar": {
+    "cap": "Options",
+    "say": "Click the bar Options to open the rest."
+   },
+   "options": {
+    "cap": "Options of a member",
+    "beats": [
+     [
+      "Member.in Ends",
+      "Ends: rigid or hinged."
+     ],
+     [
+      "Member.in LZ",
+      "LZ: a vector for the direction of local z, to turn the section."
+     ],
+     [
+      "Member.in Ecc",
+      "Ecc: the member lies beside its line, for example under a slab."
+     ],
+     [
+      "Member.in Supp",
+      "Supp: a support along the whole line."
+     ],
+     [
+      "Member.in More",
+      "More: any other attribute, written as Ax_Key=value."
+     ]
+    ]
+   },
+   "ends": {
+    "cap": "Hinges",
+    "say": "Choose where the hinges are: both ends, the start or the end."
+   },
+   "line-support": {
+    "cap": "A support along the line",
+    "say": "Or a line support, for example a strip foundation."
+   },
+   "surface": {
+    "cap": "Options of a surface",
+    "beats": [
+     [
+      "Surface.in Found",
+      "Found: an elastic foundation under the slab, in kN/m/m2."
+     ],
+     [
+      "Surface.in Span",
+      "Span: the direction of a one-way load panel."
+     ],
+     [
+      "Surface.in To",
+      "To: which members get the load of a two-way load panel."
+     ]
+    ]
+   },
+   "surface-type": {
+    "cap": "Slab, wall or load panel",
+    "say": "The type of the surface: a slab, or a panel that only passes on load."
+   },
+   "spans": {
+    "cap": "Which way does it span?",
+    "say": "For a one-way load panel, choose the span. No thickness needed."
+   },
+   "wrong": {
+    "cap": "A mistake?",
+    "beats": [
+     [
+      "Member:Member",
+      "Red means that something is wrong."
+     ],
+     [
+      "message",
+      "Hold the mouse on the component: it says what, and which names it knows."
+     ]
+    ]
+   }
+  },
+  "tips": [
+   "Orange: something is missing. Red: something is wrong. Hold the mouse on it to read what",
+   "In AxisVM: N. Rhino Import, Export the lists. Then the lists hold AxisVM's own catalogue",
+   "Right-click a component to hide the boxes, or to put all lists on the canvas"
+  ]
+ },
+ "grasshopper-loads": {
+  "group": "Grasshopper",
+  "title": "Loads and combinations",
+  "sub": "On members, slabs and nodes",
+  "icon": "RhinoImport",
+  "scenes": [
+   "gh-loads"
+  ],
+  "hook": "shared",
+  "can": [
+   "Loads per metre and per square metre",
+   "Forces and moments at one place",
+   "Any direction, over a part of the length, or per plan area",
+   "Load cases and combinations"
+  ],
+  "steps": {
+   "line": {
+    "cap": "A line load",
+    "beats": [
+     [
+      "P:5",
+      "5 kN per metre."
+     ],
+     [
+      "Distributed Load:DLoad",
+      "Distributed Load: kN/m on a member, kN/m2 on a surface."
+     ],
+     [
+      "Member.in Load",
+      "Wire it into Load of the member."
+     ]
+    ]
+   },
+   "case": {
+    "cap": "The load case",
+    "say": "Choose the load case. Type a value for a name of your own."
+   },
+   "vector": {
+    "cap": "Not straight down?",
+    "beats": [
+     [
+      "P:{2,0,-5}",
+      "A number acts downwards. For another direction give a vector: x, y, z."
+     ]
+    ]
+   },
+   "options": {
+    "cap": "More for a line load",
+    "beats": [
+     [
+      "DLoad.in q2",
+      "q2: another value at the end, for a load that grows."
+     ],
+     [
+      "DLoad.in x1",
+      "x1 and x2: only a part of the member. 0 is the start, 1 is the end."
+     ],
+     [
+      "DLoad.in Dir",
+      "Dir: global axes, or the local axes of the member."
+     ]
+    ]
+   },
+   "direction": {
+    "cap": "Snow on a roof",
+    "say": "Per plan area: for snow on a sloped roof."
+   },
+   "point": {
+    "cap": "A point load",
+    "beats": [
+     [
+      "Point Load:PLoad",
+      "Point Load: a force in kN, and a moment in kNm if you need it."
+     ]
+    ]
+   },
+   "point-options": {
+    "cap": "Where does it stand?",
+    "beats": [
+     [
+      "PLoad.in x",
+      "On a member: x from 0 to 1. Empty is the middle."
+     ],
+     [
+      "PLoad.in P",
+      "On a slab: P, the point where it stands."
+     ]
+    ]
+   },
+   "shared": {
+    "cap": "One load case for many loads",
+    "beats": [
+     [
+      "Load Case:Case",
+      "Load Case gives one name to many loads."
+     ]
+    ]
+   },
+   "combination": {
+    "cap": "Combinations",
+    "beats": [
+     [
+      "P:ULS 1",
+      "A name,"
+     ],
+     [
+      "P:Dead",
+      "the load cases,"
+     ],
+     [
+      "P:1.35",
+      "and a factor for each case."
+     ]
+    ]
+   },
+   "combination-type": {
+    "cap": "Combinations",
+    "say": "Choose what it is for: ULS or one of the SLS types."
+   }
+  },
+  "tips": [
+   "3 and -3 are the same load: a number always acts downwards",
+   "Two loads on one member: wire both into Load, hold Shift",
+   "The self weight is not a load here: add it in AxisVM"
+  ]
+ },
+ "grasshopper-parts": {
+  "group": "Grasshopper",
+  "title": "Supports, hinges, springs and sections",
+  "sub": "When the lists on the component are not enough",
+  "icon": "RhinoImport",
+  "scenes": [
+   "gh-parts"
+  ],
+  "hook": "directions",
+  "can": [
+   "Hold, free or spring each direction of a support",
+   "Hinges that differ at both ends",
+   "Rectangles, circles, pipes and hollow sections of any size",
+   "Spring elements between two points"
+  ],
+  "steps": {
+   "node": {
+    "cap": "A simple support",
+    "say": "For most supports the list on Node is enough."
+   },
+   "support": {
+    "cap": "Support, by direction",
+    "say": "Start from the one that is closest.",
+    "beats": [
+     [
+      "Support:Support",
+      "For more, use the component Support."
+     ]
+    ]
+   },
+   "directions": {
+    "cap": "Six directions",
+    "beats": [
+     [
+      [
+       "Support.in X",
+       "Support.in Z"
+      ],
+      "X, Y, Z: movement. Fixed or free."
+     ],
+     [
+      [
+       "Support.in XX",
+       "Support.in ZZ"
+      ],
+      "XX, YY, ZZ: rotation about each axis."
+     ]
+    ]
+   },
+   "spring-support": {
+    "cap": "A spring support",
+    "beats": [
+     [
+      "Support.in Z",
+      "Type a number for a spring: 5000 kN/m."
+     ]
+    ]
+   },
+   "release": {
+    "cap": "Hinges, each end its own",
+    "beats": [
+     [
+      "Release:Release",
+      "Release: a hinge at the start, the end, or both."
+     ],
+     [
+      "Member.in Ends",
+      "Wire it into Ends, under Options of the member."
+     ]
+    ]
+   },
+   "release-end": {
+    "cap": "Hinges, each end its own",
+    "say": "Here the far end stays rigid."
+   },
+   "section": {
+    "cap": "A section of your own size",
+    "beats": [
+     [
+      "P:500",
+      "Height and width in mm."
+     ],
+     [
+      "Section:Section",
+      "Section makes the cross-section. Wire it into Sec."
+     ]
+    ]
+   },
+   "shape": {
+    "cap": "Other shapes",
+    "say": "Circle, pipe and hollow sections too. T is the wall thickness."
+   },
+   "spring": {
+    "cap": "A spring between two points",
+    "beats": [
+     [
+      "Member.Type",
+      "Choose the type Spring for the member."
+     ],
+     [
+      "Spring Stiffness:Spring",
+      "Give its stiffness in each direction."
+     ],
+     [
+      "Member.in More",
+      "And wire it into More."
+     ]
+    ]
+   }
+  },
+  "tips": [
+   "Order of the six values: X, Y, Z, XX, YY, ZZ",
+   "Movement in kN/m, rotation in kNm/rad. Along a line: per metre",
+   "A catalogue profile? Choose it on Member, or use Profile"
+  ]
+ },
+ "grasshopper-results": {
+  "group": "Grasshopper",
+  "title": "Results in Grasshopper",
+  "sub": "From AxisVM, one list per element",
+  "icon": "RhinoImport",
+  "scenes": [
+   "gh-results",
+   "gh-rhino"
+  ],
+  "hook": "slab",
+  "can": [
+   "Read forces, moments, reactions, displacements and stresses",
+   "Take the largest value of all load cases",
+   "See the colours on the Rhino model",
+   "Mix objects from Rhino and Grasshopper in one model"
+  ],
+  "steps": {
+   "wires": {
+    "cap": "Connect Results",
+    "beats": [
+     [
+      "Results.in File",
+      "File: the output of Send. It finds the results next to the link file."
+     ],
+     [
+      "Results.in Elem",
+      "Elem: the elements you want, one list for each. Empty means all."
+     ]
+    ]
+   },
+   "kind": {
+    "cap": "Which result?",
+    "say": "Choose what to read. The list shows what AxisVM sent."
+   },
+   "case": {
+    "cap": "Which load case?",
+    "say": "One load case or combination, or the largest of all."
+   },
+   "value": {
+    "cap": "Which value?",
+    "say": "And the value: here the bending moment My."
+   },
+   "panel": {
+    "cap": "The values",
+    "beats": [
+     [
+      "P<Results",
+      "One list per beam, from its start to its end."
+     ],
+     [
+      "Results.out Pt",
+      "Pt: where each value is."
+     ],
+     [
+      "Results.out Gov",
+      "Gov: which load case gives the largest value."
+     ],
+     [
+      "Results.out Range",
+      "Range: the smallest and the largest value."
+     ]
+    ]
+   },
+   "moments": [
+    "On the model",
+    "Rhino shows the same values as colours: the moments in the beams,"
+   ],
+   "slab": [
+    "On the model",
+    "and the bending of the slab."
+   ],
+   "options": {
+    "cap": "Read again",
+    "beats": [
+     [
+      "Results.in Read",
+      "New results in the same file? Change Read, and it reads the file again."
+     ]
+    ]
+   },
+   "bake": {
+    "cap": "Into Rhino: Bake",
+    "say": "Press the button.",
+    "beats": [
+     [
+      "Bake:Bake",
+      "Bake puts the model into Rhino, with all its attributes."
+     ]
+    ]
+   },
+   "baked": [
+    "Into Rhino: Bake",
+    "Now they are Rhino objects. AxLine, AxPoint and AxDomain can change them."
+   ],
+   "from": {
+    "cap": "From Rhino",
+    "beats": [
+     [
+      "From Rhino:FromRh",
+      "The other way: From Rhino reads all objects tagged in Rhino."
+     ],
+     [
+      "P<Model",
+      "They go into Model like any other element."
+     ]
+    ]
+   },
+   "edit": {
+    "cap": "Look inside, or change",
+    "beats": [
+     [
+      "Edit Element:Edit",
+      "Edit Element shows every attribute of an element."
+     ],
+     [
+      "Edit.in Set",
+      "Set changes one: for example Ax_Section=IPE360."
+     ]
+    ]
+   }
+  },
+  "tips": [
+   "No results? In AxisVM: N. Results, Send to Rhino, into the folder of the link file",
+   "Do not send the same member from Rhino and from Grasshopper",
+   "After a new calculation, send the results again"
+  ]
+ },
+ "timber-sls": {
+  "group": "Results",
+  "title": "Timber floors: deflection and vibration",
+  "sub": "Timber SLS check, work in progress",
+  "icon": "TimberSls",
+  "scenes": [
+   "timber-sls"
+  ],
+  "hook": "model",
+  "steps": {
+   "model": {
+    "cap": "A timber floor",
+    "say": "Timber joists with dead load and live load."
+   },
+   "select": {
+    "cap": "Calculate, then select the joists",
+    "say": "Run the linear analysis first. Then select the joists."
+   },
+   "open": {
+    "cap": "Six tabs, from left to right",
+    "beats": [
+     [
+      "tab 1  Members",
+      "Start on the left: the members."
+     ],
+     [
+      "tab 5  Results",
+      "The results are on tab 5."
+     ],
+     [
+      "tab 6  Guide",
+      "And a guide on the last one."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Timber SLS Check (WIP)"
+   },
+   "members": {
+    "cap": "Floor or roof",
+    "beats": [
+     [
+      "Add selection as floor",
+      "Add the selected joists as floor, or as roof."
+     ],
+     [
+      "column Span type",
+      "Span or cantilever. Auto tries both and takes the worst."
+     ],
+     [
+      "column kdef (AxisVM)",
+      "kdef and the service class come from AxisVM."
+     ]
+    ]
+   },
+   "loads": {
+    "cap": "Load cases",
+    "beats": [
+     [
+      "column Role",
+      "Permanent, variable or ignored."
+     ],
+     [
+      "column ψ0",
+      "The psi factors come from the load groups. You can type others."
+     ],
+     [
+      "Combinations",
+      "Make the combinations here, or use those of AxisVM."
+     ]
+    ]
+   },
+   "deflection": {
+    "cap": "Limits",
+    "beats": [
+     [
+      "Preset",
+      "Choose a set of limits,"
+     ],
+     [
+      "column Relative",
+      "or type your own: span divided by a number, or in mm."
+     ],
+     [
+      "Creep model",
+      "And how creep is taken into account."
+     ]
+    ]
+   },
+   "vibration": {
+    "cap": "Vibration of the floor",
+    "beats": [
+     [
+      "Method",
+      "Choose the edition of Eurocode 5."
+     ],
+     [
+      "column Joist spacing",
+      "Fill in the floor: its width, the joist spacing and the deck."
+     ],
+     [
+      "column Mass",
+      "The mass follows from the loads."
+     ]
+    ]
+   },
+   "run": {
+    "cap": "Run check",
+    "say": "Press Run check."
+   },
+   "results": {
+    "cap": "Every joist, every limit",
+    "beats": [
+     [
+      "column UC defl.",
+      "UC is the value divided by the limit. Above 1 is too much."
+     ],
+     [
+      "Utilisation",
+      "The joists in colour."
+     ],
+     [
+      "tab All values",
+      "Every step of the calculation, to check by hand."
+     ],
+     [
+      "Report",
+      "Report makes a page that you can print."
+     ]
+    ]
+   },
+   "coloured": {
+    "cap": "On the model in AxisVM",
+    "say": "The same colours are on the AxisVM model."
+   }
+  },
+  "can": [
+   "Deflection with creep, for every combination",
+   "Vibration, old and new Eurocode 5",
+   "Your own limits, or a ready set",
+   "Colours on the model, and a report"
+  ],
+  "tips": [
+   "Work in progress: check the results yourself before you use them",
+   "Timber from AxisVM is already calculated with creep: the tool takes that into account",
+   "Close the window, and the colours are gone"
+  ]
+ },
+ "one-way-create": {
+  "group": "Load panels",
+  "title": "One-way load panels",
+  "sub": "From a beam grid to loaded panels, in one go",
+  "icon": "OneWayLoadPanel",
+  "scenes": [
+   "one-way-create"
+  ],
+  "hook": "moment",
+  "steps": {
+   "model": {
+    "cap": "Start from a floor of beams",
+    "say": "A steel floor: beams and columns, no load panels yet."
+   },
+   "select": {
+    "cap": "Select the beams around the floor",
+    "say": "Select the beams that surround the floor."
+   },
+   "open": {
+    "cap": "The window",
+    "beats": [
+     [
+      "Which way does the floor span?",
+      "First the question: which way does the floor span?"
+     ],
+     [
+      "Your selection",
+      "Your own floor is in the picture, with an arrow for the span."
+     ],
+     [
+      "The members at both ends",
+      "The members at both ends of the arrow carry the load."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. One-Way Load Panel"
+   },
+   "long": {
+    "cap": "Choose the span",
+    "beats": [
+     [
+      "Shorter way",
+      "The shorter way,"
+     ],
+     [
+      "Longer way",
+      "the longer way,"
+     ],
+     [
+      "Along x",
+      "along x or y of the panel, or at your own angle."
+     ]
+    ]
+   },
+   "more": {
+    "cap": "Beams that are not quite square",
+    "beats": [
+     [
+      "Allowed skew",
+      "Under more options: how far from square a beam may be and still carry load."
+     ]
+    ]
+   },
+   "strips": {
+    "cap": "Strips for the edge beams",
+    "say": "A beam beside the span carries nothing, unless you tick this."
+   },
+   "spacing": {
+    "cap": "Strips for the edge beams",
+    "beats": [
+     [
+      "Joist spacing",
+      "Type the joist spacing. Each strip is half as wide."
+     ]
+    ]
+   },
+   "ok": {
+    "cap": "Create the panels",
+    "say": "Press Create."
+   },
+   "report": {
+    "cap": "Read what was made",
+    "say": "It says what was made, and names every bay that it left out."
+   },
+   "result": {
+    "cap": "One floor panel and two edge strips",
+    "say": "Three load panels. Each has its own span direction."
+   },
+   "load": {
+    "cap": "Put a load on them",
+    "say": "Add the floor load as usual."
+   },
+   "moment": {
+    "cap": "Run the analysis",
+    "say": "The beams carry it. The reactions add up to load times area."
+   }
+  },
+  "can": [
+   "Load panels from the beams around a floor",
+   "The shorter way, the longer way, x, y or your own angle",
+   "Narrow strips for the edge beams",
+   "Flat, sloped and vertical panels"
+  ],
+  "tips": [
+   "Already have load panels? Select them, and the tool turns them one-way",
+   "Edge strips need a bay with four sides",
+   "Ctrl+Z takes everything back in one step"
+  ]
+ },
+ "one-way-convert": {
+  "group": "Load panels",
+  "title": "Turn panels one-way, also on a slope",
+  "sub": "Existing load panels keep their load",
+  "icon": "OneWayLoadPanel",
+  "scenes": [
+   "one-way-convert"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": {
+    "cap": "A sloped roof with load panels",
+    "say": "Three roof panels with snow. AxisVM gives the load to all four edges."
+   },
+   "select": {
+    "cap": "Select the panels",
+    "say": "Select the load panels."
+   },
+   "open": {
+    "cap": "Choose a direction",
+    "beats": [
+     [
+      "Along x",
+      "Along x: the panel's own x, level across the slope."
+     ],
+     [
+      "Your selection",
+      "The picture shows the arrow of each panel."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. One-Way Load Panel"
+   },
+   "up": {
+    "cap": "Up the slope",
+    "say": "Up the slope: from the eaves to the ridge, whichever way the roof faces."
+   },
+   "ok": {
+    "cap": "Convert",
+    "say": "The button counts the panels. Press it."
+   },
+   "report": {
+    "cap": "What was done",
+    "say": "The window says what changed, and shows it in 3D."
+   },
+   "result": {
+    "cap": "Only eaves and ridge carry the snow",
+    "say": "The rafters carry no snow now. The total load is the same."
+   }
+  },
+  "can": [
+   "Change the span of load panels that you have",
+   "Let a roof span up its slope",
+   "Keep the loads that are on the panels",
+   "Many panels at once"
+  ],
+  "tips": [
+   "Works on walls too: along x is horizontal, along y is up",
+   "The panel must be flat",
+   "Another direction later? Select the panels and run it again"
+  ]
+ },
+ "panel-convert": {
+  "group": "Load panels",
+  "title": "Load panel to slab, and back",
+  "sub": "Load panel tools",
+  "icon": "LoadPanelTools",
+  "scenes": [
+   "panel-convert"
+  ],
+  "hook": "domains",
+  "steps": {
+   "model": {
+    "cap": "Two load panels",
+    "say": "Two load panels on a steel frame."
+   },
+   "select": {
+    "cap": "Select them",
+    "say": "Select the load panels."
+   },
+   "open": {
+    "cap": "Four tools in one window",
+    "beats": [
+     [
+      "Panel to domain",
+      "Panel to domain makes slabs."
+     ],
+     [
+      "New domains get",
+      "It says what the new slab will be: a shell of 200 mm."
+     ],
+     [
+      "Your selection",
+      "The picture shows what will happen."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Load Panel Tools"
+   },
+   "delete": {
+    "cap": "Replace, or keep both",
+    "say": "Tick this to delete the load panels afterwards."
+   },
+   "ok": {
+    "cap": "Press the button",
+    "say": "The button says what it will do. Press it."
+   },
+   "domains": {
+    "cap": "Now they are slabs",
+    "say": "Two slabs. Now check the thickness and the material in AxisVM."
+   },
+   "select-domains": {
+    "cap": "The other way round",
+    "say": "To go back, select the slabs."
+   },
+   "open2": {
+    "cap": "Domain to panel",
+    "say": "Choose Domain to panel."
+   },
+   "delete2": {
+    "cap": "Domain to panel",
+    "say": "Again: delete the slabs, or keep them."
+   },
+   "panels": {
+    "cap": "Load panels again",
+    "say": "They are load panels again. The report says which loads you must add again."
+   }
+  },
+  "can": [
+   "Make slabs from load panels",
+   "Make load panels from slabs",
+   "Replace the original, or keep both"
+  ],
+  "tips": [
+   "A load on a slab that is deleted goes with it: the report counts them",
+   "Holes stay holes",
+   "Use it to try a floor with and without the stiffness of the slab"
+  ]
+ },
+ "panel-split": {
+  "group": "Load panels",
+  "title": "Split and merge load panels",
+  "sub": "Load panel tools",
+  "icon": "LoadPanelTools",
+  "scenes": [
+   "panel-split"
+  ],
+  "hook": "split",
+  "steps": {
+   "model": {
+    "cap": "One panel, two lines across it",
+    "say": "One large load panel, with two lines drawn across it."
+   },
+   "select": {
+    "cap": "Select the panel and the lines",
+    "say": "Select the panel together with the lines."
+   },
+   "open": {
+    "cap": "Split",
+    "say": "Choose Split.",
+    "cmd": "menu: Add-ons > N. Load Panel Tools"
+   },
+   "panel-split/ok": {
+    "cap": "Press the button",
+    "say": "Press the button."
+   },
+   "split": {
+    "cap": "Three panels, load included",
+    "say": "Three panels. Each has the same load per m2 as before."
+   },
+   "select-merge": {
+    "cap": "Merge them again",
+    "say": "To merge, select panels that touch."
+   },
+   "open2": {
+    "cap": "Merge",
+    "say": "Choose Merge."
+   },
+   "merged": {
+    "cap": "One panel again",
+    "say": "One panel again, with its load."
+   }
+  },
+  "can": [
+   "Cut a panel along lines",
+   "Join panels that touch",
+   "Keep the loads"
+  ],
+  "tips": [
+   "Each line must run from edge to edge",
+   "Merged panels must lie in one plane",
+   "Use it for a different load on a part of a floor"
+  ]
+ },
+ "end-pins": {
+  "group": "Members",
+  "title": "Hinges at the ends of beams",
+  "sub": "End pins",
+  "icon": "EndPinAssign",
+  "scenes": [
+   "end-pins"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": {
+    "cap": "A rigid steel frame",
+    "say": "In AxisVM every beam end is rigid at first."
+   },
+   "select": {
+    "cap": "Select the beams",
+    "say": "Select beams. Lines that run on in one direction count as one beam."
+   },
+   "open": {
+    "cap": "How is the end connected?",
+    "beats": [
+     [
+      "Hinge",
+      "A hinge turns freely."
+     ],
+     [
+      "Spring",
+      "A spring turns with a stiffness."
+     ],
+     [
+      "Your selection",
+      "The picture shows your beams. A ring marks each end that gets the hinge."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. End Pin Assign"
+   },
+   "target": {
+    "cap": "Which ends?",
+    "beats": [
+     [
+      "Both ends",
+      "Both ends,"
+     ],
+     [
+      "Start only",
+      "only the start, or only the end."
+     ],
+     [
+      "Remove old releases first",
+      "This makes all selected ends rigid first, so that nothing old is left behind."
+     ]
+    ]
+   },
+   "ok": {
+    "cap": "Release the ends",
+    "say": "The button counts the ends. Press it."
+   },
+   "report": {
+    "cap": "See where the hinges are",
+    "say": "The window shows every hinge in 3D."
+   },
+   "result": {
+    "cap": "Hinges at the outer ends only",
+    "say": "Hinges at the outer ends. The joints in between stay rigid."
+   }
+  },
+  "can": [
+   "Hinges for many beams at once",
+   "Both ends, only the start or only the end",
+   "See every hinge before you make it",
+   "Take old releases away in the same step"
+  ],
+  "tips": [
+   "A hinge at both ends of all beams can make a frame unstable: keep some bracing",
+   "Only the lines that you selected change",
+   "Ctrl+Z takes everything back in one step"
+  ]
+ },
+ "end-pins-spring": {
+  "group": "Members",
+  "title": "Semi-rigid beam ends",
+  "sub": "End pins, with a spring",
+  "icon": "EndPinAssign",
+  "scenes": [
+   "end-pins-spring"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": {
+    "cap": "A rigid steel frame",
+    "say": "The same tool makes semi-rigid ends."
+   },
+   "select": {
+    "cap": "Select the beams",
+    "say": "Select a row of beams."
+   },
+   "type": {
+    "cap": "Choose Spring",
+    "say": "Choose Spring.",
+    "cmd": "menu: Add-ons > N. End Pin Assign"
+   },
+   "stiffness": {
+    "cap": "Type the stiffness",
+    "say": "Type the stiffness in kNm/rad."
+   },
+   "start": {
+    "cap": "Only at the start",
+    "say": "This time only at the start of the row."
+   },
+   "more": {
+    "cap": "More options",
+    "beats": [
+     [
+      "Local y only",
+      "Release bending about one axis only. Local y is the strong axis."
+     ],
+     [
+      "Also release torsion",
+      "Torsion, at one end of each beam."
+     ],
+     [
+      "Look at members",
+      "No hinge where the beam runs on into a member that you did not select."
+     ],
+     [
+      "Largest bend",
+      "How straight a row must be to count as one beam."
+     ]
+    ]
+   },
+   "ok": {
+    "cap": "Release the ends",
+    "say": "Press the button."
+   },
+   "report": {
+    "cap": "See where the spring is",
+    "say": "The window shows the spring in 3D."
+   },
+   "result": {
+    "cap": "A spring at one end",
+    "say": "A spring at the start. The far end stays rigid."
+   }
+  },
+  "can": [
+   "A rotational spring at beam ends",
+   "Bending about one axis only",
+   "Torsion too",
+   "Choose what counts as one beam"
+  ],
+  "tips": [
+   "Start and end follow the local x axis of the beam",
+   "Set the stiffness to 0 for a hinge",
+   "The stiffness of a joint comes from its design: this tool does not calculate it"
+  ]
+ },
+ "section-modifier": {
+  "group": "Members",
+  "title": "Change width or depth",
+  "sub": "Section size, for rectangular sections",
+  "icon": "SectionModifier",
+  "scenes": [
+   "section-modifier"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": {
+    "cap": "A timber floor",
+    "say": "A timber floor with rectangular joists."
+   },
+   "select": {
+    "cap": "Select the joists",
+    "say": "Select the joists."
+   },
+   "open": {
+    "cap": "The window",
+    "beats": [
+     [
+      "Width b",
+      "Two fields: the width"
+     ],
+     [
+      "Depth h",
+      "and the depth, in mm. Leave one empty, and every member keeps its own."
+     ],
+     [
+      "1 line is left out",
+      "It says at once what it will leave out: here a steel beam."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Section Modifier"
+   },
+   "value": {
+    "cap": "Type the new size",
+    "say": "Type the new depth: 280 mm."
+   },
+   "ok": {
+    "cap": "Change the joists",
+    "say": "The button counts the members. Press it."
+   },
+   "report": {
+    "cap": "What was done",
+    "say": "The window lists what changed, and what was skipped."
+   },
+   "result": {
+    "cap": "All joists are deeper",
+    "say": "Done. Hinges, loads and service class are the same as before."
+   }
+  },
+  "can": [
+   "A new width or depth for many members at once",
+   "Keep the other size of each member",
+   "Keep hinges, loads and service class",
+   "See the new size before you change it"
+  ],
+  "tips": [
+   "The size is read from the section, not from its name",
+   "A tapered member gets the new size at both ends",
+   "Run the analysis again: old results no longer fit"
+  ]
+ },
+ "reaction-transfer": {
+  "group": "Results",
+  "title": "Reactions to the next model",
+  "sub": "From the upper floors to the foundation",
+  "icon": "ReactionTransfer",
+  "scenes": [
+   "reaction-transfer"
+  ],
+  "hook": "reactions",
+  "steps": {
+   "model": {
+    "cap": "A model of the upper floors",
+    "say": "The upper floors, with their load."
+   },
+   "reactions": {
+    "cap": "Run the analysis",
+    "say": "Run the analysis. These are the support reactions."
+   },
+   "select": {
+    "cap": "Select the supports",
+    "say": "Select the supports to transfer."
+   },
+   "open": {
+    "cap": "Where should they go?",
+    "beats": [
+     [
+      "A new model",
+      "A new model with only what you selected,"
+     ],
+     [
+      "An existing model",
+      "or a model that you have. It makes a backup first."
+     ],
+     [
+      "Reactions",
+      "The arrows are the reactions."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Reaction Transfer"
+   },
+   "file": {
+    "cap": "Which results?",
+    "beats": [
+     [
+      "Linear",
+      "Linear or nonlinear results,"
+     ],
+     [
+      "Envelope",
+      "or the largest of all load cases, for one component."
+     ]
+    ]
+   },
+   "supports": {
+    "cap": "Keep the supports too?",
+    "say": "Under more options: take the supports along, or leave them out."
+   },
+   "ok": {
+    "cap": "Transfer",
+    "say": "Press Transfer."
+   },
+   "report": {
+    "cap": "Read the report",
+    "say": "It counts the loads, and tells what it left out."
+   },
+   "result": {
+    "cap": "The reactions are now loads",
+    "say": "AxisVM shows the new model: a point load for every support, and the same total."
+   }
+  },
+  "can": [
+   "Reactions become point loads in another model",
+   "A new model, or one that you have",
+   "Linear, nonlinear, or the largest of all",
+   "Each load case stays its own"
+  ],
+  "tips": [
+   "A load down stays a load down",
+   "Your first model is saved before AxisVM opens the other one",
+   "AxisVM allows no loads in a self-weight case: these reactions are left out and counted"
+  ]
+ },
+ "connection-loads": {
+  "group": "Results",
+  "title": "Design forces for a connection",
+  "sub": "Connection loads",
+  "icon": "ConnectionLoadExtractor",
+  "scenes": [
+   "connection-loads"
+  ],
+  "hook": "model",
+  "steps": {
+   "model": {
+    "cap": "A frame with load combinations",
+    "say": "A calculated frame with load combinations."
+   },
+   "select": {
+    "cap": "Select the member at the joint",
+    "say": "Select the member. Select the node too if you need only that end."
+   },
+   "open": {
+    "cap": "Which load combinations?",
+    "beats": [
+     [
+      "Which load combinations?",
+      "Tick the combinations that count."
+     ],
+     [
+      "Linear results",
+      "Linear or nonlinear results."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Connection Load Extractor"
+   },
+   "axes": {
+    "cap": "In which directions?",
+    "beats": [
+     [
+      "Global",
+      "Global axes, the axes of the member, or turned."
+     ],
+     [
+      "Your selection",
+      "The picture shows them on your member."
+     ]
+    ]
+   },
+   "ok": {
+    "cap": "Find the governing loads",
+    "say": "Press Find governing loads."
+   },
+   "tab Summary": {
+    "cap": "The governing combinations",
+    "beats": [
+     [
+      "column Component",
+      "For each force and moment"
+     ],
+     [
+      "column Criterion",
+      "the largest and the smallest value,"
+     ],
+     [
+      "column Combination",
+      "the combination that gives it,"
+     ],
+     [
+      "column Fx [kN]",
+      "and the other five values that act at the same moment."
+     ]
+    ]
+   },
+   "tab Fz": {
+    "cap": "One force at a time",
+    "beats": [
+     [
+      "tab Fz",
+      "Each force has its own tab, with every member and end."
+     ]
+    ]
+   },
+   "tab All rows (4)": {
+    "cap": "Everything",
+    "beats": [
+     [
+      "tab All rows",
+      "All rows: every combination at every end."
+     ],
+     [
+      "Export all",
+      "Export it, or copy the table."
+     ]
+    ]
+   },
+   "tab Checks": {
+    "cap": "Checks",
+    "beats": [
+     [
+      "tab Checks",
+      "Checks tells what else loads this joint, for example a slab."
+     ]
+    ]
+   }
+  },
+  "can": [
+   "The governing forces at a joint, from all combinations",
+   "All six values that act together",
+   "Local, global or turned axes",
+   "Export to CSV, or copy to Excel"
+  ],
+  "tips": [
+   "Never put the largest values of different rows together: they do not act at the same moment",
+   "The forces are what the member puts on its node",
+   "Nothing changes in the model. The window can stay open"
+  ]
+ },
+ "results": {
+  "group": "Results",
+  "title": "Every result, and back to Rhino",
+  "sub": "N. Results in AxisVM, AxResults in Rhino",
+  "icon": "Results",
+  "scenes": [
+   "results",
+   "rhino-results-film"
+  ],
+  "hook": "slab",
+  "steps": {
+   "model": {
+    "cap": "A calculated model",
+    "say": "A building from Rhino, calculated in AxisVM."
+   },
+   "open": {
+    "cap": "The window",
+    "beats": [
+     [
+      "=Result",
+      "Choose the kind of result."
+     ],
+     [
+      "=Load case",
+      "The load case or combination,"
+     ],
+     [
+      "=Value",
+      "and the value that you want to see."
+     ],
+     [
+      "Largest:",
+      "The largest and the smallest, and where they are."
+     ],
+     [
+      "Find",
+      "Find: only one section, one material or one member."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Results (WIP)"
+   },
+   "reactions": {
+    "cap": "Support reactions",
+    "say": "Support reactions, in the table and on the model."
+   },
+   "slabs": {
+    "cap": "Slabs",
+    "say": "Forces, stresses and strains in slabs and walls."
+   },
+   "deflection": {
+    "cap": "Displacements",
+    "say": "How far everything moves."
+   },
+   "largest": {
+    "cap": "The largest of all load cases",
+    "beats": [
+     [
+      "column Load case",
+      "For every place the largest value, and the load case that gives it."
+     ]
+    ]
+   },
+   "results/send": {
+    "cap": "Take it along",
+    "beats": [
+     [
+      "Copy table",
+      "Copy the table to Excel,"
+     ],
+     [
+      "Save as CSV",
+      "save it,"
+     ],
+     [
+      "Send to Rhino",
+      "or send it to Rhino."
+     ]
+    ]
+   },
+   "choose": {
+    "cap": "What to send",
+    "beats": [
+     [
+      "Results",
+      "Tick the results,"
+     ],
+     [
+      "Load cases and combinations",
+      "and the load cases."
+     ]
+    ]
+   },
+   "write": {
+    "cap": "What to send",
+    "say": "Press Write results."
+   },
+   "before": {
+    "cap": "In Rhino: AxResults",
+    "say": "Open the Rhino model, and type AxResults.",
+    "cmd": "AxResults"
+   },
+   "window": {
+    "cap": "The same window in Rhino",
+    "say": "The same table and picture, now in Rhino."
+   },
+   "moments": {
+    "cap": "On the Rhino model",
+    "say": "Bending moments, on your own Rhino model."
+   },
+   "slab": {
+    "cap": "On the Rhino model",
+    "say": "Bending of the slab."
+   },
+   "supports": {
+    "cap": "On the Rhino model",
+    "say": "The support reactions."
+   },
+   "moved": {
+    "cap": "On the Rhino model",
+    "say": "And the displacements."
+   },
+   "pick-row": {
+    "cap": "From the table to the model",
+    "say": "Choose a row, and press Select in Rhino."
+   },
+   "picked": {
+    "cap": "From the table to the model",
+    "say": "Rhino selects that member."
+   },
+   "only": {
+    "cap": "From the model to the table",
+    "say": "Or select in Rhino, and see only what you selected."
+   }
+  },
+  "can": [
+   "Forces, reactions, stresses, strains and displacements in one window",
+   "The largest of all load cases, with the case that gives it",
+   "Copy to Excel, or save as CSV",
+   "The results on your Rhino model"
+  ],
+  "tips": [
+   "Also for springs, line supports, surface supports, edge hinges and nonlinear results",
+   "The file holds the results of the moment that you sent them. New analysis? Send again",
+   "In Grasshopper the component Results reads the same file"
+  ]
+ },
+ "assistant": {
+  "group": "AI assistants",
+  "title": "Ask in your own words",
+  "sub": "Assistant link: Claude, ChatGPT and others work on the open model",
+  "icon": "Assistant",
+  "scenes": [
+   "assistant"
+  ],
+  "hook": "ask-moment",
+  "can": [
+   "Ask about the model that is open in AxisVM",
+   "Get results with the place, the load case and the unit",
+   "Let it tell you first what will change",
+   "Change, and take it back",
+   "Bring models and results between AxisVM and Rhino"
+  ],
+  "steps": {
+   "window": {
+    "cap": "Connect it once",
+    "beats": [
+     [
+      null,
+      "Open N. Assistant link. Copy the line for your assistant: Claude Code, Claude Desktop or Codex."
+     ],
+     [
+      null,
+      "Paste it there, and start the assistant again."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Assistant link (WIP)"
+   },
+   "ask-model": {
+    "cap": "Ask what is open",
+    "beats": [
+     [
+      "question",
+      "You ask in your own words."
+     ],
+     [
+      "tool",
+      "The assistant chooses a tool of the toolbox."
+     ],
+     [
+      "answer",
+      "The tool answers from the model in AxisVM."
+     ]
+    ]
+   },
+   "ask-moment": {
+    "cap": "Ask for a result",
+    "beats": [
+     [
+      "question",
+      "Ask for a result."
+     ],
+     [
+      "answer",
+      "The answer names the place, the unit and the load case."
+     ]
+    ]
+   },
+   "ask-connection": {
+    "cap": "Forces on a connection",
+    "beats": [
+     [
+      "question",
+      "Ask for all combinations."
+     ],
+     [
+      "answer",
+      "All six values that act together, for each combination."
+     ]
+    ]
+   },
+   "ask-timber": {
+    "cap": "A timber check",
+    "beats": [
+     [
+      "question",
+      "Ask for a check."
+     ],
+     [
+      "answer",
+      "The deflection, the limit, and the check that governs."
+     ]
+    ]
+   },
+   "ask-dry": {
+    "cap": "First look, then change",
+    "beats": [
+     [
+      "question",
+      "Say that you want to see it first."
+     ],
+     [
+      "answer",
+      "Nothing has changed yet."
+     ]
+    ]
+   },
+   "ask-change": {
+    "cap": "Change it",
+    "beats": [
+     [
+      "question",
+      "Agree, and it changes the model."
+     ],
+     [
+      "answer",
+      "It tells you when old results no longer fit."
+     ]
+    ]
+   },
+   "ask-undo": {
+    "cap": "Take it back",
+    "beats": [
+     [
+      "question",
+      "One change is one step."
+     ],
+     [
+      "answer",
+      "Ctrl+Z in AxisVM does the same."
+     ]
+    ]
+   },
+   "ask-reactions": {
+    "cap": "Reactions to the next model",
+    "beats": [
+     [
+      "question",
+      "Whole tasks too."
+     ],
+     [
+      "answer",
+      "20 point loads in the new model. The sums let you check it."
+     ]
+    ]
+   },
+   "ask-rhino": {
+    "cap": "Results to Rhino",
+    "beats": [
+     [
+      "question",
+      "And back to Rhino:"
+     ],
+     [
+      "answer",
+      "There, type AxResults."
+     ]
+    ]
+   }
+  },
+  "tips": [
+   "An assistant can make mistakes: check the numbers that matter in AxisVM",
+   "Read-only mode: it explains and changes nothing",
+   "The skill teaches it AxisVM, Rhino and Grasshopper together",
+   "New AI models: download the newest toolbox and install it again"
+  ]
+ }
+}

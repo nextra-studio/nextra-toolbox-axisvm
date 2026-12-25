@@ -6,19 +6,22 @@
 
 ## Steps
 
-1. Calculate the load combinations. Select the beams/ribs, optionally also the nodes whose member ends you need. With no selected nodes, both ends are included.
-2. Open N. Connection Load Extractor, tick the combinations and choose linear/non-linear results and local/global axes.
-3. Press Extract. Read Summary, the six component tabs, All and Checks. Each critical row includes its combination and concurrent six-component vector.
-4. Use Export all or Export critical for CSV, Copy tab for TSV, or Select in model to highlight the rows. The result window stays open while you inspect AxisVM.
+1. Run the analysis. Select the beams and ribs, and the nodes when you need only the ends at a joint. Without nodes, both ends are read. Then open **Connection loads**.
+2. **Which load combinations?** Tick them, and choose linear or nonlinear results.
+3. **In which directions?** Member axes or global axes. You can change this later without reading again. The view at the right shows your selection and the axes.
+4. Press the button. The result window has a summary, a table for each force and moment, all values, and the checks. Every governing row has its combination and all six values that act together.
+5. Export to CSV, copy a table, or show a row in AxisVM. The window stays open while you work in AxisVM.
 
-## Dialog
+## Window
 
-![Connection load extractor dialog with example data](../images/ConnectionLoadExtractorForm.png)
+![Connection loads window with example data](../images/ConnectionLoadExtractorForm.png)
 
-The screenshot is an offline preview with synthetic inputs. It is not a model-analysis result.
+![Result window with example data](../images/ConnectionLoadResultForm.png)
 
-## Existing behavior to know
+The picture shows example data, not a result of an analysis.
 
-The reported loads are the forces each member exerts on its end node. Critical Max+/Min- values are searched independently for every component; concurrent values come from the same governing combination. Extraction does not edit geometry or loads. Select in model replaces the current selection. Inspect Checks for missing results, frame warnings and sign checks.
+## Good to know
 
-[Detailed implementation notes](../addons/ConnectionLoadExtractorAddon.md) ? [All tools](README.md) ? [Installation](../INSTALLATION.md)
+The loads are the forces each member puts on its end node. The largest and smallest value is searched for each force and moment on its own; the other five in the row come from the same combination, so never put maxima of different rows together. Nothing in the model changes, only the selection when you show a row. A slab or another member at the node may load the joint too: see the checks.
+
+[Detailed implementation notes](../addons/ConnectionLoadExtractorAddon.md) | [All tools](README.md) | [Installation](../INSTALLATION.md)

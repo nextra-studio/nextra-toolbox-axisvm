@@ -35,7 +35,7 @@ internal static class EndPinAssignLiveChecks
     }
 
     /// <summary>Runs the production command, configuring its dialog and closing its summary automatically.</summary>
-    private static int Run(bool modifyIntermediate, bool torsion, int target)
+    private static int Run(bool modifyIntermediate, bool torsion, int target, string axes = "radAxes")
     {
         bool configured = false;
         uint thread = GetCurrentThreadId();
@@ -49,22 +49,19 @@ internal static class EndPinAssignLiveChecks
                 configured = true;
                 Set(form, "chkModifyIntermediate", c => ((CheckBox)c).Checked = modifyIntermediate);
                 Set(form, "chkReleaseTorsion", c => ((CheckBox)c).Checked = torsion);
-                Set(form, "cmbPinTarget", c => ((ComboBox)c).SelectedIndex = target);
+                Set(form, new[] { "radBoth", "radStart", "radEnd" }[target], c => ((RadioButton)c).Checked = true);
+                Set(form, axes, c => ((RadioButton)c).Checked = true);
                 Set(form, "btnOk", c => ((Button)c).PerformClick());
                 return;
             }
-            EnumThreadWindows(thread, (h, l) =>
+            foreach (Form open in Application.OpenForms)
             {
-                var cls = new StringBuilder(64); GetClassName(h, cls, 64);
-                var title = new StringBuilder(128); GetWindowText(h, title, 128);
-                if (cls.ToString() != "#32770" || title.ToString() != "End Pin Assign") return true;
-                var body = new StringBuilder(4096); GetDlgItemText(h, 0xFFFF, body, 4096);
-                Console.WriteLine("  summary: " + body.ToString().Replace("\r\n", " | ").Trim());
-                IntPtr ok = FindWindowEx(h, IntPtr.Zero, "Button", null);
-                if (ok != IntPtr.Zero) SendMessage(ok, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero);
-                else SendMessage(h, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
-                return false;
-            }, IntPtr.Zero);
+                var result = open as Nextra.Ui.ResultForm;
+                if (result == null || !result.Visible) continue;
+                Console.WriteLine("  result window closed");
+                result.DialogResult = DialogResult.OK;
+                return;
+            }
         };
         // AxisVM clears the selection after the command edits the model; select the chain again.
         foreach (int id in lines) model.Lines.set_Selected(id, ELongBoolean.lbTrue);
@@ -133,21 +130,10 @@ internal static class EndPinAssignLiveChecks
     {
         try
         {
-            app = (IAxisVMApplication)Activator.CreateInstance(Type.GetTypeFromProgID("AxisVM.AxisVMApplication", true));
-            DateTime deadline = DateTime.UtcNow.AddSeconds(90);
-            while (app.Loaded != ELongBoolean.lbTrue)
-            {
-                if (DateTime.UtcNow > deadline) throw new Exception("AxisVM startup timed out.");
-                Thread.Sleep(250);
-            }
+            app = AxisVmDialogGuard.Launch();   // its own AxisVM; refuses when one is open that it did not start
             app.AskCloseOnLastReleased = ELongBoolean.lbFalse;
             app.CloseOnLastReleased = ELongBoolean.lbFalse;
-            app.Visible = ELongBoolean.lbTrue;
-            app.MainFormWindowState = EWindowState.wsNormal;
-            Check(app.Models.Count == 0 || (app.Models.Count == 1 && app.Models.Item[1].Nodes.Count == 0), "new AxisVM instance has no existing geometry");
-            int index = app.Models.New();
-            model = app.Models.Item[index];
-            Check(index == 1, "scratch model is the add-on's active model 1");
+            model = AxisVmDialogGuard.FreshModel(app);
             int material = model.Materials.AddFromCatalog(ENationalDesignCode.ndcEuroCode, "S235");
             if (material <= 0) material = model.Materials.AddFromCatalog(ENationalDesignCode.ndcEuroCode, "S 235");
             int section = model.CrossSections.AddRectangular("EndPinLiveTest", 0.2, 0.3, ECrossSectionProcess.cspOther);
@@ -211,11 +197,24 @@ internal static class EndPinAssignLiveChecks
             Check(Read(lines[0], true).yy.Init == 83 && Read(lines[0], true).zz.Init == 89, "OFF end-only: untargeted chain start kept");
             Check(Pinned(Read(lines[2], false)), "OFF end-only: chain end receives the specified pin");
             model.SaveToFile(Path.Combine(root, "EndPinLiveTest-4-off-end.axs"), ELongBoolean.lbFalse);
+
+            Console.WriteLine("CASE 5: about local y only, both ends, old releases kept.");
+            Seed();
+            Write(lines[0], true, new RReleases { yy = Spring(83), zz = Spring(89) });
+            Check(Run(false, false, 0, "radY") == 1, "local y run completed");
+            Check(Read(lines[0], true).yy.Init == 1 && Read(lines[0], true).zz.Init == 89, "local y only: y gets the spring, z keeps its own");
+            Check(Run(true, false, 0, "radY") == 1, "local y run with the reset completed");
+            Check(Read(lines[0], true).yy.Init == 1 && Read(lines[0], true).zz.ReleaseType == EReleaseType.rtRigid, "local y only with the reset: z is fixed");
             model.Refresh();
-            Console.WriteLine("ALL " + checks + " LIVE CHECKS PASSED. Scratch model left open: " + model.FileName);
+            Console.WriteLine("ALL " + checks + " LIVE CHECKS PASSED.");
             GC.KeepAlive(app);
             return 0;
         }
         catch (Exception ex) { Console.WriteLine(ex); return 1; }
+        finally
+        {
+            if (app != null) try { app.CloseOnLastReleased = ELongBoolean.lbTrue; app.Quit(); } catch { }
+            app = null; model = null; GC.Collect(); GC.WaitForPendingFinalizers(); AxisVmDialogGuard.WaitClosed(30);
+        }
     }
 }

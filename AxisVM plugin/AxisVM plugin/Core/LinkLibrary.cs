@@ -220,6 +220,15 @@ namespace AxisVM_plugin.Core
             return JsonValue.Obj().Set("name", JsonValue.Str(name)).Set("type", JsonValue.Str(type)).Set("terms", terms);
         }
 
+        /// <summary>"ULS", "SLS" or "" for a combination type.</summary>
+        public static string CombinationGroup(ECombinationType t)
+        {
+            if (t == ECombinationType.ctOther || t == ECombinationType.ctAuto) return "";
+            if (t == ECombinationType.ctSLS1 || t == ECombinationType.ctSLS2 || t == ECombinationType.ctSLS3 ||
+                t == ECombinationType.ctSemiAutoSLS1 || t == ECombinationType.ctSemiAutoSLS2 || t == ECombinationType.ctSemiAutoSLS3) return "SLS";
+            return "ULS"; // every other type, also the ones AxisVM 27 added, is an ultimate one
+        }
+
         /// <summary>
         /// The Eurocode name of a combination type. ECombinationType has aliases with the same value (ctSLS1 = ctSLSChar,
         /// ctULS1 = ctULS, ...), and ToString() picks either, so the names are fixed here.

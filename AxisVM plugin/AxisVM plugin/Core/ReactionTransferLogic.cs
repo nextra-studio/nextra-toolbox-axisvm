@@ -2,7 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
-using System.Windows.Forms;
+using System.Windows.Media.Media3D;
+using Nextra.Ui;
 using AxisVM;
 
 namespace AxisVM_plugin.Core
@@ -37,7 +38,7 @@ namespace AxisVM_plugin.Core
         private const double ZeroForceEpsilon = 1e-9;
 
         /// <summary>One extracted reaction.</summary>
-        class MemReaction
+        internal class MemReaction
         {
             /// <summary>Node UID in the source model. Used by the clone path, where the target IS the source.</summary>
             public int SourceNodeUID;
@@ -124,27 +125,73 @@ namespace AxisVM_plugin.Core
             public long SaveMs;
         }
 
-        public static bool ExecuteTransfer(IAxisVMApplication axisApp, IAxisVMModel sourceModel, ReactionTransferSettings settings)
+        /// <summary>Stopped on purpose, with a message for the user.</summary>
+        internal sealed class TransferStopped : Exception { public TransferStopped(string message) : base(message) { } }
+
+        internal sealed class TransferResult
+        {
+            public int Loads; public string File, Backup;
+            public readonly List<KeyValuePair<string, string>> Facts = new List<KeyValuePair<string, string>>();
+            public readonly List<string> Notes = new List<string>();
+        }
+
+        /// <summary>The reactions a transfer would take along, as arrows. Reads only.</summary>
+        internal sealed class Preview
+        {
+            public Scene3 Scene; public int Count;
+            public readonly List<string> Cases = new List<string>();
+            internal readonly List<List<MemReaction>> PerCase = new List<List<MemReaction>>();
+
+            public void Select(int index)
+            {
+                Scene.Arrows.Clear();
+                if (index < 0 || index >= PerCase.Count) return;
+                foreach (MemReaction r in PerCase[index])
+                {
+                    // the direction of the point load that will be made from it (MakeNodalForce)
+                    Vector3D f = new Vector3D(r.Forces.Rx, r.Forces.Ry, r.Forces.Rz), m = new Vector3D(r.Forces.Rxx, r.Forces.Ryy, r.Forces.Rzz);
+                    Point3D at = new Point3D(r.X, r.Y, r.Z);
+                    if (f.Length > 1e-3) Scene.Arrows.Add(new Arrow3 { At = at, Direction = f, Length = f.Length, Colour = Scene3.Red, Label = View3D.Number(f.Length) + " kN" });
+                    if (m.Length > 1e-3) Scene.Arrows.Add(new Arrow3 { At = at, Direction = m, Length = f.Length > 0 ? f.Length * 0.7 : m.Length, Moment = true, Colour = Scene3.Orange, Label = View3D.Number(m.Length) + " kNm" });
+                }
+            }
+        }
+
+        internal static Preview Look(IAxisVMModel model, ReactionTransferSettings settings, Scene3 context)
+        {
+            Preview p = new Preview { Scene = context };
+            MemoryData mem = new MemoryData(); Stats stats = new Stats(); List<string> errors = new List<string>();
+            ExtractSelection(model, mem);
+            ExtractLoadCaseCatalogue(model, mem, errors);
+            ExtractSupportsAndReactions(model, mem, settings, stats, errors);
+            context.Marks.Clear();
+            foreach (MemSupport s in mem.Supports) context.Marks.Add(new Mark3 { At = new Point3D(s.X, s.Y, s.Z), Sign = Sign3.Support, Colour = Scene3.Green });
+            Dictionary<int, List<MemReaction>> byCase = new Dictionary<int, List<MemReaction>>(); List<int> order = new List<int>();
+            foreach (MemReaction r in mem.Reactions)
+            {
+                if (IsNegligible(r.Forces)) continue;
+                List<MemReaction> list;
+                if (!byCase.TryGetValue(r.LoadCaseId, out list)) { byCase[r.LoadCaseId] = list = new List<MemReaction>(); order.Add(r.LoadCaseId); }
+                list.Add(r); p.Count++;
+            }
+            foreach (int id in order)
+            {
+                SourceLoadCase lc;
+                p.Cases.Add(id == 0 ? "Envelope" : mem.LoadCases.TryGetValue(id, out lc) ? lc.Name : "Load case " + id);
+                p.PerCase.Add(byCase[id]);
+            }
+            return p;
+        }
+
+        /// <summary>Reads the reactions, writes them into the target file and leaves it open. No windows; stops with <see cref="TransferStopped"/>.</summary>
+        internal static TransferResult ExecuteTransfer(IAxisVMModel sourceModel, ReactionTransferSettings settings)
         {
             string originalFile = sourceModel.FileName;
-            if (string.IsNullOrEmpty(originalFile))
-            {
-                MessageBox.Show("Please save your current source model before running this transfer.", "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
+            if (string.IsNullOrEmpty(originalFile)) throw new TransferStopped("Save this model first; the transfer needs its file.");
 
             // Refuse to write onto the source file - that would destroy or self-load the model we are reading from.
-            if (PathsMatch(originalFile, settings.TargetFilePath))
-            {
-                MessageBox.Show("The target file is the same as the current model file.\nChoose a different target path.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
-            }
-
-            if (settings.ModifyExistingFile && !System.IO.File.Exists(settings.TargetFilePath))
-            {
-                MessageBox.Show("The target file does not exist:\n\n" + settings.TargetFilePath, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
-            }
+            if (PathsMatch(originalFile, settings.TargetFilePath)) throw new TransferStopped("The target is the model that is open now. Choose another file.");
+            if (settings.ModifyExistingFile && !System.IO.File.Exists(settings.TargetFilePath)) throw new TransferStopped("The target file does not exist: " + settings.TargetFilePath);
 
             // Save the original file to ensure we don't lose anything. This matters even more in
             // existing-file mode, where LoadFromFile replaces the in-memory model outright.
@@ -155,49 +202,24 @@ namespace AxisVM_plugin.Core
             MemoryData mem = new MemoryData();
             Stopwatch sw = new Stopwatch();
 
-            // STEP 1: EXTRACT SELECTION AND REACTIONS INTO MEMORY (read-only, no BeginUpdate needed)
-            try
-            {
-                sw.Restart();
-                ExtractSelection(sourceModel, mem);
-                ExtractLoadCaseCatalogue(sourceModel, mem, errors);
-                ExtractSupportsAndReactions(sourceModel, mem, settings, stats, errors);
-                sw.Stop();
-                stats.ExtractMs = sw.ElapsedMilliseconds;
+            sw.Restart();
+            ExtractSelection(sourceModel, mem);
+            ExtractLoadCaseCatalogue(sourceModel, mem, errors);
+            ExtractSupportsAndReactions(sourceModel, mem, settings, stats, errors);
+            stats.ExtractMs = sw.ElapsedMilliseconds;
+            if (mem.Reactions.Count == 0)
+                throw new TransferStopped(mem.Supports.Count == 0 ? "No nodal support is selected." : "The selected supports have no reactions. Run the analysis first, or choose other results.");
 
-                if (mem.Reactions.Count == 0)
-                {
-                    MessageBox.Show(
-                        "Zero reactions were extracted.\n\n" +
-                        "Check that the analysis has been run in the source model and that the selection contains nodal supports.\n\n" +
-                        "Selected nodes: " + mem.SelectedNodes.Count + "\n" +
-                        "Selected supports: " + mem.SelectedSupports.Count + "\n" +
-                        "Supports matched by the selection: " + mem.Supports.Count,
-                        "Warning", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Error during reaction extraction:\n\n" + ex, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
-            }
-
-            bool ok = settings.ModifyExistingFile
-                ? TransferIntoExistingModel(sourceModel, mem, settings, stats, errors, sw)
-                : TransferIntoClone(sourceModel, mem, settings, stats, errors, sw);
-
-            if (!ok) return false;
-
-            ShowSummary(settings, stats, errors);
-            return stats.NodeLoads > 0;
+            if (settings.ModifyExistingFile) TransferIntoExistingModel(sourceModel, mem, settings, stats, errors, sw);
+            else TransferIntoClone(sourceModel, mem, settings, stats, errors, sw);
+            return Summary(settings, stats, errors);
         }
 
         // ------------------------------------------------------------------
         // Mode A - clone the source, trim it, apply the reactions
         // ------------------------------------------------------------------
 
-        private static bool TransferIntoClone(IAxisVMModel sourceModel, MemoryData mem, ReactionTransferSettings settings, Stats stats, List<string> errors, Stopwatch sw)
+        private static void TransferIntoClone(IAxisVMModel sourceModel, MemoryData mem, ReactionTransferSettings settings, Stats stats, List<string> errors, Stopwatch sw)
         {
             // SaveToFile creates a full clone of the file, preserving geometry, properties and load cases.
             // AxisVM keeps a single model instance, so afterwards the in-memory model IS the target file.
@@ -210,8 +232,7 @@ namespace AxisVM_plugin.Core
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Failed to save target model:\n\n" + ex, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
+                throw new TransferStopped("The new file could not be saved: " + ex.Message);
             }
 
             IAxisVMModel targetModel = sourceModel;
@@ -234,8 +255,7 @@ namespace AxisVM_plugin.Core
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Error trimming data or applying loads in target model:\n\n" + ex, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
+                throw new TransferStopped("The new model was saved but could not be finished: " + ex.Message + " The original model is unchanged on disk.");
             }
             finally
             {
@@ -246,14 +266,14 @@ namespace AxisVM_plugin.Core
                 }
             }
 
-            return SaveTarget(targetModel, settings, stats);
+            SaveTarget(targetModel, settings, stats);
         }
 
         // ------------------------------------------------------------------
         // Mode B - open an existing model and add to it
         // ------------------------------------------------------------------
 
-        private static bool TransferIntoExistingModel(IAxisVMModel model, MemoryData mem, ReactionTransferSettings settings, Stats stats, List<string> errors, Stopwatch sw)
+        private static void TransferIntoExistingModel(IAxisVMModel model, MemoryData mem, ReactionTransferSettings settings, Stats stats, List<string> errors, Stopwatch sw)
         {
             // Back the target up before touching it - this mode writes into a file the user cares about
             // rather than one it just created.
@@ -263,8 +283,7 @@ namespace AxisVM_plugin.Core
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Could not back up the target model, so nothing was changed:\n\n" + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
+                throw new TransferStopped("No backup of the target could be made, so nothing was changed: " + ex.Message);
             }
 
             try
@@ -272,16 +291,15 @@ namespace AxisVM_plugin.Core
                 sw.Restart();
                 if (model.LoadFromFile(settings.TargetFilePath) != ELongBoolean.lbTrue)
                 {
-                    MessageBox.Show("AxisVM could not open the target model:\n\n" + settings.TargetFilePath, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return false;
+                    throw new TransferStopped("AxisVM could not open " + settings.TargetFilePath + ".");
                 }
                 sw.Stop();
                 stats.CloneMs = sw.ElapsedMilliseconds;
             }
+            catch (TransferStopped) { throw; }
             catch (Exception ex)
             {
-                MessageBox.Show("Failed to open the target model:\n\n" + ex, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
+                throw new TransferStopped("The target model could not be opened: " + ex.Message);
             }
 
             bool updating = false;
@@ -297,10 +315,7 @@ namespace AxisVM_plugin.Core
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Error applying loads in the target model:\n\n" + ex +
-                                "\n\nA backup of the original target file is at:\n" + stats.BackupPath,
-                                "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
+                throw new TransferStopped("The loads could not be added: " + ex.Message + " A backup of the target is at " + stats.BackupPath + ".");
             }
             finally
             {
@@ -311,10 +326,10 @@ namespace AxisVM_plugin.Core
                 }
             }
 
-            return SaveTarget(model, settings, stats);
+            SaveTarget(model, settings, stats);
         }
 
-        private static bool SaveTarget(IAxisVMModel targetModel, ReactionTransferSettings settings, Stats stats)
+        private static void SaveTarget(IAxisVMModel targetModel, ReactionTransferSettings settings, Stats stats)
         {
             try
             {
@@ -322,12 +337,10 @@ namespace AxisVM_plugin.Core
                 targetModel.SaveToFile(settings.TargetFilePath, ELongBoolean.lbFalse);
                 sw.Stop();
                 stats.SaveMs = sw.ElapsedMilliseconds;
-                return true;
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Loads were applied but the target model could not be saved:\n\n" + ex, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return false;
+                throw new TransferStopped("The loads were added but the target could not be saved: " + ex.Message);
             }
         }
 
@@ -343,7 +356,7 @@ namespace AxisVM_plugin.Core
             return backup;
         }
 
-        private static bool PathsMatch(string a, string b)
+        internal static bool PathsMatch(string a, string b)
         {
             if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return false;
             try
@@ -356,56 +369,25 @@ namespace AxisVM_plugin.Core
             catch { return false; }
         }
 
-        private static void ShowSummary(ReactionTransferSettings settings, Stats stats, List<string> errors)
+        private static TransferResult Summary(ReactionTransferSettings settings, Stats stats, List<string> errors)
         {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine(stats.NodeLoads > 0
-                ? string.Format("Transferred {0} nodal point loads.", stats.NodeLoads)
-                : "Transfer completed, but no loads were applied.");
-            sb.AppendLine();
-            sb.AppendLine("Mode:        " + (settings.ModifyExistingFile ? "Modify existing file" : "Create new file"));
-            sb.AppendLine("Target file: " + settings.TargetFilePath);
-            if (!string.IsNullOrEmpty(stats.BackupPath))
-                sb.AppendLine("Backup:      " + stats.BackupPath);
-            sb.AppendLine();
-            sb.AppendLine("Reactions read:          " + stats.ReactionsRead);
-            sb.AppendLine("Nodal point loads:       " + stats.NodeLoads);
-
+            TransferResult r = new TransferResult { Loads = stats.NodeLoads, File = settings.TargetFilePath, Backup = stats.BackupPath };
+            Action<int, string> fact = delegate(int n, string name) { r.Facts.Add(new KeyValuePair<string, string>(n.ToString(), name)); };
+            fact(stats.NodeLoads, "point loads made"); fact(stats.ReactionsRead, "reactions read");
             if (settings.ModifyExistingFile)
             {
-                sb.AppendLine("Nodes reused / created:  " + stats.NodesMatched + " / " + stats.NodesCreated);
-                sb.AppendLine("Load cases reused / new: " + stats.LoadCasesMatched + " / " + stats.LoadCasesCreated);
-                sb.AppendLine("Load groups reused / new:" + stats.LoadGroupsMatched + " / " + stats.LoadGroupsCreated);
+                fact(stats.NodesMatched, "nodes reused"); fact(stats.NodesCreated, "nodes made");
+                fact(stats.LoadCasesMatched, "load cases reused"); fact(stats.LoadCasesCreated, "load cases made");
+                if (stats.LoadGroupsCreated > 0) fact(stats.LoadGroupsCreated, "load groups made");
+                r.Notes.Add("A backup of the model as it was: " + stats.BackupPath);
             }
-
-            if (stats.SkippedZero > 0)
-                sb.AppendLine("Skipped (zero force):    " + stats.SkippedZero);
-            if (stats.SkippedUnusableLoadCase > 0)
-                sb.AppendLine("Skipped (self-weight LC):" + stats.SkippedUnusableLoadCase);
-            if (stats.SkippedNoLoadCase > 0)
-                sb.AppendLine("Skipped (no load case):  " + stats.SkippedNoLoadCase);
-            if (stats.UnresolvedNodes > 0)
-                sb.AppendLine("Nodes that could not be resolved: " + stats.UnresolvedNodes);
-            if (stats.FailedLoadCaseReads > 0)
-                sb.AppendLine("Load cases with no results: " + stats.FailedLoadCaseReads);
-
-            sb.AppendLine();
-            sb.AppendFormat("Timing (ms): extract {0}, {1} {2}, trim {3}, apply {4}, save {5}",
-                stats.ExtractMs, settings.ModifyExistingFile ? "open" : "clone", stats.CloneMs, stats.TrimMs, stats.ApplyMs, stats.SaveMs);
-
-            if (errors.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine();
-                sb.AppendLine("Warnings:");
-                int shown = Math.Min(errors.Count, 10);
-                for (int i = 0; i < shown; i++) sb.AppendLine("  " + errors[i]);
-                if (errors.Count > shown) sb.AppendLine("  ... and " + (errors.Count - shown) + " more");
-            }
-
-            MessageBox.Show(sb.ToString(), "Reaction Transfer",
-                MessageBoxButtons.OK,
-                stats.NodeLoads > 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            if (stats.SkippedUnusableLoadCase > 0) r.Notes.Add("Skipped " + Kit.Count(stats.SkippedUnusableLoadCase, "reaction", "reactions") + " of a self-weight load case: AxisVM allows no loads in it.");
+            if (stats.SkippedNoLoadCase > 0) r.Notes.Add("Skipped " + Kit.Count(stats.SkippedNoLoadCase, "reaction", "reactions") + " without a load case.");
+            if (stats.UnresolvedNodes > 0) r.Notes.Add("Skipped " + Kit.Count(stats.UnresolvedNodes, "reaction", "reactions") + ": the node could not be found.");
+            if (stats.FailedLoadCaseReads > 0) r.Notes.Add(Kit.Count(stats.FailedLoadCaseReads, "load case has", "load cases have") + " no results and " + (stats.FailedLoadCaseReads == 1 ? "was" : "were") + " left out.");
+            if (stats.SkippedZero > 0) r.Notes.Add(Kit.Count(stats.SkippedZero, "reaction is", "reactions are") + " zero and need no load.");
+            r.Notes.AddRange(errors);
+            return r;
         }
 
         // ------------------------------------------------------------------
@@ -522,6 +504,7 @@ namespace AxisVM_plugin.Core
 
                 mem.Supports.Add(new MemSupport { SupportIndex = i, NodeUID = nodeUid, X = node.x, Y = node.y, Z = node.z });
                 mem.KeepSupportNodeUIDs.Add(nodeUid);
+                mem.SelectedNodes.Add(nodeId);   // the load needs the node in the new model, also when only the support was selected
             }
 
             if (mem.Supports.Count == 0) return;
@@ -565,9 +548,17 @@ namespace AxisVM_plugin.Core
             int loadCaseCount = sourceModel.LoadCases.Count;
             for (int lc = 1; lc <= loadCaseCount; lc++)
             {
+                int level; double factor; bool converged;
+                if (!ResultLevels.Last(sourceModel, lc, false, analysisType, out level, out factor, out converged)) { stats.FailedLoadCaseReads++; continue; }
+                if (analysisType == AxisVM.EAnalysisType.atNonLinearStatic)
+                {
+                    string warning = ResultLevels.Warning("Load case " + lc, factor, converged);
+                    if (warning.Length > 0) errors.Add(warning);
+                }
+
                 Array forcesArr = null;
                 int read = 0;
-                try { read = sourceModel.Results.Forces.GetAllNodalSupportForcesByLoadCaseId(lc, 0, analysisType, out forcesArr); }
+                try { read = sourceModel.Results.Forces.GetAllNodalSupportForcesByLoadCaseId(lc, level, analysisType, out forcesArr); }
                 catch (Exception ex) { errors.Add(string.Format("Load case {0} read failed: {1}", lc, ex.Message)); }
 
                 if (read > 0 && forcesArr != null && HarvestBulk(forcesArr, mem, lc, stats) > 0) continue;
@@ -579,7 +570,7 @@ namespace AxisVM_plugin.Core
                     AxisVM.RNodalSupportForceValues f = new AxisVM.RNodalSupportForceValues();
                     string err;
                     int okCode = 0;
-                    try { okCode = sourceModel.Results.Forces.GetNodalSupportForceByLoadCaseId(s.SupportIndex, lc, 0, analysisType, ref f, out err); }
+                    try { okCode = sourceModel.Results.Forces.GetNodalSupportForceByLoadCaseId(s.SupportIndex, lc, level, analysisType, ref f, out err); }
                     catch { }
                     if (okCode > 0)
                     {

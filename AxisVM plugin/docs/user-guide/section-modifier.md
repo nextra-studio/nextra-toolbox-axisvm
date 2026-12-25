@@ -6,19 +6,18 @@
 
 ## Steps
 
-1. Select the target beam, rib or truss lines, or their members.
-2. Open N. Section Modifier. Tick Modify Width and/or Modify Depth.
-3. Enter the new dimension in millimetres. An unticked dimension is retained according to the existing section-name convention.
-4. Press OK and review the modified count. Inspect the assigned sections in AxisVM.
+1. Select rectangular beams, ribs or trusses, or their members, then open **Section size**.
+2. Enter the new width, the new depth or both, in millimetres. Leave a field empty to keep what each member has.
+3. The view at the right shows your own members with the new size. Press the button and read the summary.
 
-## Dialog
+## Window
 
-![Section modifier dialog with example data](../images/SectionModifierForm.png)
+![Section size window with example data](../images/SectionModifierForm.png)
 
-The screenshot is an offline preview with synthetic inputs. It is not a model-analysis result.
+The picture shows example data, not a result of an analysis.
 
-## Existing behavior to know
+## Good to know
 
-This tool creates or reuses rectangular sections named WxD, such as 100x200. The unchanged engine reads the retained dimension from that name; if it cannot parse it, it uses a 100 mm fallback. It does not select the next IPE/HEA profile or edit arbitrary section shapes. Use it only with the intended rectangular-section convention.
+Only rectangular sections are changed; a line with another shape is left alone and named in the notes. The size is read from the section itself, not from its name. Material, eccentricity, end releases and loads stay. A tapered member gets the new size at both ends. The new size makes old results wrong: analyse again.
 
-[Detailed implementation notes](../addons/SectionModifierAddon.md) ? [All tools](README.md) ? [Installation](../INSTALLATION.md)
+[Detailed implementation notes](../addons/SectionModifierAddon.md) | [All tools](README.md) | [Installation](../INSTALLATION.md)
