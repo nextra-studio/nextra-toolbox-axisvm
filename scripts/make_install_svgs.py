@@ -195,12 +195,12 @@ svg("rhino-manual.svg", 720, 264, body)
 # 8. Result: the tools in AxisVM ----------------------------------------------------------------------------
 rows = len(tools)
 h = 96 + rows * 34
-body = window(20, 16, 680, h - 20, "AxisVM X8 - Add-ons")
+body = window(20, 16, 680, h - 20, "AxisVM - Add-ons")
 body += '<rect class="f" x="44" y="60" width="300" height="%d" rx="6"/>' % (rows * 34 + 12)
 for i, t in enumerate(tools):
     y = 66 + i * 34
     body += '<image href="%s" x="54" y="%d" width="28" height="28"/>' % (icon_uri(t["id"]), y)
-    label = t["menu"] + ("  (WIP)" if t.get("status") == "wip" else "")
+    label = " ".join(t["menu"].split())  # the menu name already ends with (WIP)
     body += '<text class="m" x="94" y="%d">%s</text>' % (y + 19, esc(label))
 body += '<text class="t" x="372" y="84">Seven tools - one icon each</text>'
 body += '<text class="s" x="372" y="108">Select objects in AxisVM first,</text><text class="s" x="372" y="128">then click a tool.</text>'
