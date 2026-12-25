@@ -21,6 +21,7 @@
       <Name>EndPinAssignAddon</Name>
     </ProjectReference>
     <Compile Include="EndPinAssignLiveChecks.cs" />
+    <Compile Include="AxisVmDialogGuard.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Target Name="CopyAxisRuntime" AfterTargets="Build">

@@ -7,242 +7,17 @@ using System.Text;
 using System.Windows.Forms;
 using AxisVM_plugin.Core;
 using AxisVM_plugin.Functions;
+using Nextra.Ui;
 
 namespace AxisVM_plugin.UI
 {
-    /// <summary>
-    /// Plan / elevation of the checked spans, every segment coloured by its utilisation (doc §9). Wheel zooms,
-    /// dragging pans, double-click fits, a click selects the nearest span.
-    /// </summary>
-    public class SlsPlanView : Control
+    /// <summary>Colour of a utilisation: the same in the tables, the 3D view, the report and on the AxisVM model.</summary>
+    internal static class SlsColours
     {
-        public enum Projection { TopXY, FrontXZ, SideYZ }
-
-        private List<TimberSlsBackend.Piece> pieces = new List<TimberSlsBackend.Piece>();
-        private List<SpanInfo> spans = new List<SpanInfo>();
-        private Dictionary<SpanInfo, double> spanUc = new Dictionary<SpanInfo, double>();
-        private double scale = 1, offX, offY;
-        private Point dragStart;
-        private bool dragging, moved;
-        private string caption = "";
-
-        public Projection View = Projection.TopXY;
-        public int SelectedIndex = -1;
-        public bool ShowHint = true;   // the mouse hint; off for exported images
-        public DisplaySettings Display = new DisplaySettings();
-        public event EventHandler<int> SpanClicked;
-
-        public SlsPlanView()
-        {
-            DoubleBuffered = true;
-            BackColor = Color.White;
-            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-        }
-
-        public void SetData(List<SpanInfo> allSpans, List<TimberSlsBackend.Piece> colouredPieces, Dictionary<SpanInfo, double> ucPerSpan, string what)
-        {
-            spans = allSpans ?? new List<SpanInfo>();
-            pieces = colouredPieces ?? new List<TimberSlsBackend.Piece>();
-            spanUc = ucPerSpan ?? new Dictionary<SpanInfo, double>();
-            caption = what;
-            Fit();
-        }
-
-        private PointF Project(Vec v)
-        {
-            switch (View)
-            {
-                case Projection.FrontXZ: return new PointF((float)v.X, (float)v.Z);
-                case Projection.SideYZ: return new PointF((float)v.Y, (float)v.Z);
-                default: return new PointF((float)v.X, (float)v.Y);
-            }
-        }
-
-        private PointF Screen(Vec v)
-        {
-            PointF p = Project(v);
-            return new PointF((float)(p.X * scale + offX), (float)(-p.Y * scale + offY));
-        }
-
-        public void Fit()
-        {
-            if (spans.Count == 0 || Width < 20 || Height < 20) { Invalidate(); return; }
-            List<PointF> pts = spans.SelectMany(s => new[] { Project(s.Start), Project(s.End) }).ToList();
-            float minX = pts.Min(p => p.X), maxX = pts.Max(p => p.X), minY = pts.Min(p => p.Y), maxY = pts.Max(p => p.Y);
-            double w = Math.Max(maxX - minX, 0.1), h = Math.Max(maxY - minY, 0.1);
-            // Room for the caption (top) and the legend (bottom)
-            scale = Math.Min((Width - 80) / w, (Height - 110) / h);
-            offX = Width / 2.0 - (minX + maxX) / 2.0 * scale;
-            offY = 50 + (Height - 50 - 40) / 2.0 + (minY + maxY) / 2.0 * scale;
-            Invalidate();
-        }
-
-        protected override void OnResize(EventArgs e) { base.OnResize(e); Fit(); }
-
-        protected override void OnMouseWheel(MouseEventArgs e)
-        {
-            double f = e.Delta > 0 ? 1.2 : 1 / 1.2;
-            offX = e.X - (e.X - offX) * f;
-            offY = e.Y - (e.Y - offY) * f;
-            scale *= f;
-            Invalidate();
-        }
-
-        protected override void OnMouseDown(MouseEventArgs e) { Focus(); dragging = true; moved = false; dragStart = e.Location; }
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            if (!dragging) return;
-            int dx = e.X - dragStart.X, dy = e.Y - dragStart.Y;
-            if (Math.Abs(dx) + Math.Abs(dy) > 3) moved = true;
-            if (!moved) return;
-            offX += dx; offY += dy;
-            dragStart = e.Location;
-            Invalidate();
-        }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            dragging = false;
-            if (moved) return;
-            int best = -1;
-            double bestD = 10;
-            foreach (SpanInfo s in spans)
-            {
-                double d = DistanceToSegment(e.Location, Screen(s.Start), Screen(s.End));
-                if (d < bestD) { bestD = d; best = s.Index; }
-            }
-            if (best >= 0 && SpanClicked != null) SpanClicked(this, best);
-        }
-
-        protected override void OnDoubleClick(EventArgs e) { Fit(); }
-
-        private static double DistanceToSegment(Point p, PointF a, PointF b)
-        {
-            double vx = b.X - a.X, vy = b.Y - a.Y, l2 = vx * vx + vy * vy;
-            double t = l2 > 0 ? Math.Max(0, Math.Min(1, ((p.X - a.X) * vx + (p.Y - a.Y) * vy) / l2)) : 0;
-            double dx = p.X - (a.X + t * vx), dy = p.Y - (a.Y + t * vy);
-            return Math.Sqrt(dx * dx + dy * dy);
-        }
-
-        public static Color UcColor(double uc)
+        public static Color Of(double uc)
         {
             int rgb = TimberSlsBackend.UcRgb(uc);
             return Color.FromArgb((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
-        }
-
-        /// <summary>
-        /// One continuous colour bar from 0 to <paramref name="max"/> (gradient), or the steps, with tick values
-        /// below it: the same scale as the members and the AxisVM overlay.
-        /// </summary>
-        public static void DrawLegend(Graphics g, Font f, Rectangle bar, double max)
-        {
-            max = Math.Max(1.0, max);
-            int n = Math.Max(1, bar.Width);
-            for (int i = 0; i < n; i++)
-            {
-                double uc = max * (i + 0.5) / n;
-                using (Pen p = new Pen(UcColor(uc))) g.DrawLine(p, bar.Left + i, bar.Top, bar.Left + i, bar.Bottom);
-            }
-            using (Pen frame = new Pen(Color.FromArgb(150, 160, 170))) g.DrawRectangle(frame, bar);
-            List<double> ticks = new List<double> { 0, 0.5, 0.8, 1.0 };
-            if (max > 1.0) ticks.Add(max);
-            foreach (double u in ticks)
-            {
-                int x = bar.Left + (int)Math.Round(u / max * bar.Width);
-                using (Pen tp = new Pen(u == 1.0 ? Color.FromArgb(36, 53, 72) : Color.FromArgb(150, 160, 170), u == 1.0 ? 2 : 1))
-                    g.DrawLine(tp, x, bar.Top - 3, x, bar.Bottom + 3);
-                string t = (u == max && max > 1.0 ? "≥ " : "") + TimberSlsMath.Num(u, u == 0 || u == 1 ? 1 : 2);
-                Size sz = TextRenderer.MeasureText(t, f);
-                TextRenderer.DrawText(g, t, f, new Point(Math.Max(bar.Left - 2, Math.Min(bar.Right - sz.Width + 4, x - sz.Width / 2)), bar.Bottom + 3), Color.FromArgb(70, 84, 99));
-            }
-            TextRenderer.DrawText(g, "UC", f, new Point(bar.Right + 6, bar.Top - 2), Color.FromArgb(70, 84, 99));
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.White);
-            using (Font small = new Font("Segoe UI", 8F))
-            using (Font bold = new Font("Segoe UI", (float)Math.Max(5, Display.LabelSize), FontStyle.Bold))
-            {
-                if (spans.Count == 0)
-                {
-                    TextRenderer.DrawText(g, "Run the check to see the members coloured by utilisation.", Font, ClientRectangle, Color.Gray,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
-                    return;
-                }
-                // Base lines (members without pieces stay grey)
-                using (Pen grey = new Pen(Color.FromArgb(200, 206, 214), 3))
-                    foreach (SpanInfo s in spans) g.DrawLine(grey, Screen(s.Start), Screen(s.End));
-                // Selected span outline
-                SpanInfo sel = spans.FirstOrDefault(s => s.Index == SelectedIndex);
-                if (sel != null)
-                    using (Pen outline = new Pen(Color.FromArgb(20, 42, 65), (float)Display.LineWidth + 5) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                        g.DrawLine(outline, Screen(sel.Start), Screen(sel.End));
-                // Coloured pieces
-                foreach (TimberSlsBackend.Piece p in pieces)
-                    using (Pen pen = new Pen(UcColor(p.Uc), (float)Display.LineWidth + (p.Span == sel ? 1.5f : 0)) { StartCap = LineCap.Flat, EndCap = LineCap.Flat })
-                        g.DrawLine(pen, Screen(p.Span.PointAt(p.X0)), Screen(p.Span.PointAt(p.X1)));
-                // Labels
-                // Labels: the selected member first, then the others; each tries a few places along and around its
-                // member and is left out when every place would cover a label already drawn
-                List<Rectangle> placed = new List<Rectangle>();
-                IEnumerable<SpanInfo> order = sel == null ? spans : new[] { sel }.Concat(spans.Where(s => s != sel));
-                foreach (SpanInfo s in order)
-                {
-                    if (!Display.Labels && s != sel) continue;
-                    double uc;
-                    if (!spanUc.TryGetValue(s, out uc)) continue;
-                    string t = double.IsNaN(uc) ? "-" : TimberSlsMath.Num(uc, 2);
-                    Size sz = TextRenderer.MeasureText(t, bold);
-                    int gap = (int)(Display.LineWidth / 2 + 3);
-                    Rectangle? spot = null;
-                    foreach (double f in new[] { 0.5, 0.3, 0.7, 0.15, 0.85 })
-                    {
-                        PointF m = Screen(s.PointAt(s.Length * f));
-                        foreach (int dy in new[] { -sz.Height - gap, gap })
-                        {
-                            Rectangle r = new Rectangle((int)m.X - sz.Width / 2, (int)m.Y + dy, sz.Width, sz.Height);
-                            if (!placed.Any(p => p.IntersectsWith(Rectangle.Inflate(r, 2, 1)))) { spot = r; break; }
-                        }
-                        if (spot.HasValue) break;
-                    }
-                    if (!spot.HasValue)
-                    {
-                        if (s != sel) continue;
-                        PointF m = Screen(s.PointAt(s.Length / 2));
-                        spot = new Rectangle((int)m.X - sz.Width / 2, (int)m.Y - sz.Height - gap, sz.Width, sz.Height);
-                    }
-                    placed.Add(spot.Value);
-                    using (Brush b = new SolidBrush(Color.FromArgb(235, Color.White))) g.FillRectangle(b, spot.Value);
-                    TextRenderer.DrawText(g, t, bold, spot.Value, uc > 1 ? Color.FromArgb(180, 20, 20) : Color.FromArgb(36, 53, 72));
-                }
-                // Caption and legend
-                TextRenderer.DrawText(g, caption + "   (" + (View == Projection.TopXY ? "top view XY" : View == Projection.FrontXZ ? "front XZ" : "side YZ") +
-                    (ShowHint ? "; wheel = zoom, drag = pan, double-click = fit" : "") + ")", small, new Point(8, 6), Color.FromArgb(70, 84, 99));
-                DrawLegend(g, small, new Rectangle(10, Height - 34, Math.Min(420, Width - 20), 12), Display.LegendMax);
-            }
-        }
-    }
-
-    /// <summary>The utilisation colour scale on its own: the same gradient as the AxisVM colouring and the report.</summary>
-    public class SlsLegendView : Control
-    {
-        public DisplaySettings Display = new DisplaySettings();
-
-        public SlsLegendView() { DoubleBuffered = true; BackColor = Color.White; SetStyle(ControlStyles.ResizeRedraw, true); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.Clear(Color.White);
-            using (Font f = new Font("Segoe UI", 8.5F))
-            {
-                TextRenderer.DrawText(g, "Utilisation colour scale (the members are coloured in AxisVM: 'Colour AxisVM model')", f, new Point(10, 4), Color.FromArgb(70, 84, 99));
-                SlsPlanView.DrawLegend(g, f, new Rectangle(12, 26, Math.Max(100, Width - 60), 14), Display.LegendMax);
-            }
         }
     }
 
@@ -316,20 +91,20 @@ namespace AxisVM_plugin.UI
             if (maxW <= 0) maxW = 1;
             double minW = Math.Min(0, new[] { cam, net }.SelectMany(a => a).Concat(q ?? new double[0]).Min());
 
-            Rectangle plot = new Rectangle(58, 46, Math.Max(50, Width - 58 - 190), Math.Max(40, Height - 46 - 40));
+            Rectangle plot = new Rectangle(Kit.S(52), Kit.S(62), Math.Max(50, Width - Kit.S(52 + 206)), Math.Max(40, Height - Kit.S(62 + 38)));
             Func<double, float> X = x => (float)(plot.Left + x / s.Length * plot.Width);
             Func<double, float> Y = w => (float)(plot.Top + (w - minW) / (maxW * 1.08 - minW) * plot.Height);
 
-            using (Font small = new Font("Segoe UI", 8F))
-            using (Font bold = new Font("Segoe UI", 9F, FontStyle.Bold))
+            using (Font small = new Font("Segoe UI", Kit.S(11), GraphicsUnit.Pixel))
+            using (Font bold = new Font("Segoe UI", Kit.S(12), FontStyle.Bold, GraphicsUnit.Pixel))
             {
                 // Title
                 string title = result.Span.Group + "  " + result.Span.Label + "   " + (s.Cantilever ? "cantilever" : "span") +
                     " l = " + TimberSlsMath.Num(s.Length, 3) + " m   kdef = " + TimberSlsMath.Num(kdef, 2);
-                TextRenderer.DrawText(g, title, bold, new Point(8, 4), Color.FromArgb(36, 53, 72));
+                TextRenderer.DrawText(g, title, bold, new Point(Kit.S(8), Kit.S(5)), Color.FromArgb(36, 53, 72));
                 string sub = combo.Name + (row != null ? "   |   " + row.Row.Describe() + ":  " + TimberSlsMath.Num(row.W, 2) + " / " +
                     TimberSlsMath.Num(row.Limit, 2) + " mm  →  UC " + TimberSlsMath.Num(row.Uc, 2) : "");
-                TextRenderer.DrawText(g, sub, small, new Rectangle(8, 22, Width - 16, 18), Color.FromArgb(70, 84, 99), TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, sub, small, new Rectangle(Kit.S(8), Kit.S(24), Width - Kit.S(16), Kit.S(18)), Color.FromArgb(70, 84, 99), TextFormatFlags.EndEllipsis);
 
                 // Axes and grid
                 using (Pen gridPen = new Pen(Color.FromArgb(232, 236, 241)))
@@ -339,13 +114,13 @@ namespace AxisVM_plugin.UI
                     for (double w = Math.Ceiling(minW / step) * step; w <= maxW * 1.08; w += step)
                     {
                         g.DrawLine(gridPen, plot.Left, Y(w), plot.Right, Y(w));
-                        TextRenderer.DrawText(g, TimberSlsMath.Sig(w), small, new Rectangle(0, (int)Y(w) - 8, plot.Left - 4, 16), Color.Gray, TextFormatFlags.Right);
+                        TextRenderer.DrawText(g, TimberSlsMath.Sig(w), small, new Rectangle(0, (int)Y(w) - Kit.S(8), plot.Left - Kit.S(4), Kit.S(16)), Color.Gray, TextFormatFlags.Right);
                     }
                     double xs = NiceStep(s.Length / 6);
                     for (double x = 0; x <= s.Length + 1e-9; x += xs)
-                        TextRenderer.DrawText(g, TimberSlsMath.Sig(x), small, new Point((int)X(x) - 8, plot.Bottom + 4), Color.Gray);
-                    TextRenderer.DrawText(g, "x [m]" + (s.Cantilever ? " from root" : ""), small, new Point(plot.Right - 60, plot.Bottom + 18), Color.Gray);
-                    TextRenderer.DrawText(g, "w [mm] ↓", small, new Point(4, plot.Top - 16), Color.Gray);
+                        TextRenderer.DrawText(g, TimberSlsMath.Sig(x), small, new Point((int)X(x) - Kit.S(6), plot.Bottom + Kit.S(3)), Color.Gray);
+                    TextRenderer.DrawText(g, "x [m]" + (s.Cantilever ? " from root" : ""), small, new Point(plot.Right - Kit.S(s.Cantilever ? 84 : 36), plot.Bottom + Kit.S(19)), Color.Gray);
+                    TextRenderer.DrawText(g, "w [mm] ↓", small, new Point(Kit.S(4), plot.Top - Kit.S(19)), Color.Gray);
                     // The undeformed beam
                     using (Pen beam = new Pen(Color.FromArgb(36, 53, 72), 3)) g.DrawLine(beam, plot.Left, Y(0), plot.Right, Y(0));
                     DrawSupport(g, X(0), Y(0), s.Cantilever);
@@ -369,14 +144,14 @@ namespace AxisVM_plugin.UI
                     using (Pen lp = new Pen(Color.FromArgb(200, 30, 30), 1.2f) { DashStyle = DashStyle.Dash })
                     {
                         g.DrawLine(lp, plot.Left, Y(limit), plot.Right, Y(limit));
-                        TextRenderer.DrawText(g, "limit " + TimberSlsMath.Num(limit, 1), small, new Point(plot.Right - 70, (int)Y(limit) - 15), Color.FromArgb(200, 30, 30));
+                        TextRenderer.DrawText(g, "limit " + TimberSlsMath.Num(limit, 1), small, new Point(plot.Right - Kit.S(64), (int)Y(limit) - Kit.S(16)), Color.FromArgb(200, 30, 30));
                     }
                 if (row != null)
                     using (Brush dot = new SolidBrush(Color.FromArgb(200, 30, 30)))
                         g.FillEllipse(dot, X(row.X) - 4, Y(TimberSlsMath.Evaluate(s, combo, row.Row.Quantity, kdef, wc)[Nearest(s.X, row.X)]) - 4, 8, 8);
 
                 // Legend (EC5 fig. 7.1 names)
-                int lx = plot.Right + 16, ly = plot.Top;
+                int lx = plot.Right + Kit.S(12), ly = plot.Top;
                 Legend(g, small, ref lx, ref ly, Color.FromArgb(120, 0, 102, 180), "w_inst,G", true);
                 Legend(g, small, ref lx, ref ly, Color.FromArgb(90, 86, 160, 220), "w_inst,Q  (Σ = w_inst)", true);
                 Legend(g, small, ref lx, ref ly, Color.FromArgb(110, 230, 126, 34), "w_creep,G = kdef·G", true);
@@ -385,7 +160,7 @@ namespace AxisVM_plugin.UI
                 if (wc != 0) Legend(g, small, ref lx, ref ly, Color.Gray, "−w_c, w_net,fin (dotted)", false);
                 if (row != null) Legend(g, small, ref lx, ref ly, Color.FromArgb(200, 30, 30), TimberSlsMath.QuantityName(row.Row.Quantity) + " + limit", false);
                 int k = TimberSlsMath.ArgMaxAbs(c4);
-                ly += 8;
+                ly += Kit.S(8);
                 foreach (string line in new[]
                 {
                     "at x = " + TimberSlsMath.Num(s.X[k], 2) + " m:",
@@ -397,7 +172,7 @@ namespace AxisVM_plugin.UI
                 })
                 {
                     TextRenderer.DrawText(g, line, small, new Point(lx, ly), Color.FromArgb(70, 84, 99));
-                    ly += 15;
+                    ly += Kit.S(15);
                 }
             }
         }
@@ -411,10 +186,10 @@ namespace AxisVM_plugin.UI
 
         private static void Legend(Graphics g, Font f, ref int x, ref int y, Color c, string text, bool box)
         {
-            if (box) using (Brush b = new SolidBrush(c)) g.FillRectangle(b, x, y + 3, 16, 10);
-            else using (Pen p = new Pen(c, 2)) g.DrawLine(p, x, y + 8, x + 16, y + 8);
-            TextRenderer.DrawText(g, text, f, new Point(x + 20, y), Color.FromArgb(70, 84, 99));
-            y += 17;
+            if (box) using (Brush b = new SolidBrush(c)) g.FillRectangle(b, x, y + Kit.S(3), Kit.S(16), Kit.S(10));
+            else using (Pen p = new Pen(c, 2)) g.DrawLine(p, x, y + Kit.S(8), x + Kit.S(16), y + Kit.S(8));
+            TextRenderer.DrawText(g, text, f, new Point(x + Kit.S(20), y), Color.FromArgb(70, 84, 99));
+            y += Kit.S(17);
         }
 
         private static void Band(Graphics g, double[] xs, double[] top, double[] bottom, Func<double, float> X, Func<double, float> Y, Color c)

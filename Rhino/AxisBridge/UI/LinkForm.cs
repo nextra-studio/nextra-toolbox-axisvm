@@ -18,12 +18,14 @@ namespace AxisBridge.UI
         private readonly RhinoDoc doc;
         private readonly TextBox path;
         private readonly Label status;
+        private readonly Panel flow;
+        private AxLinkSync.LinkStatus known;   // null while there is no file that can be read
 
         public LinkForm(RhinoDoc doc)
         {
             this.doc = doc;
-            Theme.Dialog(this, "AxLink", new Size(600, 520));
-            MinimumSize = new Size(520, 480);
+            Theme.Dialog(this, "AxLink", new Size(600, 500));
+            MinimumSize = new Size(Nextra.Ui.Kit.S(520), Nextra.Ui.Kit.S(480));
 
             var body = new TableLayoutPanel
             {
@@ -70,12 +72,49 @@ namespace AxisBridge.UI
             bar.Layout += (s, e) => close.Location = new Point(bar.ClientSize.Width - bar.Padding.Right - close.Width, bar.Padding.Top);
             CancelButton = close;
 
+            flow = new Panel { Dock = DockStyle.Top, Height = Nextra.Ui.Kit.S(96), BackColor = Nextra.Ui.Kit.Paper, AccessibleName = "Rhino, the link file and AxisVM" };
+            flow.Paint += (s, e) => DrawFlow(e.Graphics);
+            flow.Resize += (s, e) => flow.Invalidate();
+
             Controls.Add(body);
+            Controls.Add(flow);
             Controls.Add(Theme.Separator());
             Controls.Add(bar);
-            Controls.Add(Theme.Header("AxLink", "Live link with AxisVM: one shared file, Send and Load on both sides"));
+            Controls.Add(Theme.Header("link", "AxLink", "Live link with AxisVM: one shared file, Send and Load on both sides"));
 
             ShowStatus();
+        }
+
+        /// <summary>Rhino, the file and AxisVM; an arrow is amber while a send waits to be loaded on the other side.</summary>
+        private void DrawFlow(Graphics g)
+        {
+            int w = Nextra.Ui.Kit.S(120), h = Nextra.Ui.Kit.S(44), top = Nextra.Ui.Kit.S(28), pad = Nextra.Ui.Kit.S(18);
+            int[] x = { pad, (flow.Width - w) / 2, flow.Width - pad - w };
+            string[] names = { "Rhino", "Link file", "AxisVM" };
+            for (int i = 0; i < 3; i++)
+            {
+                var r = new Rectangle(x[i], top, w, h);
+                Nextra.Ui.Kit.Box(g, r, Nextra.Ui.Kit.S(8), i == 1 ? Nextra.Ui.Kit.Soft : Nextra.Ui.Kit.Paper, i == 1 && known == null ? Nextra.Ui.Kit.Line : Nextra.Ui.Kit.Action, 1.4f);
+                TextRenderer.DrawText(g, names[i], Nextra.Ui.Kit.Strong, r, Nextra.Ui.Kit.Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+            bool sent = known != null && known.RhinoSent.Length > 0, back = known != null && known.AxisVmSent.Length > 0;
+            int up = top + h / 3, down = top + 2 * h / 3;
+            Arrow(g, x[0] + w, x[1], up, sent, false, "sent");
+            Arrow(g, x[1] + w, x[2], up, sent, sent && known.RhinoPending, sent && known.RhinoPending ? "waiting" : "loaded");
+            Arrow(g, x[2], x[1] + w, down, back, false, "sent");
+            Arrow(g, x[1], x[0] + w, down, back, back && known.AxisVmNew, back && known.AxisVmNew ? "waiting" : "loaded");
+        }
+
+        private static void Arrow(Graphics g, int from, int to, int y, bool used, bool waits, string text)
+        {
+            int gap = Nextra.Ui.Kit.S(8) * Math.Sign(to - from);
+            Color c = !used ? Nextra.Ui.Kit.Line : waits ? Nextra.Ui.Kit.Warn : Nextra.Ui.Kit.Ok;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var p = new Pen(c, Nextra.Ui.Kit.S(2)) { CustomEndCap = new System.Drawing.Drawing2D.AdjustableArrowCap(3.5f, 4f) }) g.DrawLine(p, from + gap, y, to - gap, y);
+            if (!used) return;
+            bool above = to > from;
+            var r = new Rectangle(Math.Min(from, to), above ? y - Nextra.Ui.Kit.S(22) : y + Nextra.Ui.Kit.S(5), Math.Abs(to - from), Nextra.Ui.Kit.S(17));
+            TextRenderer.DrawText(g, text, Nextra.Ui.Kit.Small, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
         private string LinkPath { get { return path.Text.Trim(); } }
@@ -107,11 +146,14 @@ namespace AxisBridge.UI
         private void ShowStatus()
         {
             status.ForeColor = Theme.HintColor;
+            known = null;
+            flow.Invalidate();
             if (LinkPath.Length == 0) { status.Text = "Pick a link file, or a new file name to start one with 'Send to AxisVM'."; return; }
             if (!File.Exists(LinkPath)) { status.Text = "This file does not exist yet. 'Send to AxisVM' creates it."; return; }
             try
             {
                 AxLinkSync.LinkStatus s = AxLinkSync.Status(doc, LinkPath);
+                known = s;
                 var sb = new StringBuilder();
                 sb.AppendLine("Rhino sent:     " + (s.RhinoSent.Length > 0 ? AxLinkSync.Local(s.RhinoSent) : "nothing yet"));
                 sb.AppendLine("AxisVM loaded:  " + (s.AxisVmBasedOnRhino.Length > 0 ? "Rhino's send of " + AxLinkSync.Local(s.AxisVmBasedOnRhino) : "not yet"));
@@ -136,7 +178,7 @@ namespace AxisBridge.UI
             try { action(); }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "AxLink", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Theme.Say(this, "link", "AxLink", "This did not work", ex.Message, true);
             }
             finally
             {
@@ -162,14 +204,17 @@ namespace AxisBridge.UI
             string text = string.Format("Sent to the link file: {0} point(s), {1} curve(s), {2} surface face(s).{3}\r\n\r\nIn AxisVM: Rhino Import > From Rhino > Load from Rhino.",
                 res.PointCount, res.LineCount, res.DomainCount, res.Warnings.Count > 0 ? "\r\n\r\nWarnings:\r\n  - " + string.Join("\r\n  - ", res.Warnings) : "");
             RhinoApp.WriteLine("AxLink: " + text.Replace("\r\n", " "));
-            MessageBox.Show(this, text, "AxLink", MessageBoxButtons.OK, res.Warnings.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+            Theme.Say(this, "link", "AxLink", res.Warnings.Count > 0 ? "Sent, with warnings" : "Sent to AxisVM", text, res.Warnings.Count > 0);
         }
 
         private void LoadNow()
         {
-            AxLinkSync.LoadResult r = AxLinkSync.Load(doc, LinkPath, n => MessageBox.Show(this,
-                n + " object(s) were deleted in AxisVM. Delete them here too?\r\n\r\n(No keeps and selects them; AxisVM gets them back with its next 'Load from Rhino'.)",
-                "AxLink", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes);
+            AxLinkSync.LoadResult r = AxLinkSync.Load(doc, LinkPath, n =>
+            {
+                using (Image icon = Theme.Mark("link"))
+                    return Nextra.Ui.Kit.Sure(this, icon, "AxLink", Nextra.Ui.Kit.Count(n, "object was", "objects were") + " deleted in AxisVM. Delete here too?",
+                        "Cancel keeps and selects them; AxisVM gets them back with its next 'Load from Rhino'.", "Delete");
+            });
 
             var sb = new StringBuilder();
             if (r.NothingNew) sb.AppendLine("Nothing to load.");
@@ -187,7 +232,7 @@ namespace AxisBridge.UI
             }
             foreach (string n in r.Notes) sb.AppendLine("\r\n- " + n);
             RhinoApp.WriteLine("AxLink load: " + sb.ToString().Replace("\r\n", " "));
-            MessageBox.Show(this, sb.ToString(), "AxLink", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Theme.Say(this, "link", "AxLink", r.NothingNew ? "Nothing new" : "Loaded from AxisVM", sb.ToString().Trim(), false);
         }
     }
 }

@@ -1,0 +1,79 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{B8D4F1C6-2A57-4E93-8C1B-6F0E7A39D215}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <AppDesignerFolder>Properties</AppDesignerFolder>
+    <RootNamespace>AxisVM_plugin</RootNamespace>
+    <AssemblyName>ResultsAddon</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="AxisVMDotNetAddonPluginInterface_v1.0.FW4">
+      <HintPath>$(AxisVMDir)\AxisVMDotNetAddonPluginInterface_v1.0.FW4.dll</HintPath>
+    </Reference>
+    <Reference Include="Interop.AxisVM.FW4">
+      <HintPath>$(AxisVMDir)\Interop.AxisVM.FW4.dll</HintPath>
+      <EmbedInteropTypes>True</EmbedInteropTypes>
+    </Reference>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="WindowsFormsIntegration" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Data.DataSetExtensions" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Core\ModelScene.cs" />
+    <Compile Include="..\..\Shared\Ui\Kit.cs"><Link>UI\Kit.cs</Link></Compile>
+    <Compile Include="..\..\Shared\Ui\View3D.cs"><Link>UI\View3D.cs</Link></Compile>
+    <Compile Include="Addons\ResultsAddon.cs" />
+    <Compile Include="..\..\Shared\Results\ResultData.cs"><Link>Results\ResultData.cs</Link></Compile>
+    <Compile Include="..\..\Shared\Results\ResultFile.cs"><Link>Results\ResultFile.cs</Link></Compile>
+    <Compile Include="..\..\Shared\Results\ResultsForm.cs"><Link>Results\ResultsForm.cs</Link><SubType>Form</SubType></Compile>
+    <Compile Include="Functions\ResultsFunction.cs" />
+    <Compile Include="UI\ResultsToRhinoForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Core\ModelResults.cs" />
+    <Compile Include="Core\ResultLevels.cs" />
+    <Compile Include="Core\LiveResults.cs" />
+    <Compile Include="Core\LinkFile.cs" />
+    <Compile Include="Core\LinkState.cs" />
+    <Compile Include="Core\LinkLibrary.cs" />
+    <Compile Include="Core\Json.cs" />
+    <Compile Include="Core\AddonIcons.cs" />
+    <Compile Include="Core\AxisVMLibrary.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

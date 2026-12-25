@@ -53,8 +53,6 @@ The formulas, defaults and sources are in the [EC5 SLS specification](../referen
 - **Export CSV**: one row per span and limit row, with what was checked, kdef and its source, w, x, limit, UC, the governing row, the vibration method, f1, stiffness and response values, the achieved level, the overall UC and the status. **Copy table** copies the same table for Excel.
 - **Colour AxisVM model** and **Select in AxisVM**.
 
-![Details](../images/TimberSlsForm-details.png)
-
-The screenshots come from the live check model (Checks/TimberSlsLiveChecks): a 4 m simply supported beam, a 2 m cantilever and a 3 + 3 m two-span beam in C24 100×200, under G = 1 kN/m and Q = 2 kN/m.
+The pictures show example data, not a result of an analysis.
 
 [Detailed implementation notes](../addons/TimberSlsAddon.md) | [All tools](README.md) | [Installation](../INSTALLATION.md)

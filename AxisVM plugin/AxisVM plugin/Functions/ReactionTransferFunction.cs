@@ -1,80 +1,79 @@
 using System;
+using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 using AxisVM;
-using AxisVM_plugin.UI;
 using AxisVM_plugin.Core;
+using AxisVM_plugin.UI;
+using Nextra.Ui;
 
 namespace AxisVM_plugin.Functions
 {
-    /// <summary>
-    /// Function wrapper that handles the UI interaction for the Reaction Transfer addon.
-    /// It validates the active model, shows the settings form, and passes the settings to the core logic.
-    /// </summary>
+    /// <summary>Reaction transfer: the window, then the run, then what it did.</summary>
     public static class ReactionTransferFunction
     {
+        private const string Title = "Reaction transfer";
+
         public static int Execute(IAxisVMApplication axisApp)
         {
+            Bitmap icon = ModelScene.Icon("ReactionTransfer");
             try
             {
-                // Ensure that at least one model is open in AxisVM before running the tool
                 if (axisApp.Models.Count == 0)
                 {
-                    MessageBox.Show("Please open a model first.", "Reaction Transfer", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return 0; // Return 0 indicating clean exit without executing
+                    Kit.Say(null, icon, Title, "No model is open", "Open the model with the results first.", Tone.Info);
+                    return 0;
                 }
-
-                // Get the currently active model (Item[1] is typically the active model in the COM API)
-                IAxisVMModel currentModel = axisApp.Models.Item[1];
-
-                // Open the user interface form to collect settings for the transfer
-                using (ReactionTransferForm form = new ReactionTransferForm())
+                IAxisVMModel model = axisApp.Models.Item[1];
+                if (string.IsNullOrEmpty(model.FileName))
                 {
-                    // ShowDialog blocks execution until the user clicks OK or Cancel.
-                    // The form validates the path and the tolerance itself, so by the time OK comes back
-                    // both are known good.
-                    if (form.ShowDialog() != DialogResult.OK) return 1;
-
-                    // Modifying an existing model rewrites a file the user already owns, so it is confirmed
-                    // once here rather than assumed. A timestamped backup is written either way.
-                    if (form.ModifyExistingFile)
-                    {
-                        DialogResult go = MessageBox.Show(
-                            "The reactions will be added to this existing model:\n\n" + form.txtFilePath.Text +
-                            "\n\nA timestamped backup is written next to it first, and nothing in it is deleted." +
-                            "\n\nAxisVM will switch to the target model when this finishes. Continue?",
-                            "Modify Existing Model", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
-
-                        if (go != DialogResult.OK) return 1;
-                    }
-
-                    // Collect user settings from the form into a strongly-typed settings object
-                    ReactionTransferSettings settings = new ReactionTransferSettings
-                    {
-                        TargetFilePath = form.txtFilePath.Text,
-
-                        ModifyExistingFile = form.ModifyExistingFile,
-
-                        TransferSupports = form.chkTransferSupports.Checked,
-
-                        ResultType = form.cbResultType.SelectedIndex, // 0 = Linear Static, 1 = NonLinear Static, 2 = Envelope
-
-                        NodeMatchToleranceM = form.NodeMatchToleranceM,
-
-                        EnvelopeComponent = form.SelectedEnvelopeComponent,
-                        EnvelopeMinMax = form.SelectedEnvelopeMinMax
-                    };
-
-                    // Execute the core business logic. It reports its own outcome, including a
-                    // per-stage breakdown, so there is no follow-up dialog here.
-                    ReactionTransferLogic.ExecuteTransfer(axisApp, currentModel, settings);
+                    Kit.Say(null, icon, Title, "This model has no file yet", "Save it in AxisVM first, then start this tool again.", Tone.Info);
+                    return 0;
                 }
 
-                return 1; // Return 1 indicating successful execution
+                Scene3 context = new Scene3();
+                ModelScene.AddContext(model, context, new System.Collections.Generic.HashSet<int>());
+                Array selected; int supports = 0;
+                model.NodalSupports.GetSelectedItemIds(out selected);
+                if (selected != null) supports = selected.Length;
+                if (supports == 0)
+                {
+                    // the nodes of supports count as well
+                    ReactionTransferLogic.Look(model, new ReactionTransferSettings(), context);
+                    supports = context.Marks.Count;
+                }
+                if (supports == 0)
+                {
+                    Kit.Say(null, icon, Title, "No support is selected", "Select the nodal supports, or their nodes, whose reactions you want to take along. Then start this tool again.", Tone.Info);
+                    return 0;
+                }
+
+                ReactionTransferSettings settings;
+                using (ReactionTransferForm form = new ReactionTransferForm(model.FileName, supports, delegate(ReactionTransferSettings s) { return ReactionTransferLogic.Look(model, s, context); }))
+                {
+                    if (form.ShowDialog() != DialogResult.OK) return 1;
+                    settings = form.Settings;
+                }
+                if (settings.ModifyExistingFile && !Kit.Sure(null, icon, Title, "Add the reactions to this existing model?",
+                    settings.TargetFilePath + "\n\nA backup with the date in its name is written next to it first, and nothing in it is deleted. AxisVM switches to that model when this finishes.", "Add them")) return 1;
+
+                // The preview belongs to the source; the result page shows the same arrows, now loads in the target.
+                ReactionTransferLogic.Preview shown = ReactionTransferLogic.Look(model, settings, context);
+                shown.Select(0);
+                ReactionTransferLogic.TransferResult r = ReactionTransferLogic.ExecuteTransfer(model, settings);
+                using (ResultForm f = new ResultForm(icon, Title,
+                    r.Loads > 0 ? "Made " + Kit.Count(r.Loads, "point load", "point loads") + " in " + Path.GetFileName(r.File) + ". That model is open now." : "No load was made in " + Path.GetFileName(r.File) + ".",
+                    r.Loads == 0 ? Tone.Warn : r.Notes.Count > 0 ? Tone.Info : Tone.Good, r.Facts, r.Notes, r.Loads > 0 ? shown.Scene : null)) f.ShowDialog();
+                return 1;
+            }
+            catch (ReactionTransferLogic.TransferStopped stop)
+            {
+                Kit.Say(null, icon, Title, "Not transferred", stop.Message, Tone.Warn);
+                return 0;
             }
             catch (Exception ex)
             {
-                // Catch any unexpected errors, log the stack trace to the user, and return -1
-                MessageBox.Show(string.Format("An error occurred during Reaction Transfer:\n\n{0}\n{1}", ex.Message, ex.StackTrace), "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Kit.Say(null, icon, Title, "Reaction transfer stopped", ex.Message, Tone.Bad);
                 return -1;
             }
         }

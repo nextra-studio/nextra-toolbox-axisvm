@@ -94,7 +94,8 @@ internal static class CatalogLibraryChecks
         // A document saved before the catalog existed must load and save unchanged.
         const string old = "{\"materials\":[{\"name\":\"S355\",\"family\":\"Steel\"}],\"sections\":[{\"name\":\"IPE300\",\"shape\":\"Catalog\",\"b\":0.0,\"h\":0.0,\"t\":0.0}],\"loadCases\":[]}";
         AxLibrary lib = JsonConvert.DeserializeObject<AxLibrary>(old);
-        Check(JsonConvert.SerializeObject(lib, Formatting.None) == old, "json: a library without catalog fields serializes exactly as before");
+        // Load combinations came later: an older document only gains an empty list.
+        Check(JsonConvert.SerializeObject(lib, Formatting.None) == old.TrimEnd('}') + ",\"combinations\":[]}", "json: a library without catalog fields serializes as before, plus an empty combinations list");
 
         lib.Sections.Add(AxCatalog.ToLibrary(new CatalogSection { Name = "L 250x28", ShapeId = 20, Table = "LE Iyz=0 (EN 10056-1) Equal angles", File = "L_EN_IYZ0" }));
         lib.Sections.Add(AxCatalog.ToLibrary(new CatalogSection { Name = " 50X30X  4", ShapeId = 9, Table = "[] Dunaújvárosi Hungarian rectangular shapes", File = "DU_TEGLA" }));

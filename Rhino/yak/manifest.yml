@@ -1,8 +1,8 @@
 name: Nextra-AxisRhinoImport
-version: 1.0.2
+version: 1.1.0
 authors:
 - Tatsuki
-description: Rhino 8 companion of the Nextra AxisVM toolbox. Classify geometry with AxPoint, AxLine and AxDomain, manage materials, sections and load cases with AxLibrary, and export a JSON model with AxExport for the Rhino Import add-on in AxisVM.
+description: Rhino 8 companion of the Nextra AxisVM toolbox. Classify geometry with AxPoint, AxLine and AxDomain, manage materials, sections and load cases with AxLibrary, and export a JSON model with AxExport for the Rhino Import add-on in AxisVM. Read the results back with AxResults. With Grasshopper components for the same (tab Nextra.AxisVM).
 url: https://github.com/nextra-studio/nextra-toolbox-axisvm
 keywords:
 - axisvm
@@ -10,3 +10,4 @@ keywords:
 - fem
 - nextra
 - export
+- grasshopper

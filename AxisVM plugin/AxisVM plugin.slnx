@@ -1,10 +1,12 @@
 <Solution>
   <Project Path="AxisVM plugin/ConnectionLoadExtractorAddon.csproj" Id="4c7a2e91-3b5d-4f8a-9e61-0d2c7b3a8f15" />
+  <Project Path="AxisVM plugin/AssistantAddon.csproj" Id="4e7c2a90-6b1d-4c58-9f3e-a15d08c7b624" />
   <Project Path="Checks/ConnectionLoadMathChecks.csproj" Id="8d3f6b2a-1c4e-4a7b-b5d9-6e2f0a9c1b37" />
   <Project Path="AxisVM plugin/EndPinAssignAddon.csproj" Id="b710d6ef-058c-4dbb-9760-0e8576fa579f" />
   <Project Path="AxisVM plugin/LoadPanelToolsAddon.csproj" Id="7c4e1a93-2b65-4f1d-9c0a-3e5d8b2a6f41" />
   <Project Path="AxisVM plugin/OneWayLoadPanelAddon.csproj" Id="1d2f1b1a-5477-4d93-9f93-b1b54b4b9f7b" />
   <Project Path="AxisVM plugin/ReactionTransferAddon.csproj" Id="b710d6ef-058c-4dbb-9760-0e8576fa579e" />
+  <Project Path="AxisVM plugin/ResultsAddon.csproj" Id="b8d4f1c6-2a57-4e93-8c1b-6f0e7a39d215" />
   <Project Path="AxisVM plugin/RhinoImportAddon.csproj" Id="9e4b8c1a-2d3f-4a5b-8c7e-1f2a3b4c5d6e" />
   <Project Path="AxisVM plugin/SectionModifierAddon.csproj" Id="b710d6ef-058c-4dbb-9760-0e8576fa579b" />
   <Project Path="AxisVM plugin/TimberSlsAddon.csproj" Id="6e2b9a41-7c3d-4f58-a1e2-93b4c5d6e7f8" />

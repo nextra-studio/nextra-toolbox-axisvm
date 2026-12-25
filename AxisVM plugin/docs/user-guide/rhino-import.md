@@ -16,16 +16,16 @@
 
 See the [Rhino commands guide](rhino-commands.md) for every Ax command with screenshots.
 
-## Dialog
+## Window
 
-![Rhino import dialog with example data](../images/RhinoImportForm.png)
+![Rhino import window with example data](../images/RhinoImportForm.png)
 
-The screenshot is an offline preview with synthetic inputs. It is not a model-analysis result.
+The picture shows example data. The view at the right shows what the file holds.
 
-**Export catalog for Rhino** writes this AxisVM's Eurocode materials and cross-section tables to `%APPDATA%\AxisBridge`, for *AxLibrary > From AxisVM catalog* in Rhino. It only reads the catalog; the model is not changed. Run it once per computer and again after an AxisVM update.
+**To Rhino > Export the lists** writes this AxisVM's Eurocode materials and cross-section tables to `%APPDATA%\AxisBridge`, for *AxLibrary > From AxisVM catalog* in Rhino. It only reads the catalog; the model is not changed. Run it once per computer and again after an AxisVM update.
 
-## Existing behavior to know
+## Good to know
 
 Coordinates and attributes are interpreted using the chosen units. AxisBridge dialogs write load attributes in kN-based units; choose N, mm only for manually entered attributes in those units. Changing the units or the merge tolerance makes the next load replace everything.
 
-[How the link works, every element, limits](../reference/rhino-axisvm-link.md) · [Detailed implementation notes](../addons/RhinoImportAddon.md) ? [All tools](README.md) ? [Installation](../INSTALLATION.md)
+[How the link works, every element, limits](../reference/rhino-axisvm-link.md) | [Detailed implementation notes](../addons/RhinoImportAddon.md) | [All tools](README.md) | [Installation](../INSTALLATION.md)

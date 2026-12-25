@@ -43,7 +43,11 @@ namespace AxisVM_plugin.Core
         {
             using (FileStream fs = Open(path, FileAccess.Read, FileShare.Read))
             using (StreamReader r = new StreamReader(fs, Encoding.UTF8, true))
-                return JsonValue.Parse(r.ReadToEnd());
+            {
+                JsonValue root = ParseOrRecover(r.ReadToEnd(), path);
+                if (root == null) throw new FormatException("The file is empty.");
+                return root;
+            }
         }
 
         /// <summary>
@@ -59,17 +63,56 @@ namespace AxisVM_plugin.Core
                 StreamReader r = new StreamReader(fs, Encoding.UTF8, true);
                 text = r.ReadToEnd();
 
-                JsonValue root = string.IsNullOrWhiteSpace(text) ? null : JsonValue.Parse(text);
+                JsonValue root = ParseOrRecover(text, path);
                 if (root == null) root = JsonValue.Obj().Set("link", JsonValue.Num(1));
                 else if (!IsLink(root)) root = JsonValue.Obj().Set("link", JsonValue.Num(1)).Set(RhinoSection, root);
 
                 change(root);
 
                 byte[] bytes = new UTF8Encoding(false).GetBytes(root.ToJson());
-                fs.SetLength(0);
-                fs.Position = 0;
-                fs.Write(bytes, 0, bytes.Length);
+                WriteSafely(fs, path, bytes);
             }
+        }
+
+        /// <summary>
+        /// Overwrites the open file. The new text is first put beside it in full, so when the program or the PC stops
+        /// halfway, the next reader takes that copy instead of a cut-off file (see <see cref="ParseOrRecover"/>).
+        /// </summary>
+        private static void WriteSafely(FileStream fs, string path, byte[] bytes)
+        {
+            string spare = path + SpareSuffix;
+            try
+            {
+                // written under another name first: the spare may be the only good copy, left by a write that was cut off
+                string fresh = spare + ".new";
+                using (FileStream s = new FileStream(fresh, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    s.Write(bytes, 0, bytes.Length);
+                    s.Flush(true);
+                }
+                if (File.Exists(spare)) File.Replace(fresh, spare, null); else File.Move(fresh, spare);
+            }
+            catch (IOException) { if (File.Exists(spare)) throw; spare = null; }
+            catch (UnauthorizedAccessException) { if (File.Exists(spare)) throw; spare = null; }
+
+            fs.SetLength(0);
+            fs.Position = 0;
+            fs.Write(bytes, 0, bytes.Length);
+            fs.Flush(true);
+            if (spare != null) try { File.Delete(spare); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        private const string SpareSuffix = ".saving";
+
+        private static JsonValue ParseOrRecover(string text, string path)
+        {
+            bool spare = File.Exists(path + SpareSuffix), empty = string.IsNullOrWhiteSpace(text);
+            if (!empty)
+            {
+                try { return JsonValue.Parse(text); }
+                catch (FormatException) { if (!spare) throw; }
+            }
+            return spare ? JsonValue.Parse(File.ReadAllText(path + SpareSuffix, Encoding.UTF8)) : null;
         }
 
         /// <summary>Opens the file, retrying for a few seconds while the other side holds it.</summary>
@@ -125,6 +168,20 @@ namespace AxisVM_plugin.Core
             JsonValue seen = r["seenAxisvmGuids"];
             for (int i = 0; seen != null && i < seen.Count; i++) known.Add(seen.At(i).AsString(""));
             return known;
+        }
+
+        /// <summary>Every object id this file holds or has held, from either side: what tells it from another file of the same name.</summary>
+        public static HashSet<string> AllGuids(JsonValue root)
+        {
+            HashSet<string> all = RhinoKnownGuids(root);
+            JsonValue sec = IsLink(root) ? root[AxisVmSection] : null;
+            if (sec == null) return all;
+            JsonValue built = sec["built"];
+            for (int i = 0; built != null && i < built.Count; i++) all.Add(built.At(i).AsString(""));
+            JsonValue sigs = sec["sigs"];
+            if (sigs != null && sigs.ObjectValue != null) all.UnionWith(sigs.ObjectValue.Keys);
+            all.Remove("");
+            return all;
         }
 
         /// <summary>A polysurface face id "guid_f2" -> "guid".</summary>

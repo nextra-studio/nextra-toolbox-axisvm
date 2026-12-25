@@ -168,17 +168,7 @@ namespace AxisVM_plugin.UI
 
         private static string Ask(IWin32Window owner, string what, string current)
         {
-            using (Form f = new Form { Text = "Set value", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(340, 110), ShowInTaskbar = false })
-            {
-                Theme.Initialize(f);
-                Label l = new Label { Text = what + ":", AutoSize = true, Location = new Point(12, 12) };
-                TextBox t = new TextBox { Text = current, Location = new Point(12, 36), Width = 316 };
-                Button ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Location = new Point(166, 70), Size = new Size(76, 28) };
-                Button cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Location = new Point(252, 70), Size = new Size(76, 28) };
-                f.Controls.AddRange(new Control[] { l, t, ok, cancel });
-                f.AcceptButton = ok; f.CancelButton = cancel;
-                return f.ShowDialog(owner) == DialogResult.OK ? t.Text : null;
-            }
+            return Nextra.Ui.AskForm.Show(owner, "Set the selected cells", what, current);
         }
     }
 }

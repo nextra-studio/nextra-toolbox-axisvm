@@ -16,7 +16,11 @@
     { "id": "ConnectionLoadExtractor", "menu": "N. Connection Load Extractor", "title": "Connection loads", "dll": "ConnectionLoadExtractorAddon.dll", "guide": "connection-loads.md", "status": "released",
       "summary": "Extract concurrent forces and moments for governing combinations." },
     { "id": "TimberSls", "menu": "N. Timber SLS Check   (WIP)", "title": "Timber SLS check", "dll": "TimberSlsAddon.dll", "guide": "timber-sls.md", "status": "wip",
-      "summary": "Timber deflection (EC5, NL NA / Harff) and floor vibration (EC5:2004 or 2025) for floor and roof members." }
+      "summary": "Timber deflection (EC5, NL NA / Harff) and floor vibration (EC5:2004 or 2025) for floor and roof members." },
+    { "id": "Results", "menu": "N. Results   (WIP)", "title": "Results", "dll": "ResultsAddon.dll", "guide": "results.md", "status": "wip",
+      "summary": "Every result in one table and on the 3D model: displacements, forces, stresses, reactions, hinges; send them back to Rhino." },
+    { "id": "Assistant", "menu": "N. Assistant link   (WIP)", "title": "Assistant link", "dll": "AssistantAddon.dll", "guide": "assistant.md", "status": "wip",
+      "summary": "Let Claude, ChatGPT and other assistants use the toolbox on the open model, also together with nextra.axisvm and nextra.rhinogh." }
   ],
-  "rhino": { "name": "Nextra-AxisRhinoImport", "files": ["AxisBridge.rhp", "Newtonsoft.Json.dll"] }
+  "rhino": { "name": "Nextra-AxisRhinoImport", "files": ["AxisBridge.rhp", "Newtonsoft.Json.dll"], "grasshopper": "NextraAxisVM.Grasshopper.gha" }
 }

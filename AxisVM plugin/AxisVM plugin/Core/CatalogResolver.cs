@@ -323,6 +323,8 @@ namespace AxisVM_plugin.Core
                     catch (Exception e) { notes.Add(string.Format("Cross-section '{0}' could not be updated ({1}): the model keeps it as it was.", lib.Name, e.Message)); }
                 }
 
+                else if (id > 0 && lib != null && !libCatalog) UpdateLibrarySection(id, lib);
+
                 if (id <= 0 && picked)
                     id = FromLibraryCatalog(lib);
                 if (id <= 0 && lib != null && !libCatalog)
@@ -516,6 +518,72 @@ namespace AxisVM_plugin.Core
             catch { }
             dirs.Add(@"C:\AXISVM X8");
             return dirs;
+        }
+
+        /// <summary>
+        /// "Only changes" rebuilds no element for a new value in the library, so materials and sections whose definition
+        /// changed since the last load are updated here; every element that uses them follows.
+        /// </summary>
+        public void SyncLibrary(Dictionary<string, string> previous)
+        {
+            foreach (KeyValuePair<string, string> kv in LibrarySignatures(library))
+            {
+                string was;
+                if (previous != null && previous.TryGetValue(kv.Key, out was) && was == kv.Value) continue;
+                string name = kv.Key.Substring(2);
+                // Resolving a name updates what the model already has; what it does not have is made when an element needs it.
+                if (kv.Key[0] == 'm') { if (FindMaterialInModel(name) > 0) Material(name, name); }
+                else if (FindSectionInModel(name) > 0) Section(name, name);
+            }
+        }
+
+        /// <summary>"m:name" / "s:name" -> the definition as text, for what the library defines by values.</summary>
+        public static Dictionary<string, string> LibrarySignatures(RhinoLibrary lib)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (lib == null) return d;
+            Func<double, string> n = v => v.ToString("R", CultureInfo.InvariantCulture);
+            foreach (RhinoLibMaterial m in lib.CustomMaterials)
+                if (m.Ex > 0)
+                    d["m:" + m.Name.Trim()] = string.Join("|", m.Type, m.TimberType, n(m.Ex), n(m.Ey), n(m.Nu), n(m.Rho), n(m.Fy), n(m.Fu), n(m.Fck), n(m.G), n(m.E005),
+                                                          n(m.Fmk), n(m.Ft0k), n(m.Ft90k), n(m.Fc0k), n(m.Fc90k), n(m.Fvk), n(m.GammaM));
+            foreach (RhinoLibSection s in lib.Sections)
+            {
+                if (string.Equals(s.Shape, "Catalog", StringComparison.OrdinalIgnoreCase)) continue;
+                List<string> parts = new List<string> { s.Shape, n(s.B), n(s.H), n(s.T) };
+                List<List<double[]>> loops = new List<List<double[]>> { s.Outer };
+                loops.AddRange(s.Holes);
+                foreach (List<double[]> loop in loops) { parts.Add("/"); foreach (double[] p in loop) parts.Add(n(p[0]) + "," + n(p[1])); }
+                d["s:" + s.Name.Trim()] = string.Join("|", parts);
+            }
+            return d;
+        }
+
+        /// <summary>The model already has this parametric section (an earlier import): it takes the library's current dimensions.</summary>
+        private void UpdateLibrarySection(int id, RhinoLibSection s)
+        {
+            double b = s.B / 1000.0, h = s.H / 1000.0, t = s.T / 1000.0;
+            string shape = (s.Shape ?? "").Trim().ToLowerInvariant(), temp = s.Name + " ~";   // a section's own name is refused here
+            try
+            {
+                string before = SectionSize(id), name = model.CrossSections.Item[id].Name;
+                int rc = 0;
+                if (shape == "rectangle" && b > 0 && h > 0) rc = model.CrossSections.ReplaceWithRectangular(id, temp, b, h, ECrossSectionProcess.cspOther);
+                else if (shape == "circle" && h > 0) rc = model.CrossSections.ReplaceWithCircle(id, temp, h);
+                else if (shape == "pipe" && h > 0 && t > 0 && 2 * t < h) rc = model.CrossSections.ReplaceWithPipe(id, temp, h, t, ECrossSectionProcess.cspRolled);
+                else if (shape == "recthollow" && b > 0 && h > 0 && t > 0 && 2 * t < Math.Min(b, h)) rc = model.CrossSections.ReplaceWithRectangularHollow(id, temp, b, h, t, t);
+                else return;
+                if (rc > 0) model.CrossSections.Item[id].Name = name;
+                if (rc <= 0) notes.Add(string.Format("Cross-section '{0}' could not be updated (code {1}): the model keeps it as it was.", s.Name, rc));
+                else if (SectionSize(id) != before) notes.Add(string.Format("Cross-section '{0}' was updated from the Rhino library.", s.Name));
+            }
+            catch (Exception e) { notes.Add(string.Format("Cross-section '{0}' could not be updated ({1}): the model keeps it as it was.", s.Name, e.Message)); }
+        }
+
+        private string SectionSize(int id)
+        {
+            IAxisVMCrossSection x = model.CrossSections.Item[id];
+            return string.Format(CultureInfo.InvariantCulture, "{0:G6} {1:G6} {2:G6} {3:G6}", x.b, x.h, x.tw, x.tf);
         }
 
         /// <summary>Creates a parametric section exactly as defined in the Rhino library (dimensions in mm).</summary>

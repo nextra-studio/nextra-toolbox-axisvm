@@ -13,6 +13,8 @@ namespace AxisVM_plugin.Addons
     /// </summary>
     public class RhinoImportAddon : IAxisVMDotNetAddonPluginInterface_v1_0
     {
+        static RhinoImportAddon() { AxisVM_plugin.Core.AxisVMLibrary.UseTheRunningOne(); }
+
         public int Version { get { return 1; } }
         public int SubVersion { get { return 0; } }
 

@@ -44,9 +44,9 @@ namespace AxisVM_plugin.Core
         public static SendResult Send(IAxisVMModel model, string linkPath)
         {
             SendResult res = new SendResult();
-            string key = AxisModelBuilder.LinkKey(linkPath);
-
+            LinkState.RestoreMarks(model);
             JsonValue current = File.Exists(linkPath) && new FileInfo(linkPath).Length > 0 ? LinkFile.Read(linkPath) : null;
+            string key = AxisModelBuilder.ResolveKey(model, linkPath, current);
             HashSet<string> rhinoKnows = LinkFile.RhinoKnownGuids(current);
             JsonValue oldSection = LinkFile.IsLink(current) ? current[LinkFile.AxisVmSection] : null;
             Dictionary<string, double[]> rhinoStarts = RhinoLineStarts(current);
@@ -57,6 +57,7 @@ namespace AxisVM_plugin.Core
                 .Set("built", oldSection != null && oldSection["built"] != null ? oldSection["built"] : JsonValue.Arr())
                 .Set("segments", oldSection != null && oldSection["segments"] != null ? oldSection["segments"] : JsonValue.Obj())
                 .Set("panelIds", oldSection != null && oldSection["panelIds"] != null ? oldSection["panelIds"] : JsonValue.Obj())
+                .Set("panelLoads", oldSection != null && oldSection["panelLoads"] != null ? oldSection["panelLoads"] : JsonValue.Obj())
                 .Set("hingeIds", oldSection != null && oldSection["hingeIds"] != null ? oldSection["hingeIds"] : JsonValue.Obj())
                 .Set("unitSystem", JsonValue.Str("Meters"))
                 .Set("model", JsonValue.Str(SafeFileName(model)));
@@ -108,6 +109,7 @@ namespace AxisVM_plugin.Core
             section.Set("notes", notes);
 
             LinkFile.Update(linkPath, root => root.Set(LinkFile.AxisVmSection, section));
+            LinkState.RememberLines(model);
             return res;
         }
 
@@ -137,7 +139,7 @@ namespace AxisVM_plugin.Core
             JsonValue deleted = section["deleted"];
             for (int i = 0; deleted != null && i < deleted.Count; i++) sigs.ObjectValue.Remove(deleted.At(i).AsString(""));
             section.Set("sigs", sigs);
-            foreach (string k in new[] { "sigSettings", "panelUids" })
+            foreach (string k in new[] { "sigSettings", "panelUids", "libSigs" })
                 if (oldSection != null && oldSection[k] != null) section.Set(k, oldSection[k]);
         }
 
@@ -182,12 +184,13 @@ namespace AxisVM_plugin.Core
         /// </summary>
         public static void MarkLoaded(IAxisVMModel model, string linkPath, string rhinoSent,
                                       Dictionary<string, string> sigs = null, string settings = null, Dictionary<int, string> panelGuids = null,
-                                      HashSet<string> rebuilt = null, bool baselines = true)
+                                      HashSet<string> rebuilt = null, bool baselines = true, string linkKey = null, Dictionary<string, string> library = null)
         {
-            string key = AxisModelBuilder.LinkKey(linkPath);
+            JsonValue before = File.Exists(linkPath) ? LinkFile.Read(linkPath) : null;
+            string key = string.IsNullOrEmpty(linkKey) ? AxisModelBuilder.ResolveKey(model, linkPath, before) : linkKey;
             if (baselines && (rebuilt == null || rebuilt.Count > 0))
             {
-                try { WriteBaselines(model, key, File.Exists(linkPath) ? LinkFile.Read(linkPath) : null, rebuilt); } catch { }
+                try { WriteBaselines(model, key, before, rebuilt); } catch { }
             }
             HashSet<string> built = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, int> segments = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -215,7 +218,24 @@ namespace AxisVM_plugin.Core
                 if (panelGuids != null) foreach (KeyValuePair<int, string> kv in panelGuids) p.Set(kv.Key.ToString(CultureInfo.InvariantCulture), JsonValue.Str(kv.Value));
                 section.Set("sigs", s).Set("sigSettings", JsonValue.Str(settings ?? "")).Set("panelUids", p);
             }
+            if (library != null)
+            {
+                JsonValue lib = JsonValue.Obj();
+                foreach (KeyValuePair<string, string> kv in library) lib.Set(kv.Key, JsonValue.Str(kv.Value));
+                section.Set("libSigs", lib);
+            }
+            section.Set("panelLoads", PanelLoadBaselines(model, LinkFile.IsLink(before) ? before[LinkFile.AxisVmSection] : null, rebuilt));
             LinkFile.Update(linkPath, root => root.Set(LinkFile.AxisVmSection, section));
+        }
+
+        /// <summary>Rhino's library as the last load left it in AxisVM, or null when the file does not say.</summary>
+        public static Dictionary<string, string> ReadLibrary(JsonValue root)
+        {
+            JsonValue s = LinkFile.IsLink(root) && root[LinkFile.AxisVmSection] != null ? root[LinkFile.AxisVmSection]["libSigs"] : null;
+            if (s == null || s.ObjectValue == null) return null;
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, JsonValue> kv in s.ObjectValue) d[kv.Key] = kv.Value.AsString("");
+            return d;
         }
 
         /// <summary>
@@ -469,6 +489,7 @@ namespace AxisVM_plugin.Core
         {
             Action<AxisVMAttachments, int, Dictionary<string, int>> take = (a, n, count) =>
             {
+                Dictionary<string, List<int>> lines = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
                 for (int i = 1; i <= n; i++)
                 {
                     if (!Ours(a, i, key)) continue;
@@ -477,11 +498,10 @@ namespace AxisVM_plugin.Core
                         if (g.IndexOf('#') > 0) continue;   // a line-to-line link's link line
                         into.Add(g);
                         if (count == null) continue;
-                        int c;
-                        count.TryGetValue(g, out c);
-                        count[g] = c + 1;
+                        Group(lines, g, i);
                     }
                 }
+                foreach (KeyValuePair<string, List<int>> kv in lines) count[kv.Key] = LinkState.BuiltCount(a, kv.Value);
             };
             try { take(model.Lines.Attachments, model.Lines.Count, lineSegments); } catch { }
             try { take(model.Domains.Attachments, model.Domains.Count, null); } catch { }
@@ -594,7 +614,7 @@ namespace AxisVM_plugin.Core
 
                 // A curve some of whose AxisVM lines were deleted has changed shape even if the rest did not move.
                 JsonValue expected = ctx.Section["segments"][guid];
-                bool geomChanged = expected != null && expected.AsInt(kv.Value.Count) != kv.Value.Count;
+                bool geomChanged = expected != null && expected.AsInt(LinkState.BuiltCount(la, kv.Value)) != LinkState.BuiltCount(la, kv.Value);
                 string[] now = null, then = null;
                 foreach (int id in kv.Value)
                 {
@@ -990,7 +1010,7 @@ namespace AxisVM_plugin.Core
                 {
                     int a = nodes[k], b = nodes[k + 1];
                     int line = lines.Find(l => { int[] e = LinkState.LineNodes(ctx.Model, l); return e != null && ((e[0] == a && e[1] == b) || (e[0] == b && e[1] == a)); });
-                    double len = Dist(LinkState.NodeXyz(ctx.Model, a), LinkState.NodeXyz(ctx.Model, b));
+                    double len = Length(ctx.Model, line, a, b);
                     int[] ends = LinkState.LineNodes(ctx.Model, line);
                     spans.Add(new double[] { line, total, len, ends != null && ends[0] == b ? 1 : 0 });
                     total += len;
@@ -1014,6 +1034,16 @@ namespace AxisVM_plugin.Core
                 }
             }
             return new Dictionary<string, List<string>> { { "Ax_DistLoad", dist }, { "Ax_PointLoad", point } };
+        }
+
+        /// <summary>The length along a line: AxisVM measures load positions along the arc, not along its chord.</summary>
+        private static double Length(IAxisVMModel model, int line, int a, int b)
+        {
+            if (line > 0 && LinkState.IsArc(model, line))
+            {
+                try { double l = model.Lines.Item[line].Length; if (l > 0) return l; } catch { }
+            }
+            return Dist(LinkState.NodeXyz(model, a), LinkState.NodeXyz(model, b));
         }
 
         /// <summary>Where an adopted curve starts: its member's start node, or its single line's start node.</summary>
@@ -1309,6 +1339,61 @@ namespace AxisVM_plugin.Core
         /// </summary>
         private const string PanelAttachment = "RhinoPanel";
 
+        /// <summary>The panel these edges were stamped for: the id most of them carry (an edge between two panels has both), with its outline then.</summary>
+        private static string PanelStamp(AxisVMAttachments la, List<int> lines, HashSet<string> taken, out string baseline)
+        {
+            baseline = "";
+            var votes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var states = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (int l in lines)
+                foreach (string stamp in (LinkState.Read(la, PanelAttachment, l) ?? "").Split('\n'))
+                {
+                    if (stamp.Length == 0) continue;
+                    int bar = stamp.IndexOf('|'), n;
+                    string g = bar < 0 ? stamp : stamp.Substring(0, bar);
+                    if (taken.Contains(g)) continue;
+                    votes.TryGetValue(g, out n);
+                    votes[g] = n + 1;
+                    states[g] = bar < 0 ? "" : stamp.Substring(bar + 1);
+                }
+            string best = null;
+            foreach (KeyValuePair<string, int> kv in votes) if (best == null || kv.Value > votes[best]) best = kv.Key;
+            // One stamped edge among others is a neighbour's edge, not this panel's.
+            if (best == null || (votes[best] < 2 && lines.Count > 2)) return null;
+            baseline = states[best];
+            return best;
+        }
+
+        private static Dictionary<string, List<string>> PanelLoads(LinkLoads all, int panel)
+        {
+            List<string> area, points;
+            return new Dictionary<string, List<string>>
+            {
+                { "Ax_DistLoad", all.PanelArea.TryGetValue(panel, out area) ? area : new List<string>() },
+                { "Ax_PointLoad", all.PanelPoint.TryGetValue(panel, out points) ? points : new List<string>() }
+            };
+        }
+
+        /// <summary>Loads changed since both sides last agreed ("panelLoads"). A panel from an older file has no record: its loads are recorded now.</summary>
+        private static bool PanelLoadsChanged(Context ctx, int panel, string guid)
+        {
+            JsonValue known = ctx.Section["panelLoads"];
+            string now = LoadsHash(PanelLoads(ctx.Loads, panel));
+            if (known[guid] != null) return known[guid].AsString("") != now;   // "" = it had no loads
+            known.Set(guid, JsonValue.Str(now));
+            return false;
+        }
+
+        /// <summary>Load hashes of the panels "Send to Rhino" adopted, right after a load. Kept panels keep theirs, so an edit made in AxisVM stays pending.</summary>
+        private static JsonValue PanelLoadBaselines(IAxisVMModel model, JsonValue oldSection, HashSet<string> rebuilt)
+        {
+            JsonValue res = JsonValue.Obj(), old = oldSection == null ? null : oldSection["panelLoads"];
+            if (old == null || old.ObjectValue == null) return res;
+            foreach (KeyValuePair<string, JsonValue> kv in old.ObjectValue)
+                if (rebuilt != null && !rebuilt.Contains(kv.Key)) res.Set(kv.Key, kv.Value);
+            return res;
+        }
+
         /// <summary>
         /// Load panels drawn in AxisVM become Rhino surfaces with Ax_FEType = LoadPanel (two-way). A panel whose contour
         /// lines all came from an import is Rhino's own and is left alone. Sent in the "domains" list.
@@ -1320,6 +1405,7 @@ namespace AxisVM_plugin.Core
             JsonValue panelIds = ctx.Section["panelIds"];
             int n;
             try { n = model.LoadPanels.Count; } catch { return; }
+            HashSet<int> slabEdges = null;
 
             for (int i = 1; i <= n; i++)
             {
@@ -1341,15 +1427,11 @@ namespace AxisVM_plugin.Core
                     bool allImported = true;
                     foreach (int l in lines)
                     {
-                        string stamp = LinkState.Read(la, PanelAttachment, l);
-                        if (stamp != null && guid == null)
-                        {
-                            int bar = stamp.IndexOf('|');
-                            guid = bar < 0 ? stamp : stamp.Substring(0, bar);
-                            baseline = bar < 0 ? "" : stamp.Substring(bar + 1);
-                        }
-                        if (LinkState.Read(la, LinkState.Link, l) == null) allImported = false;
+                        if (LinkState.Read(la, LinkState.Link, l) != null) continue;
+                        if (slabEdges == null) { AxisVMAttachments da = model.Domains.Attachments; slabEdges = LinkState.EdgesOfLinkedDomains(model, d => LinkState.Read(da, LinkState.Link, d) != null); }
+                        if (!slabEdges.Contains(l)) { allImported = false; break; }
                     }
+                    guid = PanelStamp(la, lines, present, out baseline);
                     state = LinkState.SegmentsState(model, lines);
                     if (guid == null)
                     {
@@ -1357,7 +1439,9 @@ namespace AxisVM_plugin.Core
                         guid = System.Guid.NewGuid().ToString();
                         foreach (int l in lines)
                         {
-                            LinkState.Write(la, PanelAttachment, l, guid + "|" + state);
+                            // An edge between two panels carries both stamps.
+                            string other = LinkState.Read(la, PanelAttachment, l);
+                            LinkState.Write(la, PanelAttachment, l, (string.IsNullOrEmpty(other) ? "" : other + "\n") + guid + "|" + state);
                             AdoptEdge(la, l, ctx.Key, guid);
                         }
                         Built(ctx.Section, guid, 0);
@@ -1366,7 +1450,7 @@ namespace AxisVM_plugin.Core
                     }
                     else isNew = !ctx.RhinoKnows.Contains(guid);
                     outline = Loop(model, lines);
-                    if (!isNew && state == baseline) { present.Add(guid); ctx.Res.Unchanged++; continue; }
+                    if (!isNew && state == baseline && !PanelLoadsChanged(ctx, i, guid)) { present.Add(guid); ctx.Res.Unchanged++; continue; }
                 }
                 else
                 {
@@ -1384,7 +1468,7 @@ namespace AxisVM_plugin.Core
                         ctx.Res.Adopted++;
                     }
                     isNew = !ctx.RhinoKnows.Contains(guid);
-                    if (!isNew) { present.Add(guid); ctx.Res.Unchanged++; continue; }
+                    if (!isNew && !PanelLoadsChanged(ctx, i, guid)) { present.Add(guid); ctx.Res.Unchanged++; continue; }
                 }
                 present.Add(guid);
 
@@ -1399,12 +1483,9 @@ namespace AxisVM_plugin.Core
                 e.Set("contour", contour);
 
                 JsonValue attrs = JsonValue.Obj().Set("Ax_FEType", JsonValue.Str("LoadPanel"));
-                List<string> area, points;
-                SetLoads(attrs, new Dictionary<string, List<string>>
-                {
-                    { "Ax_DistLoad", ctx.Loads.PanelArea.TryGetValue(i, out area) ? area : new List<string>() },
-                    { "Ax_PointLoad", ctx.Loads.PanelPoint.TryGetValue(i, out points) ? points : new List<string>() }
-                });
+                Dictionary<string, List<string>> loads = PanelLoads(ctx.Loads, i);
+                SetLoads(attrs, loads);
+                if (isNew) ctx.Section["panelLoads"].Set(guid, JsonValue.Str(LoadsHash(loads)));
                 e.Set("changed", JsonValue.Bool(true)).Set("geomChanged", JsonValue.Bool(true)).Set("new", JsonValue.Bool(isNew)).Set("attrs", attrs);
                 ctx.Res.Changed++;
                 arr.Add(e);
@@ -1414,6 +1495,12 @@ namespace AxisVM_plugin.Core
         // ==================================================================
         // Points
         // ==================================================================
+
+        private static Dictionary<string, List<string>> NodeLoads(Context ctx, int node)
+        {
+            List<string> loads;
+            return new Dictionary<string, List<string>> { { "Ax_NodalLoad", ctx.Loads.Nodal.TryGetValue(node, out loads) ? loads : new List<string>() } };
+        }
 
         private static JsonValue Points(Context ctx, HashSet<string> present)
         {
@@ -1431,6 +1518,7 @@ namespace AxisVM_plugin.Core
                 LinkState.Write(na, LinkState.Guid, node, guid);
                 LinkState.Write(na, LinkState.Adopted, node, ctx.Key + "|" + guid);
                 LinkState.Write(na, LinkState.State, node, LinkState.NodeState(model, node));
+                LinkState.Write(na, LoadsAttachment, node, LoadsHash(NodeLoads(ctx, node)));
                 Built(ctx.Section, guid, 0);
                 ctx.Res.Adopted++;
             }
@@ -1450,10 +1538,10 @@ namespace AxisVM_plugin.Core
                     present.Add(g);
                     bool isNew = adopted && !ctx.RhinoKnows.Contains(g);
                     JsonValue attrs = JsonValue.Obj();
-                    if (isNew)
+                    if (adopted)
                     {
-                        List<string> loads;
-                        SetLoads(attrs, new Dictionary<string, List<string>> { { "Ax_NodalLoad", ctx.Loads.Nodal.TryGetValue(i, out loads) ? loads : new List<string>() } });
+                        Dictionary<string, List<string>> loads = NodeLoads(ctx, i);
+                        if (isNew || LoadsHash(loads) != (LinkState.Read(na, LoadsAttachment, i) ?? "")) SetLoads(attrs, loads);
                     }
                     int nodeIndex = i;
                     string owner = g;

@@ -60,6 +60,8 @@ It reads the tool list from `tools.json`, verifies that every DLL is present, ba
 - `SectionModifierAddon.dll`
 - `ConnectionLoadExtractorAddon.dll`
 - `TimberSlsAddon.dll`
+- `ResultsAddon.dll`
+- `AssistantAddon.dll`
 <!-- /gen:dll-list -->
 
 ![Copy the DLLs into the AxisVM AddOns folder](images/install/manual-copy.svg)
@@ -93,9 +95,14 @@ Keep `AxisBridge.rhp` and `Newtonsoft.Json.dll` (the ZIP's `Rhino` folder) toget
 
 Type `Ax` in the command line to see `AxPoint`, `AxLine`, `AxDomain`, `AxLibrary`, `AxVisualize`, `AxClear`, `AxUpdateGuid`, `AxLayerTidyUp` and `AxExport`. How to use them: [Rhino commands guide](user-guide/rhino-commands.md).
 
+## 4. Grasshopper and assistants (optional)
+
+- **Grasshopper:** the Package Manager installs the components (tab Nextra.AxisVM) with the plug-in. By hand: drag `NextraAxisVM.Grasshopper.gha` from the ZIP's `Rhino` folder onto the canvas. [Guide](user-guide/grasshopper.md)
+- **Claude, ChatGPT and other assistants:** the installer of step 2 puts the server program in `%LOCALAPPDATA%\NextraToolbox\assistant`, and gives nextra.axisvm and nextra.rhinogh its scripts when you have those. Connect your assistant as in the [guide](user-guide/assistant.md).
+
 ## Update and roll back
 
-- **Update:** repeat steps 2 and 3 with the newer ZIP.
+- **Update:** repeat steps 2 and 3 with the newer ZIP. New functions and support for new AI models come only with a new version: the toolbox does not update itself. Look at the [tool page](https://nextra.studio/tools/axisvm-toolbox) for the latest version and its date.
 - **Roll back AxisVM:** close AxisVM, copy the DLLs from the backup folder to `AddOns`, restart. A DLL loaded by a running process cannot be replaced reliably.
 - **Roll back Rhino:** `PackageManager` > Installed > Uninstall, or `yak uninstall Nextra-AxisRhinoImport`.
 

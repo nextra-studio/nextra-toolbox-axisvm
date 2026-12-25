@@ -52,7 +52,7 @@ namespace AxisBridge.UI
         private const string DefaultCoupled = "1,1,1,1,1,1";
 
         public LineAttrForm(SelectionState state, AxLibrary library, RhinoDoc doc)
-            : base("AxLine - member attributes",
+            : base("line", "AxLine - member attributes",
                    state.Count == 1 ? "1 curve selected" : state.Count + " curves selected",
                    state, library, doc, new Size(860, 640))
         {
@@ -131,7 +131,7 @@ namespace AxisBridge.UI
             // ---- Loads --------------------------------------------------------
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = 6 };
             var gridDist = Grid(LoadKind.MemberDist, AxKeys.DistLoad, "Distributed loads",
-                "One row per load. Positions: ratio 0..1 along the curve, or length in " + DocUnitName + " from the curve start. Leave the 'end' cells blank for a uniform load.");
+                "One row per load. Positions: ratio 0..1 along the curve, or length in " + DocUnitName + " from the curve start. Blank 'end' cells = uniform load; blank To = to the end.");
             var gridPoint = Grid(LoadKind.MemberPoint, AxKeys.PointLoad, "Point loads",
                 "One row per load, e.g. the same load in Dead and Live = two rows (use Duplicate).");
             split.Panel1.Controls.Add(gridDist);

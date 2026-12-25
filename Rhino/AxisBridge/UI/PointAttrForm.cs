@@ -20,7 +20,7 @@ namespace AxisBridge.UI
         private readonly TextField parts;
 
         public PointAttrForm(SelectionState state, AxLibrary library, RhinoDoc doc)
-            : base("AxPoint - node attributes",
+            : base("point", "AxPoint - node attributes",
                    state.Count == 1 ? "1 point selected" : state.Count + " points selected",
                    state, library, doc, new Size(780, 520))
         {

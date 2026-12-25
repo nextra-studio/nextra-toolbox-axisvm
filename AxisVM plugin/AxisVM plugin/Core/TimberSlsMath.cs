@@ -38,7 +38,12 @@ namespace AxisVM_plugin.Core
         WqpFin      // quasi-permanent final minus precamber (w_max, appearance)
     }
 
-    public enum CreepModel { Ec5, Conservative, Custom }
+    public enum CreepModel
+    {
+        [System.ComponentModel.Description("EC5: G with kdef, Q with ψ2·kdef")] Ec5,
+        [System.ComponentModel.Description("Conservative: every load creeps in full")] Conservative,
+        [System.ComponentModel.Description("Own shares")] Custom
+    }
 
     /// <summary>One load case as the SLS check sees it.</summary>
     public class SlsLoadCase

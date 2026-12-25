@@ -7,6 +7,7 @@ using AxisBridge.Library;
 using Rhino;
 using Rhino.Input;
 using Rhino.Input.Custom;
+using Nextra.Ui;
 
 namespace AxisBridge.UI
 {
@@ -37,19 +38,26 @@ namespace AxisBridge.UI
         protected readonly TabControl Tabs;
         protected readonly Panel TypeStrip;
 
+        private const int PictureWidth = 250;
+        private readonly AttrPicture picture;
+        private readonly string mark;
+        private bool drawing;
         private readonly List<TabPage> allPages = new List<TabPage>();
         private readonly List<ComboField> materialFields = new List<ComboField>();
         private readonly List<ComboField> sectionFields = new List<ComboField>();
 
-        protected AttrFormBase(string title, string subtitle, SelectionState state, AxLibrary library, RhinoDoc doc, Size size)
+        /// <param name="mark">point, line or surface: which picture stands beside the settings</param>
+        protected AttrFormBase(string mark, string title, string subtitle, SelectionState state, AxLibrary library, RhinoDoc doc, Size size)
         {
             State = state;
             Library = library;
             Doc = doc;
-            Theme.Dialog(this, title, size);
+            this.mark = mark;
+            Theme.Dialog(this, title, new Size(size.Width + PictureWidth, size.Height));
+            picture = new AttrPicture(mark) { Dock = DockStyle.Right, Width = Kit.S(PictureWidth), AccessibleName = "Picture of the settings" };
 
-            Tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 5) };
-            TypeStrip = new Panel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(14, 10, 14, 6) };
+            Tabs = new KitTabs();
+            TypeStrip = new Panel { Dock = DockStyle.Top, Height = Kit.S(46), BackColor = Kit.Paper };
 
             Button ok, cancel;
             Panel buttons = Theme.Buttons(this, "Apply", out ok, out cancel,
@@ -58,7 +66,8 @@ namespace AxisBridge.UI
 
             Controls.Add(Tabs);
             Controls.Add(TypeStrip);
-            Controls.Add(Theme.Header(title, subtitle));
+            Controls.Add(picture);
+            Controls.Add(Theme.Header(mark, title, subtitle));
             Controls.Add(Theme.Separator());
             Controls.Add(buttons);
         }
@@ -70,12 +79,41 @@ namespace AxisBridge.UI
         protected T Track<T>(T f) where T : Field
         {
             Fields.Add(f);
+            f.Changed += (s, e) => Redraw();
             return f;
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            picture.Set(Now());
+        }
+
+        /// <summary>Draws the picture again once the change that is going on now is finished.</summary>
+        private void Redraw()
+        {
+            if (drawing || !IsHandleCreated) return;
+            drawing = true;
+            BeginInvoke(new Action(() => { drawing = false; if (!IsDisposed) picture.Set(Now()); }));
+        }
+
+        private AttrValues Now()
+        {
+            var v = new AttrValues { Unit = DocUnitName };
+            foreach (Field f in Fields)
+                if (f.ShowsVaries) v.Varies.Add(f.Key);
+                else v.Text[f.Key] = f.Value == "-" ? "" : f.Value;
+            foreach (LoadGrid g in Grids)
+            {
+                if (g.StartedVaries && !g.Touched) v.Varies.Add(g.FamilyKey);
+                foreach (Loads.LoadRow r in g.Rows) v.Loads.Add(new KeyValuePair<Loads.LoadKind, Loads.LoadRow>(g.Kind, r.Clone()));
+            }
+            return v;
         }
 
         protected TabPage AddPage(string title, Control content)
         {
-            var p = new TabPage(title) { Padding = new Padding(4), UseVisualStyleBackColor = true };
+            var p = new TabPage(title) { Padding = new Padding(4), BackColor = Kit.Paper };
             p.Controls.Add(content);
             allPages.Add(p);
             Tabs.TabPages.Add(p);
@@ -102,11 +140,11 @@ namespace AxisBridge.UI
             for (int i = 0; i < values.Length; i++) pairs.Add(new KeyValuePair<string, string>(labels[i], values[i]));
             f.SetItems(pairs);
             f.Combo.Dock = DockStyle.None;
-            f.Combo.Width = 330;
+            f.Combo.Width = Kit.S(330);
             f.Combo.Font = Theme.Bold;
-            f.Combo.Location = new Point(130, 10);
+            f.Combo.Location = new Point(Kit.S(130), Kit.S(10));
 
-            TypeStrip.Controls.Add(new Label { Text = label, Font = Theme.Bold, AutoSize = true, Location = new Point(14, 14) });
+            TypeStrip.Controls.Add(new Label { Text = label, Font = Theme.Bold, AutoSize = true, Location = new Point(Kit.S(17), Kit.S(14)) });
             TypeStrip.Controls.Add(f.Combo);
             return Track(f);
         }
@@ -145,6 +183,7 @@ namespace AxisBridge.UI
             g.LoadRows(State.GetFamilyState(familyKey), State.GetFamily(familyKey), CaseNames());
             g.ManageCasesRequested += _ => OpenLibrary(LibraryForm.TabLoadCases);
             g.PickRequested += (grid, row) => RequestPointPick(grid, row);
+            g.Changed += Redraw;
             Grids.Add(g);
             return g;
         }
@@ -249,7 +288,7 @@ namespace AxisBridge.UI
             string err = ValidateInput();
             if (err != null)
             {
-                MessageBox.Show(this, err, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Theme.Say(this, mark, Text, "Not applied yet", err, true);
                 DialogResult = DialogResult.None;
                 return;
             }

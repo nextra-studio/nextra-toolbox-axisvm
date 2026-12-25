@@ -53,6 +53,50 @@ namespace AxisVM_plugin.Core
             catch { return jsonPath.Trim().ToLowerInvariant(); }
         }
 
+        /// <summary>
+        /// The mark this file's objects carry in this model. Normally its file name; two files of the same name (another
+        /// folder, another building) must not replace each other, so when the marks of that name stand on objects this file
+        /// has never held, it gets a mark of its own ("name#1a2b3c4d"), found again by the objects that carry it.
+        /// </summary>
+        public static string ResolveKey(IAxisVMModel model, string path, JsonValue root)
+        {
+            string name = LinkKey(path);
+            if (model == null || name.Length == 0) return name;
+            HashSet<string> known = LinkFile.AllGuids(root);
+            HashSet<string> withGuids = new HashSet<string>(StringComparer.Ordinal), all = new HashSet<string>(StringComparer.Ordinal);
+            string match = null;
+            Func<string, bool> named = k => k != null && (k == name || (k.StartsWith(name + "#", StringComparison.Ordinal) && k.Length == name.Length + 9));
+            Action<AxisVMAttachments, int> scan = (a, n) =>
+            {
+                for (int i = 1; a != null && i <= n && match == null; i++)
+                {
+                    List<string> owners;
+                    string k = LinkState.Read(a, LinkState.Link, i);
+                    if (k == null) k = LinkState.AdoptedKey(LinkState.Read(a, LinkState.Adopted, i), out owners);
+                    if (!named(k)) continue;
+                    all.Add(k);
+                    foreach (string g in LinkState.Guids(a, i))
+                    {
+                        withGuids.Add(k);
+                        int h = g.IndexOf('#');
+                        string id = h > 0 ? g.Substring(0, h) : g;
+                        if (known.Contains(id) || known.Contains(LinkFile.BaseGuid(id))) { match = k; break; }
+                    }
+                }
+            };
+            scan(TryGet(() => model.Domains.Attachments), TryCount(() => model.Domains.Count));
+            if (match == null) scan(TryGet(() => model.Lines.Attachments), TryCount(() => model.Lines.Count));
+            if (match == null) scan(TryGet(() => model.Nodes.Attachments), TryCount(() => model.Nodes.Count));
+            if (match != null) return match;
+            // Nothing to compare with (a new, empty file; marks without ids, as of load panels only): the name decides, as before.
+            if (known.Count == 0) { if (all.Count == 1) foreach (string k in all) return k; return name; }
+            if (!withGuids.Contains(name)) return name;
+            return name + "#" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        }
+
+        /// <summary>The mark of the file this run loads.</summary>
+        private string Key { get { return string.IsNullOrEmpty(opt.LinkKey) ? LinkKey(opt.SourcePath) : opt.LinkKey; } }
+
         private HashSet<int> nodeUidsBefore = new HashSet<int>();
         private HashSet<int> domainUidsBefore = new HashSet<int>();
         private HashSet<int> partUidsBefore = new HashSet<int>();
@@ -85,17 +129,18 @@ namespace AxisVM_plugin.Core
             // As the load counts them: also what "Send to Rhino" adopted and Rhino has loaded since (an AxisVM-first link).
             HashSet<string> knows = null;
             Dictionary<string, string> panels = null;
+            JsonValue root = null;
             try
             {
                 if (File.Exists(jsonPath))
                 {
-                    JsonValue root = LinkFile.Read(jsonPath);
+                    root = LinkFile.Read(jsonPath);
                     knows = LinkFile.RhinoKnownGuids(root);
                     panels = RhinoLinkSender.AdoptedPanels(root);
                 }
             }
             catch { knows = null; panels = null; }
-            try { return Linked(model, key, knows, panels).Counts(); }
+            try { return Linked(model, root == null ? key : ResolveKey(model, jsonPath, root), knows, panels).Counts(); }
             catch { return new LinkedItems(); }
         }
 
@@ -134,6 +179,8 @@ namespace AxisVM_plugin.Core
             uids = DomainUids(model);
             for (int i = 1; i <= uids.Length && da != null; i++)
                 if (Replaceable(da, i, key, rhinoKnows)) found.Domains.Add(uids[i - 1]);
+            // pieces a mesh made of a marked slab edge carry no mark, but a panel along them is still ours
+            HashSet<int> slabEdges = da == null || found.Domains.Count == 0 ? new HashSet<int>() : LinkState.EdgesOfLinkedDomains(model, i => Replaceable(da, i, key, rhinoKnows));
 
             int n;
 
@@ -157,7 +204,7 @@ namespace AxisVM_plugin.Core
                     }
                     if (lineIndices.Count == 0) continue;
                     bool all = true;
-                    foreach (object o in ids) if (!lineIndices.Contains(Convert.ToInt32(o))) { all = false; break; }
+                    foreach (object o in ids) { int l = Convert.ToInt32(o); if (!lineIndices.Contains(l) && !slabEdges.Contains(l)) { all = false; break; } }
                     if (all) found.LoadPanels.Add(model.LoadPanels.get_UID(i));
                 }
                 catch { }
@@ -192,7 +239,7 @@ namespace AxisVM_plugin.Core
         {
             if (opt.Diff != null && !opt.Diff.Everything) { RemovePlanned(); return; }
 
-            string key = LinkKey(opt.SourcePath);
+            string key = Key;
             if (key.Length == 0) return;
 
             LinkedUids old;
@@ -206,7 +253,7 @@ namespace AxisVM_plugin.Core
             LinkedItems counts = old.Counts();
             if (counts.Total == 0)
             {
-                notes.Add("Update: nothing from an earlier import of '" + key + "' was found in this model, so everything was imported as new.");
+                notes.Add("Update: nothing from an earlier import of '" + LinkKey(opt.SourcePath) + "' was found in this model, so everything was imported as new.");
                 return;
             }
 
@@ -704,7 +751,7 @@ namespace AxisVM_plugin.Core
         private void MarkCreated()
         {
             if (opt.DryRun) return;
-            string key = LinkKey(opt.SourcePath);
+            string key = Key;
             if (key.Length == 0) return;
 
             int marked = 0, failed = 0;

@@ -6,19 +6,23 @@
 
 ## Steps
 
-1. Select the objects in AxisVM before opening N. Load Panel Tools.
-2. Choose Load Panel to Domain, Domain to Load Panel, Split, or Merge. Read the selection hint: splitting needs both panels and cutting lines.
-3. For conversion, choose whether to delete the original. Splitting and merging replace the source panels automatically.
-4. Press Apply and review the summary, including any skipped panels or load-transfer limitations.
+1. Select the load panels, slabs and lines, then open **Load panel tools**. Each choice says what your selection allows.
+2. Choose:
+   - **Panel to domain:** a load panel becomes a slab.
+   - **Domain to panel:** a slab becomes a load panel.
+   - **Split:** cuts panels along lines. Select the panels and the cutting lines.
+   - **Merge:** joins neighbouring panels.
+3. For the two conversions, choose whether the original is deleted.
+4. The view at the right shows your selection. Press the button and read the summary; it names every panel that was skipped and why.
 
-## Dialog
+## Window
 
-![Load panel tools dialog with example data](../images/LoadPanelToolsForm.png)
+![Load panel tools window with example data](../images/LoadPanelToolsForm.png)
 
-The screenshot is an offline preview with synthetic inputs. It is not a model-analysis result.
+The picture shows example data, not a result of an analysis.
 
-## Existing behavior to know
+## Good to know
 
-Panel-to-domain uses placeholder thickness/material attributes shown in the dialog; adjust them afterwards. Split lines must already end on the contour. Merge requires coplanar panels sharing contour lines, compatible Auto settings and matching loads. Shared interior edges stop receiving panel load; their geometry remains. Deleting a domain removes its loads.
+A new slab gets the thickness and material that the window names; change them afterwards. Cutting lines must run from edge to edge. Merging needs panels in one plane that share an edge, with the same settings and the same loads. The shared edge then no longer receives load; its line stays. Loads move along with a conversion, a split or a merge.
 
-[Detailed implementation notes](../addons/LoadPanelToolsAddon.md) ? [All tools](README.md) ? [Installation](../INSTALLATION.md)
+[Detailed implementation notes](../addons/LoadPanelToolsAddon.md) | [All tools](README.md) | [Installation](../INSTALLATION.md)

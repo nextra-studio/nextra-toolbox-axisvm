@@ -1,281 +1,174 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
 using System.Windows.Forms;
 using AxisVM;
+using AxisVM_plugin.Core;
+using Nextra.Ui;
 
 namespace AxisVM_plugin.UI
 {
-    public class ReactionTransferForm : Form
+    /// <summary>
+    /// The choices of Reaction transfer. The view shows the reactions themselves as arrows with their values, so the user
+    /// sees what is taken along, and that there are results at all, before a file is written.
+    /// </summary>
+    internal class ReactionTransferForm : KitForm
     {
-        // UI Controls
-        public TextBox txtFilePath;
-        public Button btnBrowse;
-        public RadioButton rbNewFile;
-        public RadioButton rbExistingFile;
-
-        public ComboBox cbResultType;
-        public ComboBox cbEnvComponent;
-        public ComboBox cbEnvMinMax;
-
-        public CheckBox chkTransferSupports;
-        public TextBox txtMatchTolerance;
-
-        public Button btnTransfer;
-        public Button btnCancel;
-
-        private Label lblTargetNote;
-        private Label lblMatchTolerance;
-        private Label lblMatchNote;
-
-        // Order matches the entries added to cbEnvComponent / cbEnvMinMax below.
-        private static readonly ENodalSupportForce[] EnvComponents = new ENodalSupportForce[]
+        // Order matches the entries of cbEnvComponent below.
+        private static readonly ENodalSupportForce[] EnvComponents =
         {
             ENodalSupportForce.nsfRx, ENodalSupportForce.nsfRy, ENodalSupportForce.nsfRz,
             ENodalSupportForce.nsfRxx, ENodalSupportForce.nsfRyy, ENodalSupportForce.nsfRzz
         };
 
-        private static readonly EMinMaxType[] EnvMinMaxTypes = new EMinMaxType[]
-        {
-            EMinMaxType.mtMax, EMinMaxType.mtMin
-        };
+        public ReactionTransferSettings Settings { get; private set; }
 
-        /// <summary>True when the reactions go into an existing model instead of a fresh trimmed clone.</summary>
-        public bool ModifyExistingFile
+        private readonly string sourceFile;
+        private readonly Func<ReactionTransferSettings, ReactionTransferLogic.Preview> preview;
+        private readonly Tile rbNewFile, rbExistingFile;
+        private readonly TextBox txtFilePath = new TextBox(), txtMatchTolerance = new TextBox();
+        private readonly KitButton btnBrowse, btnTransfer;
+        private readonly Segment rbLinear, rbNonLinear, rbEnvelope;
+        private readonly Picker cbEnvComponent = new Picker(), cbEnvMinMax = new Picker(), cbShow = new Picker();
+        private readonly Tick chkTransferSupports;
+        private readonly Field file, tolerance;
+        private readonly Columns envelope;
+        private readonly View3D view;
+        private readonly Notice none;
+        private ReactionTransferLogic.Preview data;
+        private string newPath = "", existingPath = "";
+        private bool loading;
+
+        public ReactionTransferForm(string sourceFile, int supports, Func<ReactionTransferSettings, ReactionTransferLogic.Preview> preview)
+            : base(ModelScene.Icon("ReactionTransfer"), "Reaction transfer", "Take the reactions of the selected supports to another model, as point loads.", 460, 540)
         {
-            get { return rbExistingFile.Checked; }
+            this.sourceFile = sourceFile; this.preview = preview;
+            Chip = Kit.Count(supports, "support", "supports");
+
+            Card where = Step("Where should they go?", null);
+            rbNewFile = new Tile("A new model", "A copy with only what you selected", delegate(Graphics g, RectangleF r) { Files(g, r, true); });
+            rbExistingFile = new Tile("An existing model", "Added to it, with a backup first", delegate(Graphics g, RectangleF r) { Files(g, r, false); });
+            where.Put(new Columns(2, rbNewFile, rbExistingFile));
+            btnBrowse = new KitButton("Choose…", Look.Quiet); btnBrowse.Click += delegate { Browse(); };
+            txtFilePath.ReadOnly = true;
+            file = where.Put(new Field("File", txtFilePath, "", "", 50, 0, btnBrowse));
+
+            Card which = Step("Which results?", null);
+            rbLinear = new Segment("Linear"); rbNonLinear = new Segment("Nonlinear"); rbEnvelope = new Segment("Envelope");
+            which.Put(new Columns(3, rbLinear, rbNonLinear, rbEnvelope));
+            cbEnvComponent.Items.AddRange(new object[] { "Rx", "Ry", "Rz", "Rxx", "Ryy", "Rzz" }); cbEnvComponent.SelectedIndex = 2;
+            cbEnvMinMax.Items.AddRange(new object[] { "largest", "smallest" }); cbEnvMinMax.SelectedIndex = 0;
+            envelope = which.Put(new Columns(2, new Field("Where", cbEnvComponent, "", "", 50, 0), new Field("is", cbEnvMinMax, "", "", 24, 0)));
+
+            More more = Main.Put(new More("more options"));
+            Card extra = more.Inner.Put(new Card(null, null));
+            chkTransferSupports = extra.Put(new Tick("Keep the supports in the new model", "Untick to leave them out of the copy."));
+            chkTransferSupports.Checked = true;
+            txtMatchTolerance.Text = 1.0.ToString("0.0");
+            tolerance = extra.Put(new Field("Same node within", txtMatchTolerance, "mm", "A node this close is used; otherwise a new one is made", 130, 90));
+
+            Card picture = Side.Put(new Card("Reactions", null));
+            picture.Padding = new Padding(Kit.S(8), Kit.S(12), Kit.S(8), Kit.S(8));
+            picture.Put(new Field("Show", cbShow, "", "", 50, 0));
+            none = picture.Put(new Notice("", Tone.Warn));
+            view = picture.Put(new View3D(360));
+
+            btnTransfer = Ok; Ok.Click += BtnTransfer_Click; Ok.Text = "Transfer";
+            rbNewFile.Checked = true; rbLinear.Checked = true;
+            rbNewFile.CheckedChanged += delegate { txtFilePath.Text = rbNewFile.Checked ? newPath : existingPath; Changed(); };
+            foreach (Segment s in new[] { rbLinear, rbNonLinear, rbEnvelope }) s.CheckedChanged += delegate(object o, EventArgs e) { if (((Segment)o).Checked) Load3D(); };
+            cbEnvComponent.SelectedIndexChanged += delegate { Load3D(); }; cbEnvMinMax.SelectedIndexChanged += delegate { Load3D(); };
+            cbShow.SelectedIndexChanged += delegate { if (!loading) ShowCase(true); };
+            Load3D();
         }
 
-        /// <summary>Envelope component the user picked. Only meaningful when Result Type is "Envelopes".</summary>
-        public ENodalSupportForce SelectedEnvelopeComponent
+        private bool shown;
+        private ReactionTransferSettings Now()
         {
-            get
+            return new ReactionTransferSettings
             {
-                int i = cbEnvComponent.SelectedIndex;
-                return (i >= 0 && i < EnvComponents.Length) ? EnvComponents[i] : ENodalSupportForce.nsfRz;
-            }
-        }
-
-        /// <summary>Envelope Min/Max the user picked. Only meaningful when Result Type is "Envelopes".</summary>
-        public EMinMaxType SelectedEnvelopeMinMax
-        {
-            get
-            {
-                int i = cbEnvMinMax.SelectedIndex;
-                return (i >= 0 && i < EnvMinMaxTypes.Length) ? EnvMinMaxTypes[i] : EMinMaxType.mtMax;
-            }
-        }
-
-        /// <summary>How far from a reaction's coordinates an existing target node may sit and still count as the same point, in metres.</summary>
-        public double NodeMatchToleranceM { get; private set; }
-
-        public ReactionTransferForm()
-        {
-            InitializeComponent();
-        }
-
-        private void InitializeComponent()
-        {
-            Theme.Initialize(this);
-            this.Text = "Reaction Transfer";
-            // ClientSize rather than Size, so the button row is positioned against real client coordinates.
-            this.ClientSize = new Size(610, 520);
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
-            this.MaximizeBox = false;
-            this.MinimizeBox = false;
-            this.StartPosition = FormStartPosition.CenterParent;
-
-            int xPos = 20;
-            int yPos = 20;
-
-            // ---------------------------------------------------------------
-            // Target model
-            // ---------------------------------------------------------------
-            GroupBox gbTarget = new GroupBox() { Text = "Target Model", Location = new Point(xPos, yPos), Size = new Size(570, 128) };
-
-            rbNewFile = new RadioButton() { Text = "Create New File", Location = new Point(20, 20), AutoSize = true, Checked = true };
-            rbExistingFile = new RadioButton() { Text = "Modify Existing File", Location = new Point(170, 20), AutoSize = true };
-            rbNewFile.CheckedChanged += TargetMode_CheckedChanged;
-
-            txtFilePath = new TextBox() { Location = new Point(20, 46), Size = new Size(420, 24), ReadOnly = true };
-            btnBrowse = new Button() { Text = "Browse...", Location = new Point(450, 44), Size = new Size(75, 23) };
-            btnBrowse.Click += BtnBrowse_Click;
-
-            lblTargetNote = new Label()
-            {
-                Location = new Point(20, 72),
-                Size = new Size(530, 44),
-                ForeColor = SystemColors.GrayText
+                TargetFilePath = txtFilePath.Text, ModifyExistingFile = rbExistingFile.Checked, TransferSupports = chkTransferSupports.Checked,
+                ResultType = rbEnvelope.Checked ? 2 : rbNonLinear.Checked ? 1 : 0, NodeMatchToleranceM = 0.001,
+                EnvelopeComponent = EnvComponents[Math.Max(0, cbEnvComponent.SelectedIndex)], EnvelopeMinMax = cbEnvMinMax.SelectedIndex == 1 ? EMinMaxType.mtMin : EMinMaxType.mtMax
             };
-
-            gbTarget.Controls.AddRange(new Control[] { rbNewFile, rbExistingFile, txtFilePath, btnBrowse, lblTargetNote });
-            this.Controls.Add(gbTarget);
-            yPos += 140;
-
-            // ---------------------------------------------------------------
-            // Result type
-            // ---------------------------------------------------------------
-            GroupBox gbResultType = new GroupBox() { Text = "Result Type to Transfer", Location = new Point(xPos, yPos), Size = new Size(570, 150) };
-            Label lblResultType = new Label() { Text = "Type:", Location = new Point(20, 25), AutoSize = true };
-            cbResultType = new ComboBox() { Location = new Point(70, 22), Size = new Size(460, 24), DropDownStyle = ComboBoxStyle.DropDownList };
-            cbResultType.Items.AddRange(new string[] { "Linear Static (Individual Cases)", "Non-Linear Results", "Envelopes" });
-            cbResultType.SelectedIndex = 0; // Default to Linear Static
-            cbResultType.SelectedIndexChanged += CbResultType_SelectedIndexChanged;
-
-            Label lblEnvComponent = new Label() { Text = "Envelope of:", Location = new Point(20, 55), AutoSize = true };
-            cbEnvComponent = new ComboBox() { Location = new Point(115, 52), Size = new Size(90, 20), DropDownStyle = ComboBoxStyle.DropDownList };
-            cbEnvComponent.Items.AddRange(new string[] { "Rx", "Ry", "Rz", "Rxx", "Ryy", "Rzz" });
-            cbEnvComponent.SelectedIndex = 2; // Rz
-
-            Label lblEnvMinMax = new Label() { Text = "Min/Max:", Location = new Point(235, 55), AutoSize = true };
-            cbEnvMinMax = new ComboBox() { Location = new Point(305, 52), Size = new Size(90, 20), DropDownStyle = ComboBoxStyle.DropDownList };
-            cbEnvMinMax.Items.AddRange(new string[] { "Max", "Min" });
-            cbEnvMinMax.SelectedIndex = 0;
-
-            Label lblGravityWarn = new Label()
-            {
-                Text = "Note: Self-weight load cases cannot have loads added; reactions from them are skipped.\nEnvelope results are written to a load case named 'Transferred Reactions (Env)'.",
-                Location = new Point(20, 82),
-                AutoSize = false,
-                Size = new Size(530, 58),
-                ForeColor = Color.Firebrick
-            };
-
-            gbResultType.Controls.AddRange(new Control[] { lblResultType, cbResultType, lblEnvComponent, cbEnvComponent, lblEnvMinMax, cbEnvMinMax, lblGravityWarn });
-            this.Controls.Add(gbResultType);
-            yPos += 162;
-
-            UpdateEnvelopeControls();
-
-            // ---------------------------------------------------------------
-            // Options
-            // ---------------------------------------------------------------
-            GroupBox gbOptions = new GroupBox() { Text = "Options", Location = new Point(xPos, yPos), Size = new Size(570, 140) };
-
-            chkTransferSupports = new CheckBox() { Text = "Keep Existing Supports (new file only)", Location = new Point(20, 24), Checked = true, AutoSize = true };
-
-            lblMatchTolerance = new Label() { Text = "Node match tolerance (mm):", Location = new Point(20, 54), AutoSize = true };
-            txtMatchTolerance = new TextBox() { Text = "1.0", Location = new Point(230, 51), Size = new Size(70, 20) };
-
-            lblMatchNote = new Label()
-            {
-                Text = "Reactions are always applied as nodal point loads.",
-                Location = new Point(20, 80),
-                Size = new Size(530, 44),
-                ForeColor = SystemColors.GrayText
-            };
-
-            gbOptions.Controls.AddRange(new Control[] { chkTransferSupports, lblMatchTolerance, txtMatchTolerance, lblMatchNote });
-            this.Controls.Add(gbOptions);
-            yPos += 152;
-
-            // ---------------------------------------------------------------
-            // Action buttons
-            // ---------------------------------------------------------------
-            btnTransfer = new Button() { Text = "Transfer", Location = new Point(280, yPos), Size = new Size(80, 30), DialogResult = DialogResult.OK };
-            btnCancel = new Button() { Text = "Cancel", Location = new Point(370, yPos), Size = new Size(80, 30), DialogResult = DialogResult.Cancel };
-            btnTransfer.Click += BtnTransfer_Click;
-
-            this.Controls.Add(btnTransfer);
-            this.Controls.Add(btnCancel);
-
-            this.AcceptButton = btnTransfer;
-            this.CancelButton = btnCancel;
-
-            NodeMatchToleranceM = 0.001;
-            UpdateTargetModeControls();
-            Theme.Apply(this, "Reaction transfer", "Transfer selected support reactions to a new or existing model.");
         }
 
-        private void CbResultType_SelectedIndexChanged(object sender, EventArgs e)
+        private void Load3D()
         {
-            UpdateEnvelopeControls();
+            data = null; string problem = "";
+            if (preview != null) try { Cursor = Cursors.WaitCursor; data = preview(Now()); } catch (Exception ex) { problem = ex.Message; } finally { Cursor = Cursors.Default; }
+            loading = true;
+            string was = cbShow.Text; cbShow.Items.Clear();
+            if (data != null) foreach (string n in data.Cases) cbShow.Items.Add(n);
+            if (cbShow.Items.Count > 0) cbShow.SelectedIndex = Math.Max(0, cbShow.Items.IndexOf(was));
+            loading = false;
+            bool empty = cbShow.Items.Count == 0;
+            none.Set(problem.Length > 0 ? problem : "No reactions found. Run the analysis in AxisVM and select supports, or choose other results.", Tone.Warn);
+            Stack.Show(none, empty); Stack.Show(cbShow.Parent, !empty);
+            ShowCase(shown); shown = true;
+            Changed();
         }
 
-        /// <summary>The envelope component and Min/Max only apply to the "Envelopes" result type.</summary>
-        private void UpdateEnvelopeControls()
+        private void ShowCase(bool keepView)
         {
-            bool isEnvelope = cbResultType.SelectedIndex == 2;
-            cbEnvComponent.Enabled = isEnvelope;
-            cbEnvMinMax.Enabled = isEnvelope;
+            if (data == null) return;
+            data.Select(cbShow.SelectedIndex);
+            view.Show(data.Scene, keepView);
         }
 
-        private void TargetMode_CheckedChanged(object sender, EventArgs e)
-        {
-            // Path semantics differ per mode (save-as vs open), so a path chosen for one mode is not
-            // meaningful in the other.
-            txtFilePath.Text = string.Empty;
-            UpdateTargetModeControls();
-        }
-
-        /// <summary>
-        /// "Keep Existing Supports" only steers the trimming pass, which is exclusive to the new-file mode.
-        /// The coordinate tolerance is the opposite: it only matters when matching reactions onto the nodes
-        /// of a model that was never a copy of the source.
-        /// </summary>
-        private void UpdateTargetModeControls()
+        private void Changed()
         {
             bool existing = rbExistingFile.Checked;
-
-            chkTransferSupports.Enabled = !existing;
-            lblMatchTolerance.Enabled = existing;
-            txtMatchTolerance.Enabled = existing;
-
-            lblTargetNote.Text = existing
-                ? "The chosen model is backed up next to itself, then opened and added to. Nothing is deleted."
-                : "The current model is cloned to this path, then everything unselected is deleted from the clone.";
-
-            lblMatchNote.Text = existing
-                ? "Reactions are applied as nodal point loads. Existing nodes, load cases and load groups are reused when they match; missing ones are created."
-                : "Reactions are applied as nodal point loads.";
+            Stack.Show(envelope, rbEnvelope.Checked); Stack.Show(chkTransferSupports, !existing); Stack.Show(tolerance, existing);
+            int n = data == null ? 0 : data.Count;
+            Ok.Enabled = n > 0 || preview == null;
+            Ok.Text = "Transfer " + Kit.Count(n, "reaction", "reactions");
+            string name = txtFilePath.Text.Length > 0 ? Path.GetFileName(txtFilePath.Text) : "the file you choose";
+            Outcome = n == 0 && preview != null ? "There is nothing to transfer yet."
+                : existing ? "The loads are added to " + name + ", which then stays open. Nothing in it is deleted."
+                : "This model is saved, then " + name + " opens with your selection and the loads.";
         }
 
-        private void BtnBrowse_Click(object sender, EventArgs e)
+        private void Browse()
         {
-            if (rbNewFile.Checked)
+            string dir = ""; try { dir = Path.GetDirectoryName(sourceFile); } catch { }
+            using (FileDialog d = rbNewFile.Checked ? (FileDialog)new SaveFileDialog { Title = "Save the new model as", FileName = Path.GetFileNameWithoutExtension(sourceFile ?? "") + " reactions" } : new OpenFileDialog { Title = "Choose the model to add the loads to", CheckFileExists = true })
             {
-                using (SaveFileDialog sfd = new SaveFileDialog())
-                {
-                    sfd.Filter = "AxisVM Files (*.axs)|*.axs";
-                    sfd.Title = "Save New Target Model As";
-                    if (sfd.ShowDialog() == DialogResult.OK) txtFilePath.Text = sfd.FileName;
-                }
+                d.Filter = "AxisVM model (*.axs)|*.axs";
+                if (Directory.Exists(dir)) d.InitialDirectory = dir;
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                if (rbNewFile.Checked) newPath = d.FileName; else existingPath = d.FileName;
+                txtFilePath.Text = d.FileName;
             }
-            else
-            {
-                using (OpenFileDialog ofd = new OpenFileDialog())
-                {
-                    ofd.Filter = "AxisVM Files (*.axs)|*.axs";
-                    ofd.Title = "Select Existing Target Model";
-                    ofd.CheckFileExists = true;
-                    if (ofd.ShowDialog() == DialogResult.OK) txtFilePath.Text = ofd.FileName;
-                }
-            }
+            Changed();
         }
 
         private void BtnTransfer_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtFilePath.Text))
-            {
-                MessageBox.Show("Please specify a target file path.", "Validation Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                this.DialogResult = DialogResult.None;
-                return;
-            }
-
-            if (ModifyExistingFile)
+            if (string.IsNullOrWhiteSpace(txtFilePath.Text)) Browse();
+            if (string.IsNullOrWhiteSpace(txtFilePath.Text)) { Fail(txtFilePath, "Choose a file first."); return; }
+            if (ReactionTransferLogic.PathsMatch(txtFilePath.Text, sourceFile)) { Fail(txtFilePath, "That is the model that is open now. Choose another file."); return; }
+            ReactionTransferSettings s = Now();
+            if (s.ModifyExistingFile)
             {
                 double mm;
-                if (!double.TryParse(txtMatchTolerance.Text, out mm) || mm <= 0)
-                {
-                    MessageBox.Show("Please enter a positive node match tolerance in millimetres.", "Invalid Input", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    this.DialogResult = DialogResult.None;
-                    return;
-                }
-                NodeMatchToleranceM = mm / 1000.0;
+                if (!Kit.TryNumber(txtMatchTolerance.Text, out mm) || mm <= 0) { Fail(txtMatchTolerance, "Enter a distance above 0 mm."); return; }
+                s.NodeMatchToleranceM = mm / 1000.0;
             }
-            else
-            {
-                NodeMatchToleranceM = 0.001;
-            }
+            Settings = s;
+            DialogResult = DialogResult.OK;
+        }
+
+        /// <summary>A frame on supports, its reactions, and the model below that gets them as loads.</summary>
+        private static void Files(Graphics g, RectangleF r, bool fresh)
+        {
+            float cx = r.Width / 2;
+            using (Pen up = new Pen(Kit.Edge, 2.4f)) { g.DrawLine(up, cx - 34, 22, cx - 34, 4); g.DrawLine(up, cx - 35, 4, cx + 35, 4); g.DrawLine(up, cx + 34, 22, cx + 34, 4); }
+            using (Pen p = new Pen(Kit.Red, 2)) using (AdjustableArrowCap cap = new AdjustableArrowCap(3.5f, 3.5f)) { p.CustomEndCap = cap; g.DrawLine(p, cx - 34, 24, cx - 34, 39); g.DrawLine(p, cx + 34, 24, cx + 34, 39); }
+            using (Pen low = new Pen(Kit.Blue, 3) { DashStyle = fresh ? DashStyle.Dash : DashStyle.Solid }) { g.DrawLine(low, cx - 52, 42, cx + 52, 42); }
+            if (!fresh) using (Pen low = new Pen(Kit.Blue, 3)) { g.DrawLine(low, cx - 50, 42, cx - 50, 60); g.DrawLine(low, cx, 42, cx, 60); g.DrawLine(low, cx + 50, 42, cx + 50, 60); }
         }
     }
 }

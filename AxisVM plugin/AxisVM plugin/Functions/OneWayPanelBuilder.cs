@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using AxisVM;
@@ -430,6 +430,39 @@ namespace AxisVM_plugin.Functions
             foreach (RNode p in ContourLoop(model, segments)) corners.Add(new double[] { p.x, p.y, p.z });
             string err;
             return PlaneFrame.TryCreate(corners, out frame, out err) ? null : err;
+        }
+
+        internal sealed class SpanPreview
+        {
+            public List<RNode> Outline; public double[] Span; public double[] Centre; public double Length;
+            public List<int> Supports = new List<int>(), Beams = new List<int>(); public string Problem;
+        }
+
+        /// <summary>The span direction, the receiving lines and the edge beams of one boundary. Reads only.</summary>
+        internal static SpanPreview Preview(IAxisVMModel model, List<ResolvedLine> segments, OneWayPanelOptions opt)
+        {
+            SpanPreview r = new SpanPreview();
+            PlaneFrame frame;
+            r.Problem = ValidateBoundary(model, segments, opt, out frame);
+            if (r.Problem != null) return r;
+            r.Outline = ContourLoop(model, segments);
+            List<LogicalEdge> edges = EdgeChainBuilder.Build(model, segments, opt.AngleToleranceDeg, new List<string>(), frame), supports, beams;
+            if (edges.Count == 0) { r.Problem = "its sides could not be found"; return r; }
+            double angle = ComputeSpanAngle(edges, opt, frame);
+            ClassifyEdges(edges, angle, opt.AngleToleranceDeg, out supports, out beams);
+            r.Supports = FlattenSegmentIds(model, supports); r.Beams = FlattenSegmentIds(model, beams);
+            r.Span = frame.Direction(angle);
+            if (r.Supports.Count == 0) r.Problem = "no side runs across the span, so nothing would carry the load";
+            r.Centre = new double[3];
+            double min = double.MaxValue, max = double.MinValue;
+            foreach (RNode p in r.Outline)
+            {
+                r.Centre[0] += p.x / r.Outline.Count; r.Centre[1] += p.y / r.Outline.Count; r.Centre[2] += p.z / r.Outline.Count;
+                double t = p.x * r.Span[0] + p.y * r.Span[1] + p.z * r.Span[2];
+                min = Math.Min(min, t); max = Math.Max(max, t);
+            }
+            r.Length = max - min;
+            return r;
         }
 
         /// <summary>

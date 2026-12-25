@@ -210,12 +210,12 @@ namespace AxisVM_plugin.Core
                         return true;
                     }
                 }
-                notes.Add(job.Context + ": AxisVM rejected the member definition (check its material and section).");
+                Fail(job.Src, job.Context + ": AxisVM rejected the member definition (check its material and section).");
                 return false;
             }
             catch (Exception ex)
             {
-                notes.Add(string.Format("{0}: AxisVM rejected its element type ({1}).", job.Context, ex.Message));
+                Fail(job.Src, string.Format("{0}: AxisVM rejected its element type ({1}).", job.Context, ex.Message));
                 return false;
             }
         }
@@ -261,7 +261,7 @@ namespace AxisVM_plugin.Core
                 localXStartNode[s.Id] = s.CurveStartNode;
                 notes.Add(job.Context + ": AxisVM did not accept its eccentricity (a rib on a domain edge takes its offset from the domain); the local x orientation was set.");
             }
-            else if (wantsEcc) notes.Add(job.Context + ": its eccentricity / orientation could not be set.");
+            else if (wantsEcc) Fail(job.Src, job.Context + ": its eccentricity / orientation could not be set.");
             else if (orientRefused.Add(job.Src.Guid) && orientRefusedExample == null) orientRefusedExample = job.Context;
         }
 
@@ -329,7 +329,7 @@ namespace AxisVM_plugin.Core
                 try { model.Lines.Item[s.Id].Reference = refId; }
                 catch (Exception ex)
                 {
-                    notes.Add(string.Format("{0}: its reference vector could not be set ({1}).", job.Context, ex.Message));
+                    Fail(job.Src, string.Format("{0}: its reference vector could not be set ({1}).", job.Context, ex.Message));
                     return;
                 }
             }
@@ -358,9 +358,9 @@ namespace AxisVM_plugin.Core
 
             string e1 = null, e2 = null;
             if (spec.Start != null && !spec.Start.IsAllRigid && !SetEndRelease(first, true, spec.Start, out e1))
-                notes.Add(string.Format("{0}: its start release could not be set ({1}).", job.Context, e1));
+                Fail(job.Src, string.Format("{0}: its start release could not be set ({1}).", job.Context, e1));
             if (spec.End != null && !spec.End.IsAllRigid && !SetEndRelease(last, false, spec.End, out e2))
-                notes.Add(string.Format("{0}: its end release could not be set ({1}).", job.Context, e2));
+                Fail(job.Src, string.Format("{0}: its end release could not be set ({1}).", job.Context, e2));
         }
 
         /// <summary>
@@ -531,11 +531,11 @@ namespace AxisVM_plugin.Core
                     }
 
                     if (id > 0) stats.SupportsCreated++;
-                    else notes.Add(string.Format("{0}: AxisVM rejected the support (code {1}).", context, id));
+                    else Fail(p, string.Format("{0}: AxisVM rejected the support (code {1}).", context, id));
                 }
                 catch (Exception ex)
                 {
-                    notes.Add(string.Format("{0}: its support could not be created ({1}).", context, ex.Message));
+                    Fail(p, string.Format("{0}: its support could not be created ({1}).", context, ex.Message));
                 }
             }
 
@@ -568,7 +568,9 @@ namespace AxisVM_plugin.Core
                     {
                         // A beam or rib: an elastic foundation along it (translations only, in its local x, y, z).
                         LineRole applied;
-                        if (segmentRole.TryGetValue(s.Id, out applied) && (applied == LineRole.Beam || applied == LineRole.Rib))
+                        // A line this run did not type (a kept beam of another curve, in "only changes") has its type in the model.
+                        if (!segmentRole.TryGetValue(s.Id, out applied)) applied = ModelRole(s.Id);
+                        if ((applied == LineRole.Beam || applied == LineRole.Rib))
                         {
                             RStiffnessesXYZ kf = new RStiffnessesXYZ { x = k[0], y = k[1], z = k[2] };
                             RNonLinearityXYZ nlf = new RNonLinearityXYZ();
@@ -577,7 +579,7 @@ namespace AxisVM_plugin.Core
                                 ? model.LineSupports.AddBeamElasticFoundation(s.Id, ref kf, ref nlf, ref rsf)
                                 : model.LineSupports.AddRibElasticFoundation(s.Id, ref kf, ref nlf, ref rsf);
                             if (fid > 0) stats.LineSupportsCreated++;
-                            else { notes.Add(string.Format("{0}: AxisVM rejected the elastic foundation (code {1}).", job.Context, fid)); break; }
+                            else { Fail(job.Src, string.Format("{0}: AxisVM rejected the elastic foundation (code {1}).", job.Context, fid)); break; }
                             if (k[3] != 0 || k[4] != 0 || k[5] != 0) rotationsIgnored = true;
                             continue;
                         }
@@ -596,17 +598,25 @@ namespace AxisVM_plugin.Core
                         RResistances resist = new RResistances();
                         int id = model.LineSupports.AddEdgeGlobal(ref stiff, ref nonlin, ref resist, s.Id, 0, 0, domainId, 0);
                         if (id > 0) stats.LineSupportsCreated++;
-                        else { notes.Add(string.Format("{0}: AxisVM rejected the line support (code {1}).", job.Context, id)); break; }
+                        else { Fail(job.Src, string.Format("{0}: AxisVM rejected the line support (code {1}).", job.Context, id)); break; }
                     }
                     catch (Exception ex)
                     {
-                        notes.Add(string.Format("{0}: its line support could not be created ({1}).", job.Context, ex.Message));
+                        Fail(job.Src, string.Format("{0}: its line support could not be created ({1}).", job.Context, ex.Message));
                         break;
                     }
                 }
                 if (rotationsIgnored)
                     notes.Add(job.Context + ": an elastic foundation along a beam or rib takes the three translations only - the rotational stiffnesses of Ax_Support were ignored.");
             }
+        }
+
+        /// <summary>Beam or Rib when the model's line already is one, otherwise None.</summary>
+        private LineRole ModelRole(int lineId)
+        {
+            RLineAttr a;
+            if (!LinkState.TryLineAttr(model, lineId, out a)) return LineRole.None;
+            return a.LineType == ELineType.ltBeam ? LineRole.Beam : a.LineType == ELineType.ltRib ? LineRole.Rib : LineRole.None;
         }
 
         /// <summary>The domain (not a load panel) that has this line on its outer boundary or around a hole, or 0.</summary>
@@ -940,6 +950,7 @@ namespace AxisVM_plugin.Core
 
                     foreach (int lineId in shared)
                         if (AddEdgeHinge(lineId, s.DomainId, k, job.Context)) { stats.HingesCreated++; made++; }
+                        else stats.Incomplete.Add(job.Src.Guid);
                 }
 
                 if (made == 0)

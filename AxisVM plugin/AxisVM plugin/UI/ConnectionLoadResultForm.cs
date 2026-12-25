@@ -7,6 +7,7 @@ using System.Text;
 using System.Windows.Forms;
 using AxisVM_plugin.Core;
 using AxisVM_plugin.Functions;
+using Nextra.Ui;
 
 namespace AxisVM_plugin.UI
 {
@@ -21,18 +22,20 @@ namespace AxisVM_plugin.UI
     /// The panel on the right switches the coordinate system / custom angles: every table is recomputed from the
     /// loads already read (no new AxisVM call), and the axis triad on the model follows when it is shown.
     /// </summary>
-    public class ConnectionLoadResultForm : Form
+    internal class ConnectionLoadResultForm : KitForm
     {
         private readonly ExtractionResult result;
         private readonly Action<IEnumerable<int>, IEnumerable<int>> selectInModel; // (nodes, lines)
-        private readonly Func<LoadSystem, CustomAxes, string> showAxes;            // null = no model to draw on
+        private readonly Func<ForceAxes, CustomAxes, string> showAxes;            // null = no model to draw on
         private readonly Action hideAxes;
         private bool axesShown;
 
-        private TabControl tabs;
-        private ComboBox cmbAxes;
-        private AxisRotationEditor editor;
-        private Button btnShowAxes;
+        private KitTabs tabs;
+        private AxesPicker axes;
+        private KitButton btnShowAxes;
+        private Segment radForces, radMoments;
+        private Words rowTitle;
+        private View3D view;
         private readonly Timer recomputeTimer = new Timer { Interval = 300 };
 
         /// <summary>What a tab shows: its grid (null for Checks) and the text it copies.</summary>
@@ -44,8 +47,8 @@ namespace AxisVM_plugin.UI
         private readonly Dictionary<TabPage, TabContent> content = new Dictionary<TabPage, TabContent>();
 
         // Highlight colours: governing over all ends, and rows that are critical for their own end
-        private static readonly Color OverallColour = Color.FromArgb(255, 230, 160);
-        private static readonly Color CriticalColour = Color.FromArgb(255, 248, 210);
+        private static readonly Color OverallColour = Color.FromArgb(0xFF, 0xF1, 0xCC);
+        private static readonly Color CriticalColour = Color.FromArgb(0xFF, 0xFA, 0xEC);
 
         // Column layout of the critical tables (Summary, component tabs, critical export)
         private const int ColValue = 8;        // the critical value
@@ -55,7 +58,8 @@ namespace AxisVM_plugin.UI
             : this(result, selectInModel, null, null, false) { }
 
         public ConnectionLoadResultForm(ExtractionResult result, Action<IEnumerable<int>, IEnumerable<int>> selectInModel,
-            Func<LoadSystem, CustomAxes, string> showAxes, Action hideAxes, bool axesShown)
+            Func<ForceAxes, CustomAxes, string> showAxes, Action hideAxes, bool axesShown)
+            : base(ModelScene.Icon("ConnectionLoadExtractor"), "Connection loads", "The governing loads of every member end, with the other five components that act at the same time.", 0, 0)
         {
             this.result = result;
             this.selectInModel = selectInModel;
@@ -74,66 +78,100 @@ namespace AxisVM_plugin.UI
 
         private void InitializeComponent()
         {
-            Theme.Initialize(this);
-            Text = "Connection Loads - " + result.AxesText;
-            ClientSize = new Size(1250, 600);
-            StartPosition = FormStartPosition.CenterParent;
-            MinimumSize = new Size(900, 520);
-            MinimizeBox = false;
+            // Top: the connection in 3D with the loads of the chosen row, and beside it the axes. Below: the tables.
+            SplitContainer split = new SplitContainer { Orientation = Orientation.Horizontal, BackColor = Kit.Line, SplitterWidth = Kit.S(5) };
+            FillWith(split, new Size(1240, 800));
+            Stack.Show(Ok, false); Cancel.Text = "Close";
+            MinimumSize = new Size(Kit.S(900), Kit.S(560));
+            split.Panel1.BackColor = split.Panel2.BackColor = Kit.Paper;
+            split.SplitterDistance = split.Height * 52 / 100;
 
-            // Tables on the left, the axes panel on the right; one container so the themed layout fills it
-            Panel main = new Panel { Location = new Point(8, 8), Size = new Size(1234, 500) };
-            tabs = new TabControl { Dock = DockStyle.Fill };
-            Panel side = new Panel { Dock = DockStyle.Right, Width = 344, Padding = new Padding(12, 4, 4, 4) };
-            Label lblAxes = new Label { Text = "Coordinate system (tables update straight away):", Location = new Point(12, 4), AutoSize = true };
-            cmbAxes = new ComboBox { Location = new Point(12, 26), Size = new Size(324, 24), DropDownStyle = ComboBoxStyle.DropDownList };
-            cmbAxes.Items.AddRange(new object[] { "Local (N, Vy, Vz, Tx, My, Mz)", "Global (Fx, Fy, Fz, Mx, My, Mz)", "Custom: rotated global (Fx', Fy', Fz', ...)" });
-            cmbAxes.SelectedIndex = result.Axes == LoadSystem.Local ? 0 : result.Axes == LoadSystem.Custom ? 2 : 1;
-            editor = new AxisRotationEditor(324, 300) { Location = new Point(12, 60), Value = result.Custom };
-            editor.SetSystem(result.Axes, FirstLocalFrame());
-            side.Controls.AddRange(new Control[] { lblAxes, cmbAxes, editor });
-            main.Controls.Add(tabs);
-            main.Controls.Add(side);
-            tabs.BringToFront(); // the Fill control docks last, after the side panel took its width
+            tabs = new KitTabs();
+            tabs.SelectedIndexChanged += delegate { ShowRow(); };
+            split.Panel2.Padding = new Padding(Kit.S(12), Kit.S(4), Kit.S(12), 0);
+            split.Panel2.Controls.Add(tabs);
 
-            cmbAxes.SelectedIndexChanged += delegate { AxesChanged(); };
-            editor.ValueChanged += delegate { AxesChanged(); };
+            view = new View3D(300) { Dock = DockStyle.Fill };
+            view.Picked += delegate(int line) { PickLine(line); };
+            Stack side = new Stack { Dock = DockStyle.Right, Width = Kit.S(330), Padding = new Padding(Kit.S(16), Kit.S(14), Kit.S(16), 0), BackColor = Kit.Paper };
+            rowTitle = side.Put(new Words("", Kit.Text(14f, true), Kit.Ink));
+            radForces = new Segment("Forces") { Checked = true }; radMoments = new Segment("Moments");
+            side.Put(new Columns(2, radForces, radMoments));
+            radForces.CheckedChanged += delegate { ShowRow(); };
+            side.Put(new Words("Directions", Kit.Strong, Kit.Ink));
+            axes = side.Put(new AxesPicker());
+            axes.Set(result.Axes, result.Custom);
+            axes.Changed += delegate { recomputeTimer.Stop(); if (axes.Valid) recomputeTimer.Start(); };
+            btnShowAxes = new KitButton("Show in AxisVM", Look.Quiet) { Enabled = showAxes != null };
+            btnShowAxes.Click += delegate { ToggleAxes(); };
+            side.Put(new ButtonRow(btnShowAxes));
+            split.Panel1.Controls.Add(view); split.Panel1.Controls.Add(side); view.BringToFront();
             recomputeTimer.Tick += delegate { recomputeTimer.Stop(); ApplyAxes(); };
 
             BuildTabs();
 
-            // Buttons along the bottom
-            Button btnExportAll = MakeButton("Export all (CSV)", 8, 150);
-            btnExportAll.Click += delegate { FlushAxes(); SaveCsv("ConnectionLoads_all.csv", WithAxes(AllHeader()), WithAxes(AllRows())); };
-            Button btnExportCrit = MakeButton("Export critical (CSV)", 164, 150);
-            btnExportCrit.Click += delegate { FlushAxes(); SaveCsv("ConnectionLoads_critical.csv", WithAxes(CriticalHeader()), WithAxes(CriticalRows(result.Critical))); };
-            Button btnCopy = MakeButton("Copy tab (TSV)", 320, 130);
-            btnCopy.Click += delegate { FlushAxes(); CopyActiveTab(); };
-            Button btnSelect = MakeButton("Select in model", 456, 130);
-            btnSelect.Click += delegate { SelectFromActiveTab(); };
-            btnShowAxes = MakeButton("Show axes in model", 592, 150);
-            btnShowAxes.Enabled = showAxes != null;
-            btnShowAxes.Click += delegate { ToggleAxes(); };
+            AddButton("Export all", delegate { FlushAxes(); SaveCsv("Connection loads all.csv", WithAxes(AllHeader()), WithAxes(AllRows())); });
+            AddButton("Export governing", delegate { FlushAxes(); SaveCsv("Connection loads governing.csv", WithAxes(CriticalHeader()), WithAxes(CriticalRows(result.Critical))); });
+            AddButton("Copy table", delegate { FlushAxes(); CopyActiveTab(); });
+            AddButton("Select in AxisVM", delegate { SelectFromActiveTab(); });
+            Chip = Kit.Count(result.Ends.Count, "member end", "member ends");
+            Outcome = "Loads are what each member puts on the node. Click a row or a member to see it.";
 
-            Label lblHint = new Label
-            {
-                Text = "Select in model: the highlighted grid rows, or every target node and line if no row is highlighted.",
-                Location = new Point(750, 522),
-                Size = new Size(400, 30),
-                ForeColor = SystemColors.GrayText,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
-            };
-
-            // The window is modeless: a button's DialogResult only closes MODAL forms, so close explicitly
-            Button btnClose = new Button { Text = "Close", Location = new Point(1162, 520), Size = new Size(80, 27), Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
-            btnClose.Click += delegate { Close(); };
-
-            // Esc closes too (handled here because AxisVM's message loop does not do dialog-key processing)
-            KeyPreview = true;
+            // The window is modeless: a button's DialogResult only closes MODAL forms, so close explicitly.
+            // Esc closes too (handled here because AxisVM's message loop does not do dialog-key processing).
+            Cancel.Click += delegate { Close(); };
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+            Shown += delegate { ShowRow(); };
+        }
 
-            Controls.AddRange(new Control[] { main, btnExportAll, btnExportCrit, btnCopy, btnSelect, btnShowAxes, lblHint, btnClose });
-            Theme.ApplyResults(this, "Connection loads", "Summary, six critical components and all results. Switch or rotate the axes on the right; export CSV or select rows in the model.");
+        private void AddButton(string text, Action click)
+        {
+            KitButton b = new KitButton(text, Look.Quiet);
+            b.Click += delegate { click(); };
+            AddFooterButton(b);
+        }
+
+        // ------------------------------------------------------------------
+        // 3D: the row the user looks at
+        // ------------------------------------------------------------------
+
+        private DataGridView ActiveGrid
+        {
+            get { TabContent tc; return tabs.SelectedTab != null && content.TryGetValue(tabs.SelectedTab, out tc) ? tc.Grid : null; }
+        }
+
+        private void PickLine(int line)
+        {
+            DataGridView grid = ActiveGrid;
+            if (grid == null) return;
+            foreach (DataGridViewRow r in grid.Rows)
+            {
+                EndLoadRow row = r.Tag as EndLoadRow;
+                if (row == null || row.End.LineId != line) continue;
+                grid.ClearSelection(); r.Selected = true; KitGrid.Reveal(r);
+                return;
+            }
+        }
+
+        private bool sceneShown;
+        /// <summary>Arrows for the highlighted row, or for the first one of the table.</summary>
+        private void ShowRow()
+        {
+            if (view == null || IsDisposed) return;
+            DataGridView grid = ActiveGrid; EndLoadRow row = null;
+            if (grid != null)
+            {
+                foreach (DataGridViewRow r in grid.SelectedRows) if (r.Tag is EndLoadRow) row = (EndLoadRow)r.Tag;
+                if (row == null) foreach (DataGridViewRow r in grid.Rows) if (r.Tag is EndLoadRow) { row = (EndLoadRow)r.Tag; break; }
+            }
+            Scene3 scene = ConnectionScene.Members(result.Ends);
+            if (row != null)
+            {
+                rowTitle.Text = "Node " + row.End.NodeId + ", line " + row.End.LineId + "\n" + row.ComboName;
+                ConnectionScene.AddLoads(scene, row, result.Axes, result.Custom, radMoments.Checked);
+                foreach (Bar3 b in scene.Bars) if (b.Id == row.End.LineId) b.Colour = Scene3.Dark;
+            }
+            view.Show(scene, sceneShown); sceneShown = true;
         }
 
         /// <summary>(Re)fills every tab for the current axes, keeping the tab the user is on.</summary>
@@ -161,7 +199,7 @@ namespace AxisVM_plugin.UI
             DataGridView gridAll = MakeGrid();
             Fill(gridAll, AllHeader(), AllRows(), 5, 10);
             StyleAll(gridAll);
-            AddTab("All (" + result.All.Count + " rows)", gridAll,
+            AddTab("All rows (" + result.All.Count + ")", gridAll,
                 () => ConnectionLoadMath.ToDelimited(AllHeader(), AllRows(), '\t', false));
 
             // Checks as plain text so they can be read and copied in full
@@ -173,10 +211,10 @@ namespace AxisVM_plugin.UI
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Both,
                 WordWrap = true,
-                Font = new Font(FontFamily.GenericMonospace, 9f),
+                BorderStyle = BorderStyle.None, BackColor = Kit.Paper, Font = Kit.Body,
                 Text = string.Join(Environment.NewLine + Environment.NewLine, result.Checks)
             };
-            TabPage pChecks = new TabPage(warnings > 0 ? "Checks (" + warnings + " ⚠)" : "Checks ✔");
+            TabPage pChecks = new TabPage(warnings > 0 ? "Checks (" + warnings + " to look at)" : "Checks");
             pChecks.Controls.Add(txtChecks);
             tabs.TabPages.Add(pChecks);
             content[pChecks] = new TabContent { Grid = null, CopyText = () => string.Join(Environment.NewLine, result.Checks) };
@@ -188,19 +226,6 @@ namespace AxisVM_plugin.UI
         // ------------------------------------------------------------------
         // Axes: switch / rotate, and the triad on the model
         // ------------------------------------------------------------------
-
-        private LoadSystem SelectedSystem
-        {
-            get { return cmbAxes.SelectedIndex == 0 ? LoadSystem.Local : cmbAxes.SelectedIndex == 2 ? LoadSystem.Custom : LoadSystem.Global; }
-        }
-
-        /// <summary>The preview follows at once; the tables (and the model triad) after a short pause, so typing stays smooth.</summary>
-        private void AxesChanged()
-        {
-            editor.SetSystem(SelectedSystem, FirstLocalFrame());
-            recomputeTimer.Stop();
-            recomputeTimer.Start();
-        }
 
         /// <summary>Applies a pending axes change now, so an export or copy never mixes two systems.</summary>
         private void FlushAxes()
@@ -215,10 +240,9 @@ namespace AxisVM_plugin.UI
             Cursor = Cursors.WaitCursor;
             try
             {
-                ConnectionLoadExtractorFunction.Recompute(result, SelectedSystem, editor.Value);
-                Text = "Connection Loads - " + result.AxesText;
+                ConnectionLoadExtractorFunction.Recompute(result, axes.System, axes.Custom);
                 BuildTabs();
-                Theme.Restyle(tabs);
+                ShowRow();
             }
             finally { Cursor = Cursors.Default; }
             if (axesShown) DrawAxes();
@@ -230,21 +254,19 @@ namespace AxisVM_plugin.UI
             {
                 hideAxes();
                 axesShown = false;
-                btnShowAxes.Text = "Show axes in model";
+                btnShowAxes.Text = "Show in AxisVM";
                 return;
             }
             axesShown = true;
-            btnShowAxes.Text = "Hide axes in model";
+            btnShowAxes.Text = "Hide in AxisVM";
             DrawAxes();
         }
 
         private void DrawAxes()
         {
             string error = showAxes(result.Axes, result.Custom);
-            if (error != null) MessageBox.Show(error, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (error != null) Kit.Say(this, ModelScene.Icon("ConnectionLoadExtractor"), Text, "The axes could not be drawn", error, Tone.Warn);
         }
-
-        private LocalFrame FirstLocalFrame() { return result.Ends.Count > 0 ? result.Ends[0].Frame : null; }
 
         /// <summary>Exports name the axes in a last column, so a saved file can never be misread.</summary>
         private List<string> WithAxes(List<string> header) { return header.Concat(new[] { "Axes" }).ToList(); }
@@ -276,6 +298,8 @@ namespace AxisVM_plugin.UI
             TabPage page = new TabPage(title);
             page.Controls.Add(grid);
             tabs.TabPages.Add(page);
+            grid.ClearSelection();
+            grid.SelectionChanged += delegate { ShowRow(); };
             content[page] = new TabContent { Grid = grid, CopyText = copyText };
         }
 
@@ -326,7 +350,7 @@ namespace AxisVM_plugin.UI
                 List<string> row = new List<string>
                 {
                     names[cr.Component],
-                    cr.Kind == CriticalKind.MaxPositive ? "Max +" : "Min −",
+                    cr.Kind == CriticalKind.MaxPositive ? "Largest" : "Smallest",
                     cr.End == null ? "All ends" : "Member end",
                     r.End.NodeId.ToString(), r.End.LineId.ToString(), r.End.MemberId.ToString(), r.End.EndLabel, r.ComboName,
                     ConnectionLoadMath.Num(v[cr.Component])
@@ -343,7 +367,7 @@ namespace AxisVM_plugin.UI
 
         private static DataGridView MakeGrid()
         {
-            return new DataGridView
+            return KitGrid.Style(new DataGridView
             {
                 Dock = DockStyle.Fill,
                 ReadOnly = true,
@@ -353,7 +377,7 @@ namespace AxisVM_plugin.UI
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells,
                 ClipboardCopyMode = DataGridViewClipboardCopyMode.EnableAlwaysIncludeHeaderText
-            };
+            });
         }
 
         /// <summary>Puts a header and string rows into a grid; columns firstNum..lastNum are right-aligned numbers.</summary>
@@ -376,13 +400,13 @@ namespace AxisVM_plugin.UI
         /// </summary>
         private static void StyleCritical(DataGridView grid, List<CriticalRow> rows)
         {
-            Font bold = new Font(grid.Font, FontStyle.Bold);
+            Font bold = Kit.Strong;
             for (int i = 0; i < rows.Count; i++)
             {
                 DataGridViewRow row = grid.Rows[i];
                 row.Tag = rows[i].Row; // used by "Select in model"
                 if (rows[i].End == null) row.DefaultCellStyle.BackColor = OverallColour;
-                if (!rows[i].SignMatches) row.DefaultCellStyle.ForeColor = SystemColors.GrayText;
+                if (!rows[i].SignMatches) row.DefaultCellStyle.ForeColor = Kit.Edge;
                 row.Cells[ColFirstComp + rows[i].Component].Style.Font = bold;
             }
             grid.Columns[ColValue].DefaultCellStyle.Font = bold;
@@ -402,11 +426,6 @@ namespace AxisVM_plugin.UI
             }
         }
 
-        private Button MakeButton(string text, int x, int width)
-        {
-            return new Button { Text = text, Location = new Point(x, 520), Size = new Size(width, 27), Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
-        }
-
         // ------------------------------------------------------------------
         // Actions
         // ------------------------------------------------------------------
@@ -424,7 +443,7 @@ namespace AxisVM_plugin.UI
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Could not write the file: " + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Kit.Say(this, ModelScene.Icon("ConnectionLoadExtractor"), Text, "The file could not be written", ex.Message, Tone.Bad);
                 }
             }
         }

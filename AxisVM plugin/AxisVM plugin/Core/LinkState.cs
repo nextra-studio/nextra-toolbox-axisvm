@@ -19,6 +19,7 @@ namespace AxisVM_plugin.Core
     ///                  domains, "geometry" for nodes. "Send to Rhino" compares against it field by field, so only
     ///                  what was changed in AxisVM goes back - never what AxisVM normalised on import (a Beam
     ///                  on a slab edge that became a Rib, a substituted section).
+    ///   RhinoLines, RhinoPiece - see "Marks that survive a mesh" below.
     /// </summary>
     public static class LinkState
     {
@@ -255,7 +256,10 @@ namespace AxisVM_plugin.Core
         /// The middle of an arc line, from its own centre, normal and sweep (IAxisVMLine.GetMidPoint returns
         /// (0,0,0) for arcs in AxisVM 18 r1o). Null when it cannot be read.
         /// </summary>
-        public static double[] ArcMid(IAxisVMModel model, int lineId)
+        public static double[] ArcMid(IAxisVMModel model, int lineId) { return ArcPoint(model, lineId, 0.5); }
+
+        /// <summary>The point at a share (0 = start, 1 = end) of an arc line. Null when it cannot be read.</summary>
+        public static double[] ArcPoint(IAxisVMModel model, int lineId, double share)
         {
             try
             {
@@ -271,9 +275,9 @@ namespace AxisVM_plugin.Core
                 if (len < 1e-12) return null;
                 n = new[] { n[0] / len, n[1] / len, n[2] / len };
 
-                // Rodrigues: the start point turned by half the sweep about n.
+                // Rodrigues: the start point turned by that share of the sweep about n.
                 double[] v = { start[0] - c[0], start[1] - c[1], start[2] - c[2] };
-                double half = g.CircleArc.Alfa / 2.0, cos = Math.Cos(half), sin = Math.Sin(half);
+                double turn = g.CircleArc.Alfa * share, cos = Math.Cos(turn), sin = Math.Sin(turn);
                 double[] nv = { n[1] * v[2] - n[2] * v[1], n[2] * v[0] - n[0] * v[2], n[0] * v[1] - n[1] * v[0] };
                 double nd = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
                 return new[]
@@ -378,19 +382,37 @@ namespace AxisVM_plugin.Core
             return EndPair(p[0], p[1]) + rest;
         }
 
-        /// <summary>The sorted end-point pairs of some lines: the shape of a domain or load panel outline, order independent.</summary>
+        /// <summary>
+        /// The sorted end-point pairs of some lines: the shape of a domain or load panel outline, order independent. The
+        /// pieces a mesh made of one line are that line.
+        /// </summary>
         public static string SegmentsState(IAxisVMModel model, List<int> lines)
         {
             List<string> segs = new List<string>();
-            foreach (int l in lines)
+            foreach (int[] n in JoinedEnds(model, lines))
             {
-                int[] n = LineNodes(model, l);
-                if (n == null) continue;
                 string a = F(NodeXyz(model, n[0])), b = F(NodeXyz(model, n[1]));
                 segs.Add(string.CompareOrdinal(a, b) < 0 ? a + ">" + b : b + ">" + a);
             }
             segs.Sort(StringComparer.Ordinal);
             return string.Join(";", segs);
+        }
+
+        /// <summary>
+        /// The lines on the contours and openings of the domains that came from Rhino. Meshing splits such an edge, and the new
+        /// pieces carry no mark; a load panel along that edge is still Rhino's own.
+        /// </summary>
+        public static HashSet<int> EdgesOfLinkedDomains(IAxisVMModel model, Func<int, bool> linked)
+        {
+            HashSet<int> edges = new HashSet<int>();
+            int n; try { n = model.Domains.Count; } catch { return edges; }
+            for (int i = 1; i <= n; i++)
+            {
+                if (!linked(i)) continue;
+                edges.UnionWith(ContourLines(model, i));
+                foreach (List<int> hole in HoleLines(model, i)) edges.UnionWith(hole);
+            }
+            return edges;
         }
 
         /// <summary>The corners of a load panel drawn as a free polygon (no lines behind it), in order; null when unreadable.</summary>
@@ -438,6 +460,347 @@ namespace AxisVM_plugin.Core
             return string.Join("|", segs, SurfaceTypeName(s.SurfaceType),
                 s.Thickness.ToString("0.######", CultureInfo.InvariantCulture), MaterialName(model, s.MaterialId));
         }
+
+        // ==================================================================
+        // Marks that survive a mesh
+        // ==================================================================
+        // AxisVM replaces a line by new ones when a mesh (or another element's node) cuts it, and joins them again into yet
+        // another line when the mesh is deleted. The new lines carry no attachments: the beam on a slab edge would look
+        // deleted, with new ones in its place. The end nodes stay. So each marked line is also written down on its two end
+        // nodes (RhinoLines), and RestoreMarks gives the marks back to the lines that now lie between them. RhinoPiece, on
+        // the line, says which record it belongs to and how many pieces there were: "id|count".
+
+        private const string RecordsName = "RhinoLines", PieceName = "RhinoPiece";
+        private static readonly string[] Marks = { Guid, Link, Adopted, State, "RhinoExtras", "RhinoLoads", "RhinoPanel" };
+        private const double OnLineTol = 5e-4;
+
+        private sealed class LineRecord
+        {
+            public string Id;
+            public int A, B;
+            public string[] Values = new string[Marks.Length];
+        }
+
+        private static string Pack(LineRecord r)
+        {
+            string[] f = new string[Marks.Length + 1];
+            f[0] = r.Id;
+            for (int i = 0; i < Marks.Length; i++) f[i + 1] = r.Values[i] == null ? "" : "=" + r.Values[i];
+            return string.Join("\u001f", f);
+        }
+
+        /// <summary>The records whose two end nodes are both still there, by id.</summary>
+        private static Dictionary<string, LineRecord> ReadRecords(AxisVMAttachments na, int nodes)
+        {
+            Dictionary<string, LineRecord> all = new Dictionary<string, LineRecord>();
+            for (int i = 1; i <= nodes; i++)
+            {
+                string text = Read(na, RecordsName, i);
+                if (string.IsNullOrEmpty(text)) continue;
+                foreach (string rec in text.Split('\u001e'))
+                {
+                    string[] f = rec.Split('\u001f');
+                    if (f.Length != Marks.Length + 1) continue;
+                    LineRecord r;
+                    if (all.TryGetValue(f[0], out r)) { r.B = i; continue; }
+                    r = new LineRecord { Id = f[0], A = i };
+                    for (int k = 0; k < Marks.Length; k++) r.Values[k] = f[k + 1].Length == 0 ? null : f[k + 1].Substring(1);
+                    all[r.Id] = r;
+                }
+            }
+            foreach (string id in new List<string>(all.Keys)) if (all[id].B == 0) all.Remove(id);
+            return all;
+        }
+
+        private static string PieceOf(AxisVMAttachments la, int line, out int count)
+        {
+            count = 1;
+            string t = Read(la, PieceName, line);
+            if (string.IsNullOrEmpty(t)) return null;
+            int bar = t.IndexOf('|');
+            if (bar < 0 || !int.TryParse(t.Substring(bar + 1), out count)) { count = 1; return bar < 0 ? t : t.Substring(0, bar); }
+            return t.Substring(0, bar);
+        }
+
+        /// <summary>
+        /// How many lines the link built these from: the pieces a mesh made of one line count as one, and as none when some
+        /// of them are gone (so the number differs from the one the last load wrote down).
+        /// </summary>
+        public static int BuiltCount(AxisVMAttachments la, List<int> lines)
+        {
+            int n = 0;
+            Dictionary<string, int> left = new Dictionary<string, int>();
+            foreach (int l in lines)
+            {
+                int count;
+                string id = PieceOf(la, l, out count);
+                if (id == null || count <= 1) { n++; continue; }
+                int rest;
+                left[id] = (left.TryGetValue(id, out rest) ? rest : count) - 1;
+            }
+            foreach (int rest in left.Values) if (rest == 0) n++;
+            return n;
+        }
+
+        /// <summary>The end nodes of these lines; the pieces of one line, when all are there and none was moved, give one pair.</summary>
+        private static List<int[]> JoinedEnds(IAxisVMModel model, List<int> lines)
+        {
+            List<int[]> res = new List<int[]>();
+            Dictionary<string, List<int>> pieces = new Dictionary<string, List<int>>();
+            Dictionary<string, int> counts = new Dictionary<string, int>();
+            AxisVMAttachments la = null;
+            try { la = model.Lines.Attachments; } catch { }
+            foreach (int l in lines)
+            {
+                int count;
+                string id = PieceOf(la, l, out count);
+                int[] n = LineNodes(model, l);
+                if (n == null) continue;
+                if (id == null || count <= 1) { res.Add(n); continue; }
+                List<int> list;
+                if (!pieces.TryGetValue(id, out list)) { list = new List<int>(); pieces[id] = list; }
+                list.Add(l);
+                counts[id] = count;
+            }
+            foreach (KeyValuePair<string, List<int>> kv in pieces)
+            {
+                HashSet<int> ends = new HashSet<int>();   // the nodes only one piece ends on
+                bool whole = kv.Value.Count == counts[kv.Key];
+                foreach (int l in kv.Value)
+                {
+                    string then = Read(la, State, l);
+                    whole = whole && then != null && LineGeom(then.Split('|')[0]) == LineGeom(LineState(model, l).Split('|')[0]);
+                    foreach (int n in LineNodes(model, l)) if (!ends.Add(Math.Abs(n))) ends.Remove(Math.Abs(n));
+                }
+                if (whole && ends.Count == 2) res.Add(new List<int>(ends).ToArray());
+                else foreach (int l in kv.Value) res.Add(LineNodes(model, l));
+            }
+            return res;
+        }
+
+        /// <summary>Writes every marked line down on its two end nodes. After each load and send.</summary>
+        public static void RememberLines(IAxisVMModel model)
+        {
+            BeginCache(model);
+            try
+            {
+                AxisVMAttachments la = model.Lines.Attachments, na = model.Nodes.Attachments;
+                int nodes = model.Nodes.Count, lines = model.Lines.Count;
+                Dictionary<string, LineRecord> old = ReadRecords(na, nodes);
+                Dictionary<string, LineRecord> now = new Dictionary<string, LineRecord>();
+                for (int l = 1; l <= lines; l++)
+                {
+                    if (Read(la, Guid, l) == null && Read(la, Link, l) == null) continue;
+                    int[] ends = LineNodes(model, l);
+                    if (ends == null) continue;
+                    int count;
+                    string id = PieceOf(la, l, out count);
+                    LineRecord r, was;
+                    if (id != null && now.TryGetValue(id, out r))
+                    {
+                        if (count <= 1) id = null;   // a copy of a line, made in AxisVM with its marks
+                        else
+                        {
+                            // An id only some of the pieces have (an edge hinge along a part) is not the whole line's.
+                            List<string> here = Guids(la, l), all = SplitGuids(r.Values[0]);
+                            all.RemoveAll(g => !here.Contains(g));
+                            r.Values[0] = string.Join(";", all);
+                            continue;
+                        }
+                    }
+                    bool piece = id != null && count > 1 && old.TryGetValue(id, out was);
+                    if (id == null || (count > 1 && !piece))
+                    {
+                        id = System.Guid.NewGuid().ToString("N").Substring(0, 12);
+                        Write(la, PieceName, l, id + "|1");
+                    }
+                    r = new LineRecord { Id = id, A = Math.Abs(ends[0]), B = Math.Abs(ends[1]) };
+                    for (int k = 0; k < Marks.Length; k++) r.Values[k] = Read(la, Marks[k], l);
+                    if (r.Values[3] == null) r.Values[3] = LineState(model, l);   // a slab edge: its pieces need the shape too
+                    if (piece)
+                    {
+                        was = old[id];
+                        r.A = was.A; r.B = was.B;
+                        // The piece's own geometry is not the line's.
+                        string s = was.Values[3], t = r.Values[3];
+                        if (s != null && t != null && s.IndexOf('|') >= 0 && t.IndexOf('|') >= 0)
+                            r.Values[3] = s.Substring(0, s.IndexOf('|')) + t.Substring(t.IndexOf('|'));
+                    }
+                    now[id] = r;
+                }
+
+                Dictionary<int, List<string>> byNode = new Dictionary<int, List<string>>();
+                foreach (LineRecord r in now.Values)
+                    foreach (int n in new[] { r.A, r.B })
+                    {
+                        List<string> list;
+                        if (!byNode.TryGetValue(n, out list)) { list = new List<string>(); byNode[n] = list; }
+                        list.Add(Pack(r));
+                    }
+                for (int n = 1; n <= nodes; n++)
+                {
+                    List<string> list;
+                    string text = byNode.TryGetValue(n, out list) ? string.Join("\u001e", list) : null, before = Read(na, RecordsName, n);
+                    if (text == before) continue;
+                    if (text != null) Write(na, RecordsName, n, text);
+                    else try { na.Delete(RecordsName, n); } catch { }
+                }
+            }
+            catch { }   // the link works without it; only a mesh would then cost the marks
+            finally { EndCache(); }
+        }
+
+        /// <summary>
+        /// Gives the marks back to the lines AxisVM made of a marked one (a mesh cut it, or joined its pieces again). Before
+        /// anything reads the marks. Writes attachments only; returns how many lines got theirs back.
+        /// </summary>
+        public static int RestoreMarks(IAxisVMModel model)
+        {
+            int restored = 0;
+            BeginCache(model);
+            try
+            {
+                AxisVMAttachments la = model.Lines.Attachments, na = model.Nodes.Attachments;
+                Dictionary<string, LineRecord> records = ReadRecords(na, model.Nodes.Count);
+                if (records.Count == 0) return 0;
+
+                int lines = model.Lines.Count;
+                Dictionary<int, List<int>> at = new Dictionary<int, List<int>>();
+                Dictionary<string, List<int>> carriers = new Dictionary<string, List<int>>();
+                HashSet<int> marked = new HashSet<int>();
+                for (int l = 1; l <= lines; l++)
+                {
+                    int[] ends = LineNodes(model, l);
+                    if (ends == null) continue;
+                    foreach (int e in ends)
+                    {
+                        List<int> list;
+                        if (!at.TryGetValue(Math.Abs(e), out list)) { list = new List<int>(); at[Math.Abs(e)] = list; }
+                        list.Add(l);
+                    }
+                    int count;
+                    string id = PieceOf(la, l, out count);
+                    if (id != null)
+                    {
+                        List<int> list;
+                        if (!carriers.TryGetValue(id, out list)) { list = new List<int>(); carriers[id] = list; }
+                        list.Add(l);
+                    }
+                    if (id != null || Read(la, Guid, l) != null) marked.Add(l);
+                }
+
+                foreach (LineRecord r in records.Values)
+                {
+                    List<int> own;
+                    if (!carriers.TryGetValue(r.Id, out own)) own = new List<int>();
+                    int was = 0;
+                    if (own.Count > 0) { PieceOf(la, own[0], out was); if (own.Count == was) continue; }   // all there
+
+                    double[] a = NodeXyz(model, r.A), b = NodeXyz(model, r.B);
+                    string geom = (r.Values[3] ?? "").Split('|')[0];
+                    Func<double[], bool> on = Between(a, b, geom);
+                    if (on == null) continue;
+
+                    // The line itself was moved elsewhere: what lies between its old nodes now is something else.
+                    bool moved = false;
+                    foreach (int l in own) { int[] e = LineNodes(model, l); if (!on(NodeXyz(model, e[0])) || !on(NodeXyz(model, e[1]))) moved = true; }
+                    if (moved) continue;
+
+                    List<int> pieces = new List<int>();
+                    bool whole = Walk(model, r.A, r.B, at, on, l => !marked.Contains(l) || own.Contains(l), pieces);
+                    if (!whole) Walk(model, r.B, r.A, at, on, l => !marked.Contains(l) || own.Contains(l), pieces);
+                    if (pieces.Count == 0) continue;
+
+                    bool same = whole && LineGeom(geom).StartsWith(EndPair(F(a), F(b)), StringComparison.Ordinal);
+                    string rest = r.Values[3] != null && r.Values[3].IndexOf('|') >= 0 ? r.Values[3].Substring(r.Values[3].IndexOf('|')) : null;
+                    foreach (int l in pieces)
+                    {
+                        for (int k = 0; k < Marks.Length; k++)
+                        {
+                            if (r.Values[k] == null) continue;
+                            // The baseline: each piece where it is when the line as a whole did not move, else the whole line's.
+                            string v = k == 3 && same && rest != null ? LineState(model, l).Split('|')[0] + rest : r.Values[k];
+                            Write(la, Marks[k], l, v);
+                        }
+                        Write(la, PieceName, l, r.Id + "|" + (whole ? pieces.Count : pieces.Count + 1));
+                        marked.Add(l);
+                        restored++;
+                    }
+                }
+            }
+            catch { }
+            finally { EndCache(); }
+            return restored;
+        }
+
+        /// <summary>Adds the lines reached from one node along the old line; true when the other end is reached.</summary>
+        private static bool Walk(IAxisVMModel model, int from, int to, Dictionary<int, List<int>> at, Func<double[], bool> on, Func<int, bool> free, List<int> pieces)
+        {
+            HashSet<int> seen = new HashSet<int> { from };
+            Queue<int> next = new Queue<int>();
+            next.Enqueue(from);
+            while (next.Count > 0)
+            {
+                int n = next.Dequeue();
+                List<int> lines;
+                if (n == to || !at.TryGetValue(n, out lines)) continue;
+                foreach (int l in lines)
+                {
+                    if (pieces.Contains(l) || !free(l)) continue;
+                    int[] e = LineNodes(model, l);
+                    int other = Math.Abs(e[0]) == n ? Math.Abs(e[1]) : Math.Abs(e[0]);
+                    if (other == n || !on(NodeXyz(model, other))) continue;
+                    if (IsArc(model, l) && !on(ArcMid(model, l))) continue;
+                    pieces.Add(l);
+                    if (seen.Add(other)) next.Enqueue(other);
+                }
+            }
+            return seen.Contains(to);
+        }
+
+        /// <summary>Tells whether a point lies on the old line between its end nodes (where they are now). Null when that cannot be said.</summary>
+        private static Func<double[], bool> Between(double[] a, double[] b, string geom)
+        {
+            if (a == null || b == null) return null;
+            double[] ab = Sub(b, a);
+            double len = Math.Sqrt(Dot(ab, ab));
+            if (len < OnLineTol) return null;
+            int arc = geom.IndexOf(";arc ", StringComparison.Ordinal);
+            if (arc < 0)
+                return p =>
+                {
+                    if (p == null) return false;
+                    double[] d = Sub(p, a);
+                    double t = Dot(d, ab) / len;
+                    return t > -OnLineTol && t < len + OnLineTol && Math.Sqrt(Math.Max(0, Dot(d, d) - t * t)) < OnLineTol;
+                };
+
+            // An arc is known only as long as its ends did not move.
+            if (!LineGeom(geom).StartsWith(EndPair(F(a), F(b)) + ";", StringComparison.Ordinal)) return null;
+            string[] f = geom.Substring(arc + 5).Split(',');
+            double[] m = new double[3];
+            if (f.Length != 3) return null;
+            for (int i = 0; i < 3; i++) if (!double.TryParse(f[i], NumberStyles.Float, CultureInfo.InvariantCulture, out m[i])) return null;
+            double[] am = Sub(m, a), n = Cross(am, ab);
+            double nn = Dot(n, n);
+            if (nn < 1e-16) return null;
+            // Circumcentre of a, m, b.
+            double[] c1 = Cross(n, am), c2 = Cross(ab, n), c = new double[3];
+            for (int i = 0; i < 3; i++) c[i] = a[i] + (c1[i] * Dot(ab, ab) + c2[i] * Dot(am, am)) / (2 * nn);
+            double r = Math.Sqrt(Dot(Sub(a, c), Sub(a, c)));
+            double[] side = Cross(n, ab);   // in the plane, square to the chord
+            double sign = Math.Sign(Dot(side, am)), sl = Math.Sqrt(Dot(side, side)), nl = Math.Sqrt(nn);
+            return p =>
+            {
+                if (p == null) return false;
+                double[] d = Sub(p, c), e = Sub(p, a);
+                return Math.Abs(Dot(d, n)) / nl < OnLineTol && Math.Abs(Math.Sqrt(Dot(d, d)) - r) < OnLineTol && sign * Dot(side, e) / sl > -OnLineTol;
+            };
+        }
+
+        private static double[] Sub(double[] a, double[] b) { return new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] }; }
+        private static double Dot(double[] a, double[] b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+        private static double[] Cross(double[] a, double[] b) { return new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] }; }
 
         public static string[] Fields(string state, int count)
         {

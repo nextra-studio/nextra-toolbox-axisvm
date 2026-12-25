@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -31,3 +31,12 @@ using System.Runtime.InteropServices;
 //
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
+
+
+// The live checks drive the same windows and functions as the add-ons.
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("EndPinAssignLiveChecks")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("LoadPanelToolsLiveChecks")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("TimberSlsLiveChecks")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("TimberSlsCaseChecks")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AxisVmFilms")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("TimberSlsShow")]

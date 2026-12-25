@@ -192,6 +192,8 @@ namespace AxisBridge.Library
             if (Sections == null) Sections = new List<LibSection>();
             if (LoadCases == null) LoadCases = new List<LibLoadCase>();
             if (Combinations == null) Combinations = new List<LibCombination>();
+            foreach (LibLoadCase c in LoadCases) if (c != null && !string.IsNullOrWhiteSpace(c.Name)) c.Name = Loads.LoadRow.Sanitize(c.Name);
+            foreach (LibCombination c in Combinations) if (c != null && c.Terms != null) foreach (LibCombinationTerm t in c.Terms) if (!string.IsNullOrWhiteSpace(t.Case)) t.Case = Loads.LoadRow.Sanitize(t.Case);
             Combinations = Distinct(Combinations, c => c.Name);
             Materials = Distinct(Materials, m => m.Name);
             Sections = Distinct(Sections, s => s.Name);
@@ -210,6 +212,13 @@ namespace AxisBridge.Library
                 result.Add(item);
             }
             return result;
+        }
+
+        /// <summary>True when two sections of one name cannot be the same; a catalogue profile without its table fits any table.</summary>
+        public static bool Differ(LibSection a, LibSection b)
+        {
+            if (a.Shape == LibSection.Catalog && b.Shape == LibSection.Catalog && (string.IsNullOrEmpty(a.CatalogTable) || string.IsNullOrEmpty(b.CatalogTable))) return false;
+            return a.Describe() != b.Describe();
         }
 
         // ==================================================================
@@ -325,6 +334,7 @@ namespace AxisBridge.Library
         public bool EnsureLoadCase(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return false;
+            name = Loads.LoadRow.Sanitize(name);
             foreach (LibLoadCase c in LoadCases)
                 if (string.Equals(c.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)) return false;
             LoadCases.Add(new LibLoadCase { Name = name.Trim() });

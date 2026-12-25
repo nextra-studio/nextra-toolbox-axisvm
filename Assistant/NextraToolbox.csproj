@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The toolbox for assistants: the functions of the add-ons as an MCP server and a command line. The add-ons' own source files, no copies. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net48</TargetFramework><LangVersion>7.3</LangVersion><PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>nextra-axisvm-toolbox</AssemblyName><RootNamespace>Nextra.Assistant</RootNamespace><Version>1.1.0</Version><Product>Nextra Toolbox for AxisVM</Product><Company>Nextra</Company>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems><AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType><NoWarn>CS0618;CS0649;CS0169;CS0414;NU1701;MSB3270;MSB3277</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- a new tool is one new file in Tools -->
+    <Compile Include="*.cs;Tools\*.cs" Exclude="Addon.cs" />
+    <Compile Include="..\AxisVM plugin\AxisVM plugin\**\*.cs" Exclude="..\AxisVM plugin\AxisVM plugin\obj\**;..\AxisVM plugin\AxisVM plugin\bin\**;..\AxisVM plugin\AxisVM plugin\dev doc\**;..\AxisVM plugin\AxisVM plugin\Properties\**;..\AxisVM plugin\AxisVM plugin\Addons\**" />
+    <Compile Include="..\Shared\Ui\*.cs;..\Shared\Results\*.cs" />
+    <Reference Include="Interop.AxisVM.FW4"><HintPath>..\AxisVM plugin\lib\Interop.AxisVM.FW4.dll</HintPath><EmbedInteropTypes>True</EmbedInteropTypes></Reference>
+    <Reference Include="System.Windows.Forms" /><Reference Include="System.Drawing" /><Reference Include="System.Design" /><Reference Include="Microsoft.CSharp" />
+    <Reference Include="PresentationCore" /><Reference Include="PresentationFramework" /><Reference Include="WindowsBase" /><Reference Include="WindowsFormsIntegration" /><Reference Include="System.Xaml" />
+  </ItemGroup>
+</Project>

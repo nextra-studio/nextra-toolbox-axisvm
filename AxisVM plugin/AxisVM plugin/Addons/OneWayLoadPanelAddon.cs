@@ -13,6 +13,8 @@ namespace AxisVM_plugin.Addons
     /// </summary>
     public class OneWayLoadPanelAddon : IAxisVMDotNetAddonPluginInterface_v1_0
     {
+        static OneWayLoadPanelAddon() { AxisVM_plugin.Core.AxisVMLibrary.UseTheRunningOne(); }
+
         public int Version { get { return 1; } }
         public int SubVersion { get { return 0; } }
 

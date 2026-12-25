@@ -141,18 +141,18 @@ namespace AxisVM_plugin.Core
                 Chain hole = s.HoleChains[h];
                 if (hole.Segs.Count < 3)
                 {
-                    notes.Add(string.Format("{0}: opening {1} could not be resolved to AxisVM lines. Skipped.", s.Context, h + 1));
+                    Fail(s.Src, string.Format("{0}: opening {1} could not be resolved to AxisVM lines. Skipped.", s.Context, h + 1));
                     continue;
                 }
                 try
                 {
                     int rc = model.Domains.Item[domainId].AddHole(Ids(hole.Ids().ToArray()));
                     if (rc > 0) stats.HolesCreated++;
-                    else notes.Add(string.Format("{0}: AxisVM rejected opening {1} (code {2}).", s.Context, h + 1, rc));
+                    else Fail(s.Src, string.Format("{0}: AxisVM rejected opening {1} (code {2}).", s.Context, h + 1, rc));
                 }
                 catch (Exception ex)
                 {
-                    notes.Add(string.Format("{0}: opening {1} could not be created ({2}).", s.Context, h + 1, ex.Message));
+                    Fail(s.Src, string.Format("{0}: opening {1} could not be created ({2}).", s.Context, h + 1, ex.Message));
                 }
             }
 
@@ -202,9 +202,9 @@ namespace AxisVM_plugin.Core
                 RResistancesXYZ rs = new RResistancesXYZ();
                 int rc = model.Domains.Item[s.DomainId].SetElasticFoundation(ref kf, ref nl, ref rs);
                 if (rc > 0) stats.SurfaceSupportsCreated++;
-                else notes.Add(string.Format("{0}: AxisVM rejected the surface support (code {1}).", s.Context, rc));
+                else Fail(s.Src, string.Format("{0}: AxisVM rejected the surface support (code {1}).", s.Context, rc));
             }
-            catch (Exception ex) { notes.Add(string.Format("{0}: its surface support could not be set ({1}).", s.Context, ex.Message)); }
+            catch (Exception ex) { Fail(s.Src, string.Format("{0}: its surface support could not be set ({1}).", s.Context, ex.Message)); }
         }
 
         private void ApplyDomainEccentricity(SurfaceJob s)
@@ -244,7 +244,7 @@ namespace AxisVM_plugin.Core
             }
             catch (Exception ex)
             {
-                notes.Add(string.Format("{0}: its eccentricity could not be set ({1}).", s.Context, ex.Message));
+                Fail(s.Src, string.Format("{0}: its eccentricity could not be set ({1}).", s.Context, ex.Message));
             }
         }
 
@@ -431,19 +431,19 @@ namespace AxisVM_plugin.Core
                 {
                     Array la = Ids(lineIds.ToArray());
                     int rc = lp.SetLines(ref la);
-                    if (rc <= 0) notes.Add(string.Format("{0}: AxisVM rejected the target members (code {1}).", s.Context, rc));
+                    if (rc <= 0) Fail(s.Src, string.Format("{0}: AxisVM rejected the target members (code {1}).", s.Context, rc));
                 }
                 if (nodeIds.Count > 0)
                 {
                     Array na = Ids(nodeIds.ToArray());
                     int rc = lp.SetNodes(ref na);
-                    if (rc <= 0) notes.Add(string.Format("{0}: AxisVM rejected the target nodes (code {1}).", s.Context, rc));
+                    if (rc <= 0) Fail(s.Src, string.Format("{0}: AxisVM rejected the target nodes (code {1}).", s.Context, rc));
                 }
                 notes.Add(string.Format("{0}: load goes only to {1} target line(s) and {2} node(s).", s.Context, lineIds.Count, nodeIds.Count));
             }
             catch (Exception ex)
             {
-                notes.Add(string.Format("{0}: the load targets could not be set ({1}); check the panel in AxisVM.", s.Context, ex.Message));
+                Fail(s.Src, string.Format("{0}: the load targets could not be set ({1}); check the panel in AxisVM.", s.Context, ex.Message));
             }
         }
 

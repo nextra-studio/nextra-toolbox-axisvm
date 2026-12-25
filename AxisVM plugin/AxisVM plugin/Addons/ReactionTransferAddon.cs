@@ -9,6 +9,8 @@ namespace AxisVM_plugin.Addons
 {
     public class ReactionTransferAddon : IAxisVMDotNetAddonPluginInterface_v1_0
     {
+        static ReactionTransferAddon() { AxisVM_plugin.Core.AxisVMLibrary.UseTheRunningOne(); }
+
         public int Version { get { return 1; } }
         public int SubVersion { get { return 0; } }
 

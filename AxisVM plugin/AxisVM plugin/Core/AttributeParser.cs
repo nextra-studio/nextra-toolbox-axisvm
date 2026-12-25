@@ -4,6 +4,19 @@ using System.Globalization;
 
 namespace AxisVM_plugin.Core
 {
+    /// <summary>A 3d point in Rhino document units, straight out of the JSON.</summary>
+    public struct RhinoXyz
+    {
+        public double X, Y, Z;
+
+        public RhinoXyz(double x, double y, double z) { X = x; Y = y; Z = z; }
+
+        public override string ToString()
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.###},{1:0.###},{2:0.###}", X, Y, Z);
+        }
+    }
+
     /// <summary>
     /// How the numbers written into the Rhino attributes are to be read.
     ///
@@ -60,8 +73,8 @@ namespace AxisVM_plugin.Core
         /// <summary>Surface support (elastic foundation) stiffness per area: kN/m/m² (1 N/mm/mm² = 1e6 kN/m³).</summary>
         public double SurfaceStiffness(double v) { return Nmm ? v * 1e6 : v; }
 
-        public static readonly string[] LengthUnitNames = { "mm", "m" };
-        public static readonly double[] LengthUnitFactors = { 0.001, 1.0 };
+        public static readonly string[] LengthUnitNames = { "mm", "m", "cm", "in", "ft" };
+        public static readonly double[] LengthUnitFactors = { 0.001, 1.0, 0.01, 0.0254, 0.3048 };
 
         public static readonly string[] ForceUnitNames = { "kN, m  (kN, kN/m, kN/m², kNm)", "N, mm  (N, N/mm, N/mm², Nmm)" };
 
@@ -72,6 +85,9 @@ namespace AxisVM_plugin.Core
             switch (rhinoUnitSystem.Trim().ToLowerInvariant())
             {
                 case "meters": case "metres": case "m": return 1;
+                case "centimeters": case "centimetres": case "cm": return 2;
+                case "inches": case "in": return 3;
+                case "feet": case "ft": return 4;
                 default: return 0; // mm
             }
         }
@@ -81,7 +97,7 @@ namespace AxisVM_plugin.Core
         {
             if (string.IsNullOrEmpty(rhinoUnitSystem)) return true;
             string k = rhinoUnitSystem.Trim().ToLowerInvariant();
-            return k == "millimeters" || k == "millimetres" || k == "meters" || k == "metres" || k == "mm" || k == "m";
+            return k == "millimeters" || k == "millimetres" || k == "mm" || LengthIndexFromRhinoName(k) != 0;
         }
     }
 

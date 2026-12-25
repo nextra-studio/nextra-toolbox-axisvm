@@ -51,11 +51,6 @@ internal static class EndPinAssignChecks
         return map;
     }
 
-    private static void Setting(EndPinAssignForm form, string name, object value)
-    {
-        typeof(EndPinAssignForm).GetProperty(name).GetSetMethod(true).Invoke(form, new object[] { value });
-    }
-
     [STAThread]
     private static int Main()
     {
@@ -118,36 +113,55 @@ internal static class EndPinAssignChecks
             Call("NormaliseChainDirections", null, chains, ends, Map(ab, bc, Member(3, c, a)), warnings, false, unordered);
             Check(unordered.Contains(0), "closed loop has no terminal targets");
 
-            using (var form = new EndPinAssignForm())
+            using (var form = new EndPinAssignForm(null, null))
             {
-                var intermediate = (System.Windows.Forms.CheckBox)typeof(EndPinAssignForm)
-                    .GetField("chkModifyIntermediate", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form);
-                Check(intermediate.Checked, "intermediate modification enabled by default");
+                Func<string, object> field = delegate(string n) { return typeof(EndPinAssignForm).GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form); };
+                var intermediate = (System.Windows.Forms.CheckBox)field("chkModifyIntermediate");
+                Check(intermediate.Checked, "old releases are removed first by default");
                 var accept = typeof(EndPinAssignForm).GetMethod("BtnOk_Click", BindingFlags.NonPublic | BindingFlags.Instance);
                 accept.Invoke(form, new object[] { null, EventArgs.Empty });
-                Check(form.ModifyIntermediateReleases, "enabled intermediate option passed to logic");
+                Check(form.Settings.ModifyIntermediateReleases, "enabled intermediate option passed to logic");
                 intermediate.Checked = false;
                 accept.Invoke(form, new object[] { null, EventArgs.Empty });
-                Check(!form.ModifyIntermediateReleases, "preserve intermediate option passed to logic");
-                Setting(form, "IsSemiRigid", false);
+                Check(!form.Settings.ModifyIntermediateReleases, "preserve intermediate option passed to logic");
+                var stiffness = (System.Windows.Forms.TextBox)field("txtStiffness");
+                ((System.Windows.Forms.RadioButton)field("radSpring")).Checked = true;
+                stiffness.Text = "12,5";
+                accept.Invoke(form, new object[] { null, EventArgs.Empty });
+                Check(form.Settings.IsSemiRigid && form.Settings.Stiffness == 12.5, "spring stiffness with a decimal comma");
+                EndPinSettings good = form.Settings;
+                stiffness.Text = "abc";
+                accept.Invoke(form, new object[] { null, EventArgs.Empty });
+                Check(form.Settings == good && form.DialogResult != System.Windows.Forms.DialogResult.OK, "a wrong stiffness keeps the window open");
+                ((System.Windows.Forms.RadioButton)field("radEnd")).Checked = true;
+                stiffness.Text = "1";
+                accept.Invoke(form, new object[] { null, EventArgs.Empty });
+                Check(form.Settings.Target == PinTarget.ChainEndNode, "the chosen end is passed to logic");
+                var settings = new EndPinSettings { IsSemiRigid = false };
                 var existing = new RReleases
                 {
                     x = new RRelease { ReleaseType = EReleaseType.rtHinged },
                     y = new RRelease { ReleaseType = EReleaseType.rtSemiRigid, Init = 17 },
                     xx = new RRelease { ReleaseType = EReleaseType.rtSemiRigid, Init = 23 }
                 };
-                RReleases changed = (RReleases)Call("ModifyRelease", existing, form, false);
+                RReleases changed = (RReleases)Call("ModifyRelease", existing, settings, false);
                 Check(changed.yy.ReleaseType == EReleaseType.rtHinged && changed.zz.ReleaseType == EReleaseType.rtHinged, "complete pin releases both bending axes");
                 Check(changed.x.ReleaseType == existing.x.ReleaseType && changed.y.Init == 17, "translational releases preserved");
                 Check(changed.xx.ReleaseType == existing.xx.ReleaseType && changed.xx.Init == 23, "existing torsion preserved when not requested");
-                changed = (RReleases)Call("ModifyRelease", existing, form, true);
+                settings.Axes = PinAxes.LocalY; existing.zz = new RRelease { ReleaseType = EReleaseType.rtSemiRigid, Init = 5 };
+                changed = (RReleases)Call("ModifyRelease", existing, settings, false);
+                Check(changed.yy.ReleaseType == EReleaseType.rtHinged && changed.zz.Init == 5, "one axis: local z keeps its release");
+                settings.Axes = PinAxes.LocalZ; changed = (RReleases)Call("ModifyRelease", existing, settings, false);
+                Check(changed.zz.ReleaseType == EReleaseType.rtHinged && changed.yy.ReleaseType == existing.yy.ReleaseType, "one axis: local y keeps its release");
+                settings.Axes = PinAxes.Both;
+                changed = (RReleases)Call("ModifyRelease", existing, settings, true);
                 Check(changed.xx.ReleaseType == EReleaseType.rtHinged, "complete torsion release when requested");
-                Setting(form, "IsSemiRigid", true);
-                Setting(form, "Stiffness", 12.5);
-                changed = (RReleases)Call("ModifyRelease", existing, form, true);
+                settings.IsSemiRigid = true;
+                settings.Stiffness = 12.5;
+                changed = (RReleases)Call("ModifyRelease", existing, settings, true);
                 Check(changed.yy.ReleaseType == EReleaseType.rtSemiRigid && changed.zz.Init == 12.5 && changed.xx.Init == 12.5,
                     "semi-rigid stiffness assigned to requested rotations");
-                changed = (RReleases)Call("ModifyRelease", existing, form, false);
+                changed = (RReleases)Call("ModifyRelease", existing, settings, false);
                 Check(changed.xx.Init == 23, "semi-rigid pin preserves other torsion");
                 RReleases fixedJoint = (RReleases)Call("FullyFixed");
                 Check(!(bool)Call("HasAnyRelease", fixedJoint), "reset end is fully fixed");

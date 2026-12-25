@@ -50,6 +50,28 @@ internal static class RhinoUiPreview
         Family(domain, AxKeys.DistLoad, "LC=Dead; sys=Global; q=0,0,-5");
         Render(new DomainAttrForm(domain, lib, null), "AxDomain", true);
 
+        SelectionState rib = State(1);
+        rib.Scalars[AxKeys.Type] = FieldState.Of("Rib"); rib.Scalars[AxKeys.Material] = FieldState.Of("C30/37"); rib.Scalars[AxKeys.Section] = FieldState.Of("300x500");
+        rib.Scalars[AxKeys.Release] = FieldState.Of("start=1e10,1e10,1e10,1e10,0,0; end=1e10,1e10,1e10,1e10,500,1e10"); rib.Scalars[AxKeys.Support] = FieldState.Of("0,0,5000,0,0,0");
+        Family(rib, AxKeys.DistLoad, "LC=Live; sys=Global; from=ratio:0.2; to=ratio:0.9; q1=0,0,-2,0,0,0; q2=0,0,-9,0,0,0");
+        Family(rib, AxKeys.PointLoad, "LC=Live; sys=Global; at=ratio:0.5; F=0,0,-12,0,0,0");
+        Render(new LineAttrForm(rib, lib, null), "Case-rib", true);
+
+        SelectionState panel = State(2);
+        panel.Scalars[AxKeys.FeType] = FieldState.Of("OneWayLoadPanel");
+        Family(panel, AxKeys.DistLoad, "LC=Live; sys=Global; q=0,0,-3");
+        Render(new DomainAttrForm(panel, lib, null), "Case-panel", true);
+
+        SelectionState spring = State(1);
+        spring.Scalars[AxKeys.Type] = FieldState.Of("Spring"); spring.Scalars[AxKeys.Stiffness] = FieldState.Of("1e6,1e6,2500,0,0,0");
+        Render(new LineAttrForm(spring, lib, null), "Case-spring", true);
+
+        SelectionState roller = State(1);
+        roller.Scalars[AxKeys.Support] = FieldState.Of("roller-z");
+        Family(roller, AxKeys.NodalLoad, "LC=Wind; F=8,0,0,0,5,0");
+        Render(new PointAttrForm(roller, lib, null), "Case-roller", true);
+
+        Render(new LinkForm(null), "AxLink", false);
         Render(new LibraryForm(lib, 0), "AxLibrary", false);
         Console.WriteLine("Rendered AxisBridge dialogs to " + output);
         return 0;

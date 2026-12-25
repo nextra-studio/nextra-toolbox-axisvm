@@ -81,7 +81,7 @@ namespace AxisBridge.Link
             using (FileStream fs = Open(path, FileAccess.Read, FileShare.Read))
             using (StreamReader r = new StreamReader(fs, Encoding.UTF8, true))
             {
-                return Parse(r.ReadToEnd());
+                return ParseOrRecover(r.ReadToEnd(), path);
             }
         }
 
@@ -91,17 +91,57 @@ namespace AxisBridge.Link
             using (FileStream fs = Open(path, FileAccess.ReadWrite, FileShare.None))
             {
                 StreamReader r = new StreamReader(fs, Encoding.UTF8, true);
-                JObject root = Parse(r.ReadToEnd());
+                JObject root = ParseOrRecover(r.ReadToEnd(), path);
                 if (root == null) root = new JObject { ["link"] = 1 };
                 else if (root["link"] == null) root = new JObject { ["link"] = 1, [RhinoSection] = root };
 
                 change(root);
 
                 byte[] bytes = new UTF8Encoding(false).GetBytes(root.ToString(Formatting.Indented));
-                fs.SetLength(0);
-                fs.Position = 0;
-                fs.Write(bytes, 0, bytes.Length);
+                WriteSafely(fs, path, bytes);
             }
+        }
+
+        /// <summary>
+        /// Overwrites the open file. The new text is first put beside it in full, so when the program or the PC stops
+        /// halfway, the next reader takes that copy instead of a cut-off file (see <see cref="ParseOrRecover"/>).
+        /// </summary>
+        private static void WriteSafely(FileStream fs, string path, byte[] bytes)
+        {
+            string spare = path + SpareSuffix;
+            try
+            {
+                // written under another name first: the spare may be the only good copy, left by a write that was cut off
+                string fresh = spare + ".new";
+                using (FileStream s = new FileStream(fresh, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    s.Write(bytes, 0, bytes.Length);
+                    s.Flush(true);
+                }
+                if (File.Exists(spare)) File.Replace(fresh, spare, null); else File.Move(fresh, spare);
+            }
+            catch (IOException) { if (File.Exists(spare)) throw; spare = null; }
+            catch (UnauthorizedAccessException) { if (File.Exists(spare)) throw; spare = null; }
+
+            fs.SetLength(0);
+            fs.Position = 0;
+            fs.Write(bytes, 0, bytes.Length);
+            fs.Flush(true);
+            if (spare != null) try { File.Delete(spare); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
+        private const string SpareSuffix = ".saving";
+
+        private static JObject ParseOrRecover(string text, string path)
+        {
+            bool spare = File.Exists(path + SpareSuffix);
+            try
+            {
+                JObject root = Parse(text);
+                if (root != null || !spare) return root;
+            }
+            catch (JsonException) { if (!spare) throw; }
+            return Parse(File.ReadAllText(path + SpareSuffix, Encoding.UTF8));
         }
 
         /// <summary>
@@ -244,7 +284,8 @@ namespace AxisBridge.Link
             try
             {
                 foreach (JToken e in (ax["lines"] as JArray) ?? new JArray()) ApplyLine(doc, e, scale, res, created);
-                foreach (JToken e in (ax["domains"] as JArray) ?? new JArray()) ApplyDomain(doc, e, scale, tol, res, created);
+                List<JToken> domains = ((ax["domains"] as JArray) ?? new JArray()).ToList();
+                foreach (JToken e in domains) ApplyDomain(doc, e, domains, scale, tol, res, created);
                 foreach (JToken e in (ax["points"] as JArray) ?? new JArray()) ApplyPoint(doc, e, scale, res, created);
 
                 List<RhinoObject> gone = new List<RhinoObject>();
@@ -373,12 +414,14 @@ namespace AxisBridge.Link
 
             if (curve != null && GeomChanged(e) && !SameCurve(obj.Geometry as Curve, curve, doc.ModelAbsoluteTolerance))
             {
-                doc.Objects.Replace(obj.Id, curve);
-                res.Moved++;
+                if (doc.Objects.Replace(obj.Id, curve)) res.Moved++;
+                else res.Notes.Add("Curve " + Label(guid) + NotReplaced);
                 obj = doc.Objects.FindId(obj.Id);
             }
             if (UpdateUserText(doc, obj, e["attrs"], scale)) res.Updated++;
         }
+
+        private const string NotReplaced = ": was moved in AxisVM, but Rhino does not let it change (locked object or layer?). Unlock it and load again.";
 
         private static Curve MakeCurve(JToken e, double scale)
         {
@@ -412,7 +455,7 @@ namespace AxisBridge.Link
             return a.PointAtNormalizedLength(0.5).DistanceTo(b.PointAtNormalizedLength(0.5)) <= tol;
         }
 
-        private static void ApplyDomain(RhinoDoc doc, JToken e, double scale, double tol, LoadResult res, List<string> created)
+        private static void ApplyDomain(RhinoDoc doc, JToken e, List<JToken> all, double scale, double tol, LoadResult res, List<string> created)
         {
             if (!Changed(e)) { res.Unchanged++; return; }
             string guid = Str(e, "guid");
@@ -428,7 +471,7 @@ namespace AxisBridge.Link
                     res.Notes.Add("Surface " + Label(guid) + ": changed in AxisVM but no longer in Rhino - skipped.");
                     return;
                 }
-                if (brep == null) { res.Notes.Add("Surface " + Label(guid) + ": its outline is not planar - not created."); return; }
+                if (brep == null) { res.Notes.Add("Surface " + Label(guid) + ": its outline is not one planar surface - not created."); return; }
                 ObjectAttributes a = NewAttributes(doc, guid, DomainsLayer);
                 SetUserText(a, e["attrs"], scale);
                 Guid id = doc.Objects.AddBrep(brep, a);
@@ -442,12 +485,33 @@ namespace AxisBridge.Link
                     res.Notes.Add("Surface " + Label(guid) + ": one face of a polysurface was reshaped in AxisVM; its shape is not updated here (properties are).");
                 else
                 {
-                    doc.Objects.Replace(obj.Id, brep);
-                    res.Moved++;
+                    if (doc.Objects.Replace(obj.Id, brep)) res.Moved++;
+                    else res.Notes.Add("Surface " + Label(guid) + NotReplaced);
                     obj = doc.Objects.FindId(obj.Id);
                 }
             }
+            if (face && e["attrs"] is JObject set && set.HasValues && !SameOnEveryFace(obj, baseId, set, all))
+            {
+                res.Notes.Add("Surface " + Label(guid) + ": the properties of one face of a polysurface were changed in AxisVM. Rhino keeps one set for the whole polysurface, so they are not taken over. Explode it to give each face its own.");
+                return;
+            }
             if (UpdateUserText(doc, obj, e["attrs"], scale)) res.Updated++;
+        }
+
+        /// <summary>True when AxisVM sent the same values for every face, so that the polysurface as a whole can take them.</summary>
+        private static bool SameOnEveryFace(RhinoObject obj, string baseId, JObject attrs, List<JToken> all)
+        {
+            Brep b = obj.Geometry as Brep ?? (obj.Geometry is Extrusion x ? x.ToBrep() : null);
+            List<JToken> faces = all.Where(d => BaseId(Str(d, "guid")) == baseId && Changed(d)).ToList();
+            return b != null && faces.Count == b.Faces.Count && faces.All(d => JToken.DeepEquals(Without(d["attrs"]), Without(attrs)));
+        }
+
+        /// <summary>The values without the id, which is different for every face.</summary>
+        private static JObject Without(JToken attrs)
+        {
+            JObject o = attrs is JObject j ? (JObject)j.DeepClone() : new JObject();
+            o.Remove(AxKeys.Guid);
+            return o;
         }
 
         private static Brep MakeBrep(JToken e, double scale, double tol)
@@ -457,7 +521,8 @@ namespace AxisBridge.Link
             foreach (JToken h in (e["holes"] as JArray) ?? new JArray())
                 if (h is JArray hole && hole.Count >= 3) loops.Add(Loop(hole, scale));
             Brep[] breps = Brep.CreatePlanarBreps(loops, tol);
-            return breps != null && breps.Length > 0 ? breps[0] : null;
+            // Two or more pieces mean the loops do not make one surface; taking only the first would lose the rest.
+            return breps != null && breps.Length == 1 ? breps[0] : null;
         }
 
         private static Curve Loop(JArray pts, double scale)
@@ -499,8 +564,8 @@ namespace AxisBridge.Link
             Point old = obj.Geometry as Point;
             if (GeomChanged(e) && (old == null || old.Location.DistanceTo(p) > doc.ModelAbsoluteTolerance))
             {
-                doc.Objects.Replace(obj.Id, p);
-                res.Moved++;
+                if (doc.Objects.Replace(obj.Id, p)) res.Moved++;
+                else res.Notes.Add("Point " + Label(guid) + NotReplaced);
                 obj = doc.Objects.FindId(obj.Id);
             }
             if (UpdateUserText(doc, obj, e["attrs"], scale)) res.Updated++;
@@ -542,7 +607,7 @@ namespace AxisBridge.Link
                 {
                     double m;
                     if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out m))
-                        v = (m * scale).ToString("0.###", CultureInfo.InvariantCulture);
+                        v = (m * scale).ToString("0.######", CultureInfo.InvariantCulture); // a metre model needs the tenths of a millimetre
                 }
                 else if (string.Equals(AxKeys.BaseKey(p.Name), AxKeys.PointLoad, StringComparison.OrdinalIgnoreCase)) v = ScaleAt(v, scale);
                 if (v.Length == 0) a.DeleteUserString(p.Name); else a.SetUserString(p.Name, v);
@@ -563,7 +628,7 @@ namespace AxisBridge.Link
                 if (!double.TryParse(xyz[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x) ||
                     !double.TryParse(xyz[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y) ||
                     !double.TryParse(xyz[2], NumberStyles.Float, CultureInfo.InvariantCulture, out z)) continue;
-                fields[i] = " at=" + string.Join(",", new[] { x * scale, y * scale, z * scale }.Select(c => c.ToString("0.###", CultureInfo.InvariantCulture)));
+                fields[i] = " at=" + string.Join(",", new[] { x * scale, y * scale, z * scale }.Select(c => c.ToString("0.######", CultureInfo.InvariantCulture)));
             }
             return string.Join(";", fields).Trim();
         }

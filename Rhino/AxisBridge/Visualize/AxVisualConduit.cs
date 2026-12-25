@@ -167,6 +167,8 @@ namespace AxisBridge.Visualize
             public Point3d Anchor;
             public Curve Crv;
             public double Length;
+            /// <summary>Ax_LocalAxis: the direction the local z axis leans to; zero = automatic.</summary>
+            public Vector3d Axis;
             public bool Surface;
             public List<string> Info = new List<string>();
             public List<string> Other = new List<string>();
@@ -217,7 +219,7 @@ namespace AxisBridge.Visualize
                 AxGeomKind geomKind = AxClassify.KindOf(obj, attrs);
                 var it = new Item { Obj = obj, Anchor = AxClassify.AnchorOf(obj) };
                 if (geomKind == AxGeomKind.Line) it.Crv = obj.Geometry as Curve;
-                if (it.Crv != null) it.Length = it.Crv.GetLength();
+                if (it.Crv != null) { it.Length = it.Crv.GetLength(); it.Axis = Direction(Get(attrs, AxKeys.LocalAxis)); }
                 it.Surface = geomKind == AxGeomKind.Domain;
                 it.TypeName = AxClassify.ElementTypeName(obj, attrs);
                 if (!typeNames.Contains(it.TypeName)) typeNames.Add(it.TypeName);
@@ -891,10 +893,31 @@ namespace AxisBridge.Visualize
             if (!it.Crv.LengthParameter(Clamp(at, 0, it.Length), out t)) t = it.Crv.Domain.Mid;
             x = it.Crv.TangentAt(t);
             Vector3d refv = Math.Abs(x * Vector3d.ZAxis) > 0.99 ? Vector3d.XAxis : Vector3d.ZAxis;
+            if (!it.Axis.IsZero && Vector3d.CrossProduct(it.Axis, x).Length > 1e-3) refv = it.Axis;
             y = Vector3d.CrossProduct(refv, x);
             y.Unitize();
             z = Vector3d.CrossProduct(x, y);
             z.Unitize();
+        }
+
+        private static Vector3d Direction(string text)
+        {
+            switch ((text ?? "").Trim().ToLowerInvariant())
+            {
+                case "x": return Vector3d.XAxis;
+                case "y": return Vector3d.YAxis;
+                case "z": return Vector3d.ZAxis;
+            }
+            string[] p = (text ?? "").Split(',');
+            double x, y, z;
+            if (p.Length != 3 || !Coordinate(p[0], out x) || !Coordinate(p[1], out y) || !Coordinate(p[2], out z)) return Vector3d.Zero;
+            var v = new Vector3d(x, y, z);
+            return v.Unitize() ? v : Vector3d.Zero;
+        }
+
+        private static bool Coordinate(string s, out double v)
+        {
+            return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v);
         }
 
         private static Vector3d ToGlobal(Item it, double at, Vector3d local)

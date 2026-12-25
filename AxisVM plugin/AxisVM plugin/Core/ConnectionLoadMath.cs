@@ -21,7 +21,7 @@ using System.Text;
 namespace AxisVM_plugin.Core
 {
     /// <summary>Which axes a six-component load vector is expressed in.</summary>
-    public enum LoadSystem
+    public enum ForceAxes
     {
         Local,   // the member's own x (along the bar), y, z
         Global,  // the model's X, Y, Z
@@ -189,9 +189,9 @@ namespace AxisVM_plugin.Core
         public static readonly string[] CustomNames = { "Fx'", "Fy'", "Fz'", "Mx'", "My'", "Mz'" };
 
         /// <summary>Names of the six components in the given system.</summary>
-        public static string[] Names(LoadSystem system)
+        public static string[] Names(ForceAxes system)
         {
-            return system == LoadSystem.Local ? LocalNames : system == LoadSystem.Custom ? CustomNames : GlobalNames;
+            return system == ForceAxes.Local ? LocalNames : system == ForceAxes.Custom ? CustomNames : GlobalNames;
         }
 
         /// <summary>Unit of component <paramref name="index"/>: forces kN, moments kNm.</summary>

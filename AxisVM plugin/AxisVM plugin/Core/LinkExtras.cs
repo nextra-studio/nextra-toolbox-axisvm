@@ -228,7 +228,7 @@ namespace AxisVM_plugin.Core
                     if (!string.IsNullOrEmpty(g)) domains.Add(g);
                 }
             }
-            if (domains.Count > 0) a[AxKeys.HingeDomains] = string.Join(",", domains);
+            if (domains.Count > 0) a[AxKeys.HingeDomains] = string.Join(";", domains);
             return a;
         }
 
