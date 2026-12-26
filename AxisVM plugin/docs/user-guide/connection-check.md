@@ -20,9 +20,33 @@
 | Resting | bearing of both members, notch at the support, screws against uplift |
 | Strut or rafter | one or two notches (step joint), with screws or a bolt that hold the strut; sloped and turned members, valley and hip rafters |
 | Several members | crossing side by side; two, three, four or more members on through bolts at any angle |
+| Steel plates, any angle | beam to post with moment, knee, gusset, splice, truss node: one plate in the middle, two in slots, or one on each side |
 | Along each other | screws straight, at an angle or crossed |
 | In line | splice with a plate inside, plates outside, or timber on both sides |
 | Foot of a stud | hold-down |
+
+## Steel plates, any angle
+
+Members that lie in one plane, at any angle, on flat steel plates, with N, V and moment.
+
+1. Select the node and choose **Steel plates, any angle**. Sizes, angles and forces come from the model. Without a node, enter the members yourself. The columns N, V and M are there for **Own values**; with the forces of the model, the arrows show those of the governing combination.
+2. Choose the **plates**: one in the middle, two in slots, or one on each side. Outside plates need bolts and members of the same width.
+3. **At the joint** says how each member meets the others: it ends before the joint, ends behind it, or runs through. At most one can go past the joint; it takes what all others bring. When all end before it, as in a truss node, their forces have to be in balance.
+4. **Group** gives one member its own fasteners, such as 3 x 2. Empty: those of the joint.
+
+N, V and M act at the point where the axes meet. The tool moves them to the middle of each group. The moment there is different, because the shear force adds to it.
+
+| Part | Checks |
+|---|---|
+| Fasteners | the most loaded one at its own angle to the grain, each row with the number that counts, all distances |
+| Wood | splitting, shear between the columns of fasteners, row, block and plug shear, the section that the holes and slots leave |
+| Plate | bearing, block tearing, every straight cut each 10° and along every member, the cut through the holes, the strip at the last fasteners, buckling, distances of the holes |
+
+- The rows go as far apart as the members allow at the start. That carries a moment best and keeps the wood from splitting.
+- With two plates in slots every fastener has four shear planes. The lowest mode of the outer planes and of the inner ones are added, which is on the safe side.
+- The stiffness of each group for turning, K_φ, is under the picture. Use it for a spring at the end of the beam.
+- A member that runs through needs the forces beside the joint for the check of its section at the holes. They come from the model; with own values the window says that it is left out.
+- Not checked: welds, bent plates, forces out of the plane of the plates, pressure where members touch, slip of the bolts in their holes.
 
 ## Forces in two directions
 
@@ -35,7 +59,7 @@ Every combination is checked with its shear V, axial force N and the force **sid
 | Resting, screws into the end | the same fasteners; the directions are added as they act |
 | Strut in a notch | only the holding screws or bolts. They also take a pull and a force across the strut; pressure in the notch is not counted in their favour |
 | Hanger, angles, plate, hold-down | the steel part, by the value **sideways** of its approval, with the sum of squares. Without the value the check stays open |
-| Tenon, splices, several members on bolts | not designed for it: the check stays open, or the window says so |
+| Tenon, splices, several members on bolts, steel plates at any angle | not designed for it: the check stays open, or the window says so |
 
 A small force sideways, up to about 5 % of the others, is left out for steel parts and tenons.
 
@@ -57,6 +81,6 @@ A small force sideways, up to about 5 % of the others, is left out for steel par
 - **Open** means that a value is missing, mostly one from the approval of the product: withdrawal, head and tension strength of a screw, or the load of a hanger. Type it in; the tool never guesses it.
 - Load cases outside permanent and variable load groups are left out, and the window names them.
 - Other members at the same node are not added to what the receiving member carries. The window says when there are some.
-- Not checked: steel plates and welds themselves, moments, torsion, tension in a tenon, and rolling shear around more than two pulled fasteners in a row along the grain (11.6.1(7)).
+- Not checked: welds, torsion, steel plates and moments (only **Steel plates, any angle** has them), tension in a tenon, and rolling shear around more than two pulled fasteners in a row along the grain (11.6.1(7)).
 
 [All tools](README.md) | [Installation](../INSTALLATION.md)

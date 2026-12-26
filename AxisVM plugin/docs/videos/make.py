@@ -36,6 +36,10 @@ def load(raw, scenes):
         d, _, part = d.partition(":"); a = [dict(s, dir=os.path.join(raw, d)) for s in json.load(open(os.path.join(raw, d, "shots.json"), encoding="utf-8"))]; first, _, last = part.partition(".."); names = [s["step"] for s in a]
         if first: a = a[names.index(first):]; names = [s["step"] for s in a]
         if last: a = a[:len(names) - names[::-1].index(last)]
+        for s in a:
+            if s["kind"] == "page":    # a page of a report: its picture
+                import fitz
+                p = fitz.open(os.path.join(s["dir"], s["file"]))[s["page"] - 1].get_pixmap(dpi=200); im = Image.frombytes("RGB", (p.width, p.height), p.samples); s["kind"], s["file"] = "form", s["file"][:-4] + "_p%d.png" % s["page"]; im.save(os.path.join(s["dir"], s["file"])); s["size"] = im.size
         out += a
     return out
 
@@ -123,7 +127,8 @@ class Film:
     @staticmethod
     def find(shot, text):
         """the control with this text and what stands at its right, in pixels of the file; "=text" for the control alone, a list for several"""
-        if text == "#picture": return max((c[1:5] for c in shot["controls"] if not c[0] and c[5] == "Other" and c[4] > 150), key=lambda c: c[0])    # the drawing at the right of the window
+        if isinstance(text, str) and text.startswith("#part "): x, y, w, h = (float(t) for t in text.split()[1:]); a, b = shot["size"]; return (x * a, y * b, w * a, h * b)    # shares of a report page
+        if text == "#picture": return max((c[1:5] for c in shot["controls"] if not c[0] and c[5] == "Other" and c[3] > 150 and c[4] > 150), key=lambda c: c[0])    # the drawing at the right of the window
         if isinstance(text, list): r = [Film.find(shot, t) for t in text]; x, y = min(q[0] for q in r), min(q[1] for q in r); return (x, y, max(q[0] + q[2] for q in r) - x, max(q[1] + q[3] for q in r) - y)
         alone = text.startswith("="); t = text.lstrip("=").lower(); all_ = shot.get("controls") or []; clean = lambda s: s.replace("&", "").strip().rstrip(":").lower()
         hit = [c for c in all_ if clean(c[0]) == t] or [c for c in all_ if clean(c[0]).startswith(t)] or [c for c in all_ if t in clean(c[0])]
@@ -238,7 +243,7 @@ class Film:
                 for on, say in beats:
                     self.say(say); t0 = self.frames
                     if on:
-                        r = place(self.find(s, on)); goal = self.look(world, at_now, r, least=near); self.move(world, at_now, goal); at_now = goal; im = self.view(world, at_now); q = self.seen(at_now, r)
+                        r = place(self.find(s, on)); goal = self.look(world, (0, 0, 1, 1), r, 1.08, .55) if str(on).startswith("#part") else self.look(world, at_now, r, least=near); self.move(world, at_now, goal); at_now = goal; im = self.view(world, at_now); q = self.seen(at_now, r)
                         for k in range(1, 8): self.put(self.frame(im, q, k / 7))
                         self.last = self.frame(im, q)
                     else: self.show(self.view(world, at_now), .1, .2)

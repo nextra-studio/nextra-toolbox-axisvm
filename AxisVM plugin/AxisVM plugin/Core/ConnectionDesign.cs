@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace AxisVM_plugin.Core
 {
-    public enum JointKind { InclinedScrews, PlateInside, Angles, OnTop, SideBySide, HoldDown, Splice, Hanger, Tenon, Step, Bolts, SplicePlates, SpliceBoards, EndGrain, Along }
+    public enum JointKind { InclinedScrews, PlateInside, Angles, OnTop, SideBySide, HoldDown, Splice, Hanger, Tenon, Step, Bolts, SplicePlates, SpliceBoards, EndGrain, Along, Plates }
 
     /// <summary>A timber member at a joint, mm, N/mm², kg/m³. NaN where nothing is known.</summary>
     public sealed class JointMember
@@ -14,11 +14,13 @@ namespace AxisVM_plugin.Core
         public double B, H; public double Into { get { return B; } } public double Face { get { return H; } }
         public double RhoK = double.NaN, RhoMean = double.NaN, Fv = double.NaN, Fc90 = double.NaN, Fc = double.NaN, Ft = double.NaN, Fm = double.NaN, Length = double.NaN; public bool Lvl;
         public double GammaM { get { return Lvl ? 1.2 : Glulam ? 1.25 : 1.3; } }
+        public JointMember Copy() { return (JointMember)MemberwiseClone(); }
     }
 
     /// <summary>Design force the first member brings, kN. N above 0: tension in it. V above 0: it presses down on the receiving member.</summary>
     public sealed class JointForce { public string Name = ""; public double N, V, Side, Twist, Moment; public LoadDuration Duration = LoadDuration.MediumTerm; /// <summary>Through bolts: what every member brings to them, x and z in the plane of the joint, kN.</summary>
-        public List<double[]> Layers; }
+        public List<double[]> Layers; /// <summary>Steel plates: Layers has a third value, the moment at the joint point, kNm, from x to z. Back: the same three of the piece behind the joint of the member that runs through; null: not known.</summary>
+        public double[] Back; }
 
     public sealed class JointInput
     {
@@ -42,6 +44,8 @@ namespace AxisVM_plugin.Core
         public ScrewLayout Layout = ScrewLayout.Inclined; public double Reach = 1500; public bool Side;
         /// <summary>Members on through bolts, the middle one first.</summary>
         public List<JointLayer> Layers;
+        /// <summary>Steel plates that join the members of Layers: how many and where, their steel, from the holes to their edges along and across a member (0: the usual ones), and with two in slots the thickness of the outer pieces of wood (0: half of the middle one).</summary>
+        public PlateSet Plates; public string SteelGrade = "S235"; public double E1, E2, Outer;
         /// <summary>Tenon, mm: its width, height and length, and what is cut away of the first member below it.</summary>
         public double TenonB = 60, TenonH = 80, TenonL = 40, Below = 60;
         /// <summary>Side by side: the receiving member on both sides.</summary>
@@ -67,6 +71,8 @@ namespace AxisVM_plugin.Core
         public List<double[]> Stack;
         public readonly List<JointRow> Rows = new List<JointRow>(); public readonly List<JointPin> Pins = new List<JointPin>(); public readonly List<string> Notes = new List<string>();
         public double Kser = double.NaN;
+        /// <summary>Steel plates: where everything lies, and the rotational stiffness of two groups in a row, kNm/rad.</summary>
+        public PlateLayout Layout; public double Turn = double.NaN;
         /// <summary>k_mod and γ_M of the joint, for the report.</summary>
         public double Kmod = 1, GammaM = 1; public double Kc { get { return Kmod / GammaM; } }
         public bool New; public LoadDuration Duration; public double EndB = double.NaN, NextAt = double.NaN; public int Alike = 2;
@@ -144,7 +150,13 @@ namespace AxisVM_plugin.Core
             public double Pitch1, Pitch2;   // along the grain of the first and the second member
             public double[] X, Z, Use; public ShearResult Along1; public string Mode = "";
 
+            /// <summary>Two plates in slots: the wood between them. Rotational stiffness, kNm/rad.</summary>
+            public double Inner, Turn;
+
             private JointResult R;
+            /// <summary>One shear plane. With two plates in slots the mean of the outer ones (steel in the middle of two pieces) and the inner ones (steel on both sides of a piece); the lowest mode of each, so that they go together in any case.</summary>
+            private ShearResult Cap(ShearInput i) { ShearResult a = ConnectionMath.Shear(i); if (Inner <= 0) return a; ShearResult b = ConnectionMath.Shear(Between(i)); a.Rk = (a.Rk + b.Rk) / 2; a.Mode += " and " + b.Mode; return a; }
+            private ShearInput Between(ShearInput i) { ShearInput b = i.Copy(); b.Joint = ShearJoint.SteelOutside; b.T1 = b.T2 = Inner; return b; }
             private ShearInput Input(double a1, double a2) { double d = Dia(R, F); JointMember one = M1 ?? M2, two = M2 ?? M1; return new ShearInput { New = R.New, Lvl1 = one.Lvl, Lvl2 = two.Lvl, Joint = Joint, Kind = KindOf(F), D = d, T1 = T1, T2 = T2, Rho1 = one.RhoK, Rho2 = two.RhoK, Angle1 = a1, Angle2 = a2, Steel = Steel, Fu = Fu(F), FaxRk = Fax, Predrilled = Predrilled, My = Bend(R, F) }; }
             private static double Angle(double x, double z, bool up) { double f = Math.Sqrt(x * x + z * z); return f < 1e-9 ? 0 : Math.Acos(Math.Min(1, Math.Abs(up ? z : x) / f)) * 180 / Math.PI; }
 
@@ -155,13 +167,13 @@ namespace AxisVM_plugin.Core
                 for (int i = 0; i < n; i++)
                 {
                     double dx = At[i][0] - cx, dz = At[i][1] - cz; X[i] = Fx / n - (polar > 0 ? M * dz / polar : 0); Z[i] = Fz / n + (polar > 0 ? M * dx / polar : 0); double f = Math.Sqrt(X[i] * X[i] + Z[i] * Z[i]);
-                    ShearResult s = ConnectionMath.Shear(Input(Angle(X[i], Z[i], Up1), Angle(X[i], Z[i], Up2))); double rd = s.Rk * Planes * k * Lone(r, F, n); Use[i] = f / rd; if (Use[i] > worst) { worst = Use[i]; load = f; res = rd; mode = s.Mode; top = i; }
+                    ShearResult s = Cap(Input(Angle(X[i], Z[i], Up1), Angle(X[i], Z[i], Up2))); double rd = s.Rk * Planes * k * Lone(r, F, n); Use[i] = f / rd; if (Use[i] > worst) { worst = Use[i]; load = f; res = rd; mode = s.Mode; top = i; }
                 }
                 Mode = mode; Add(r, who + ": most loaded " + Word(F), JointDesign.C(r, "(8.6) to (8.13)", "(11.13)") + ", mode " + mode, "kN", load / 1e3, res / 1e3, "", false, WorstWork(top, cx, cz, polar, res, r));
                 foreach (JointMember m in new[] { M1, M2 })
                 {
                     if (m == null) continue; bool up = m == M1 ? Up1 : Up2; double pitch = m == M1 ? Pitch1 : Pitch2; var rows = Enumerable.Range(0, n).GroupBy(i => Math.Round(up ? At[i][0] : At[i][1], 3)).ToList(); int count = rows.Max(g => g.Count()); if (count < 2) continue; double most = rows.Max(g => g.Sum(i => Math.Abs(up ? Z[i] : X[i]))); if (most < 1) continue; int[] full = rows.First(g => g.Sum(i => Math.Abs(up ? Z[i] : X[i])) >= most).ToArray(); double flat1 = Angle(X[top], Z[top], Up1), flat2 = Angle(X[top], Z[top], Up2);
-                    ShearInput row0 = Input(m == M1 ? 0 : Up1 == Up2 ? 0 : 90, m == M2 ? 0 : Up1 == Up2 ? 0 : 90); ShearResult s = ConnectionMath.Shear(row0); double ne;
+                    ShearInput row0 = Input(m == M1 ? 0 : Up1 == Up2 ? 0 : 90, m == M2 ? 0 : Up1 == Up2 ? 0 : 90); ShearResult s = Cap(row0); double ne;
                     try { ne = InRow(r, F, count, pitch, 0, Predrilled, LvlThick(M1, M2)); } catch (ArgumentException ex) { Add(r, who + ": row along the grain", JointDesign.C(r, "(8.17)", "Table 11.10"), "kN", most / 1e3, double.NaN, ex.Message, false); continue; }
                     Add(r, who + ": row along the grain" + (M1 != null && M2 != null ? " of the " + (m == M1 ? "first" : "receiving") + " member" : ""), JointDesign.C(r, "8.1.2", "11.3.5") + ", n_ef " + ne.ToString("0.00") + " of " + count, "kN", most / 1e3, ne * s.Rk * Planes * k / 1e3, "", false, RowWork(full, up, pitch, count, row0, most, ne * s.Rk * Planes * k, Math.Abs(flat1 - row0.Angle1) < 1e-6 && Math.Abs(flat2 - row0.Angle2) < 1e-6, r));
                 }
@@ -196,6 +208,7 @@ namespace AxisVM_plugin.Core
         public static JointResult Check(JointInput q, JointForce f)
         {
             if (q.Kind == JointKind.Bolts) { double all = Kmod(q, f.Duration); JointResult many = new JointResult { Kmod = all, GammaM = q.GammaM, New = q.New, Duration = f.Duration }; if (q.Rows < 1 || q.Columns < 1) throw new ArgumentException("There has to be at least one bolt."); Bolts(q, f, all, all / q.GammaM, many); return many; }
+            if (q.Kind == JointKind.Plates) { double all = Kmod(q, f.Duration); JointResult many = new JointResult { Kmod = all, GammaM = q.GammaM, New = q.New, Duration = f.Duration }; Plates(q, f, all, all / q.GammaM, many); return many; }
             if (q.A == null) throw new ArgumentException("There is no member that brings the load."); if (double.IsNaN(q.A.RhoK)) throw new ArgumentException("The material of the first member has no density ρ_k."); bool two = q.Kind != JointKind.HoldDown && q.Kind != JointKind.Splice && q.Kind != JointKind.SplicePlates; if (two && (q.B == null || double.IsNaN(q.B.RhoK))) throw new ArgumentException("Choose the member that receives the load, with its density ρ_k.");
             if (q.Rows < 1 || q.Columns < 1 || q.Rows2 < 1 || q.Columns2 < 1) throw new ArgumentException("There has to be at least one fastener."); double k = Kmod(q, f.Duration), kc = k / q.GammaM; JointResult r = new JointResult { Kmod = k, GammaM = q.GammaM, New = q.New, Duration = f.Duration, EndB = q.B != null && q.B.Upright ? double.NaN : q.EndB, NextAt = q.B != null && q.B.Upright ? double.NaN : q.NextAt, Alike = q.Alike };
             if (q.Kind == JointKind.InclinedScrews) Inclined(q, f, kc, r); else if (q.Kind == JointKind.OnTop) OnTop(q, f, k, kc, r); else if (q.Kind == JointKind.SideBySide) Beside(q, f, kc, r); else if (q.Kind == JointKind.Tenon) Tenon(q, f, kc, r); else if (q.Kind == JointKind.Step) Step(q, f, k, r); else if (q.Kind == JointKind.EndGrain) EndGrain(q, f, kc, r); else if (q.Kind == JointKind.Along) Along(q, f, kc, r); else if (q.Kind == JointKind.SpliceBoards) Boards(q, f, k, kc, r); else Steel(q, f, k, kc, r);
@@ -418,8 +431,17 @@ namespace AxisVM_plugin.Core
             JointInput t = q.Copy(); List<string> notes = new List<string>(); JointResult p; Func<double, double> up = v => Math.Ceiling((v - 1e-6) / 5) * 5;
             if (t.Kind == JointKind.Bolts)
             {
-                t.Layers = t.Layers.Select(l => new JointLayer { M = l.M, Angle = l.Angle, End = l.End, Pieces = l.Pieces, Through = l.Through }).ToList(); Func<string, double> most = what => Worst(t, forces, notes, out p).Where(x => x.Key.Distance && x.Key.Row.Name.EndsWith(what)).Select(x => x.Key.Row.Eta).DefaultIfEmpty(0).Max();
+                t.Layers = t.Layers.Select(l => l.Copy()).ToList(); Func<string, double> most = what => Worst(t, forces, notes, out p).Where(x => x.Key.Distance && x.Key.Row.Name.EndsWith(what)).Select(x => x.Key.Row.Eta).DefaultIfEmpty(0).Max();
                 for (t.A1 = t.A2 = up(3 * t.First.D); t.A1 < 8 * t.First.D && most("between the bolts") > 1; ) t.A1 = t.A2 = t.A1 + 5; List<JointRow> ends = Worst(t, forces, notes, out p).Select(x => x.Key).ToList(); foreach (JointLayer l in t.Layers) { JointRow e = ends.FirstOrDefault(x => x.Row.Name == l.Name + ": to the end, a3"); if (e != null) l.End = up(e.Row.Ed); } return t;
+            }
+            if (t.Kind == JointKind.Plates)
+            {
+                t.Layers = t.Layers.Select(l => l.Copy()).ToList(); t.E1 = t.E2 = 0;
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    List<JointRow> d = Worst(t, forces, notes, out p).Select(x => x.Key).Where(x => x.Distance).ToList(); Func<string, double> need = what => d.Where(x => x.Row.Name.EndsWith(what)).Select(x => x.Row.Ed).DefaultIfEmpty(0).Max(); double a1 = need(", a1"), a2 = need(", a2"); if (a1 > 0) t.A1 = up(a1); if (a2 > 0) t.A2 = up(a2); foreach (JointLayer l in t.Layers) { JointRow e = d.FirstOrDefault(x => x.Row.Name == l.Name + ": to the end, a3"); if (e != null) l.End = up(e.Row.Ed); }
+                }
+                return t;
             }
             for (int pass = 0; pass < 3; pass++)
             {

@@ -58,6 +58,7 @@
     <EmbeddedResource Include="Data\joists-fji.csv"><LogicalName>joists-fji.csv</LogicalName></EmbeddedResource>
     <Compile Include="Core\TimberSlsReport.cs" />
     <Compile Include="Core\ConnectionWork.cs" />
+    <Compile Include="Core\ConnectionPlates.cs" />
     <Compile Include="Core\ConnectionReport.cs" />
     <Compile Include="..\..\Shared\Report\Formula.cs"><Link>Report\Formula.cs</Link></Compile>
     <Compile Include="..\..\Shared\Report\ReportPaper.cs"><Link>Report\ReportPaper.cs</Link></Compile>

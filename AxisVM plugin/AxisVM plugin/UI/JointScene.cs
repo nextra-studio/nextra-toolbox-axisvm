@@ -11,9 +11,9 @@ namespace AxisVM_plugin.UI
     /// <summary>A timber joint for the 3D view: see-through members, steel, every fastener coloured by its use, and the forces. Millimetres in, metres out.</summary>
     internal sealed class JointScene
     {
-        private static readonly Colour3 WoodA = Colour3.FromRgb(0xD9, 0x9A, 0x4A), WoodB = Colour3.FromRgb(0xA9, 0x6B, 0x2C), Metal = Colour3.FromRgb(0x6E, 0x7E, 0x92), Ground = Colour3.FromRgb(0x9A, 0xA3, 0xAD), None = Colour3.FromRgb(0x3A, 0x4A, 0x60);
+        private static readonly Colour3 WoodA = Colour3.FromRgb(0xD9, 0x9A, 0x4A), WoodB = Colour3.FromRgb(0xA9, 0x6B, 0x2C), Metal = Colour3.FromRgb(0x6E, 0x7E, 0x92), Plain = Colour3.FromRgb(0xC2, 0xCC, 0xD8), Ground = Colour3.FromRgb(0x9A, 0xA3, 0xAD), None = Colour3.FromRgb(0x3A, 0x4A, 0x60);
         private readonly Scene3 s = new Scene3(); private readonly JointInput q; private readonly bool turn; private readonly double mid, slope, skew; private bool first;
-        private JointScene(JointInput q) { this.q = q; bool flat = q.Kind == JointKind.Bolts || q.Kind == JointKind.Along || q.Kind == JointKind.Step; turn = !flat && (q.A.Upright || q.Kind == JointKind.HoldDown); mid = flat ? 0 : q.A.H / 2; bool uses = !flat && !q.A.Upright && q.Kind != JointKind.OnTop; slope = uses ? q.Slope * Math.PI / 180 : 0; skew = uses ? q.Skew * Math.PI / 180 : 0; }
+        private JointScene(JointInput q) { this.q = q; bool flat = q.Kind == JointKind.Bolts || q.Kind == JointKind.Plates || q.Kind == JointKind.Along || q.Kind == JointKind.Step; turn = !flat && (q.A.Upright || q.Kind == JointKind.HoldDown); mid = flat ? 0 : q.A.H / 2; bool uses = !flat && !q.A.Upright && q.Kind != JointKind.OnTop; slope = uses ? q.Slope * Math.PI / 180 : 0; skew = uses ? q.Skew * Math.PI / 180 : 0; }
 
         /// <summary>From the axes of the joint to the picture. While first is set, points are given in the axes of the sloping, turned first member.</summary>
         private Point3D P(double x, double y, double z)
@@ -48,6 +48,14 @@ namespace AxisVM_plugin.UI
                 Body(new[] { new[] { back, -h }, new[] { far, -h }, new[] { far, h }, new[] { back, h } }.Select(p => new[] { p[0] * c - p[1] * n, p[0] * n + p[1] * c }).ToArray(), at[1], at[2], (int)at[0] == 0 ? WoodA : Shade((int)at[0]), 90, l.Name);
             }
         }
+        /// <summary>Steel plates in one plane, and the members on them.</summary>
+        private void Plated(JointResult r)
+        {
+            PlateLayout l = r.Layout; if (l == null) try { l = PlateLayout.Of(q); } catch (ArgumentException) { return; }
+            double b = q.Layers.Min(x => x.M.B), t = q.Steel; double[] at = { 0 }; if (q.Plates == PlateSet.Outside) at = new[] { -(b + t) / 2, (b + t) / 2 }; else if (q.Plates == PlateSet.TwoMiddle) { double outer = q.Outer > 0 ? q.Outer : (b - 2 * t) / 4, y = b / 2 - outer - t / 2; at = new[] { -y, y }; }
+            foreach (double y in at) Body(l.Outline.ToArray(), y - t / 2, y + t / 2, Plain, 255, "Steel plate");   // before the wood: what is see-through hides what comes after it
+            for (int i = 0; i < l.Places.Count; i++) { PlatePlace m = l.Places[i]; double far = Math.Max(m.C + m.Half + 150, Math.Max(450, m.L.M.H * 2)), h = m.L.M.H / 2, y = m.L.M.B / 2, x0 = m.L.Through ? -far : m.Start; Body(new[] { m.Out(x0, -h), m.Out(far, -h), m.Out(far, h), m.Out(x0, h) }, -y, y, i == 0 ? WoodA : Shade(i), 70, m.L.Name); }
+        }
         private static Colour3 Shade(int i) { return new[] { WoodB, Colour3.FromRgb(0xC9, 0xB0, 0x7A), Colour3.FromRgb(0x8C, 0x5A, 0x3C), Colour3.FromRgb(0xB8, 0x86, 0x5C) }[(i - 1) % 4]; }
 
         private void StepJoint()
@@ -63,9 +71,9 @@ namespace AxisVM_plugin.UI
 
         private Scene3 Make(JointResult r, JointForce f)
         {
-            if (q.Kind == JointKind.Bolts)
+            if (q.Kind == JointKind.Bolts || q.Kind == JointKind.Plates)
             {
-                if (r.Stack != null && r.Stack.Count > 0) Members(r); foreach (JointPin p in r.Pins) Pin(p, 1); if (f.Layers != null) for (int i = 0; i < q.Layers.Count && i < f.Layers.Count; i++) { double[] v = f.Layers[i]; double size = Math.Sqrt(v[0] * v[0] + v[1] * v[1]), t0 = q.Layers[i].Angle * Math.PI / 180, x0 = Math.Max(450, q.Layers[i].M.H * 2.2); if (size < 0.01) continue; bool away = v[0] * Math.Cos(t0) + v[1] * Math.Sin(t0) >= 0; s.Arrows.Add(new Arrow3 { At = P(x0 * Math.Cos(t0), 0, x0 * Math.Sin(t0)), Direction = new Vector3D(v[0], 0, v[1]), PointsAt = !away, Length = size, OnTop = true, Colour = Scene3.Blue, Label = size.ToString("0.0") + " kN" }); }
+                if (q.Kind == JointKind.Plates) Plated(r); else if (r.Stack != null && r.Stack.Count > 0) Members(r); foreach (JointPin p in r.Pins) Pin(q.Kind == JointKind.Plates && p.Head <= p.D ? Proud(p, 8) : p, 1); if (f.Layers != null) for (int i = 0; i < q.Layers.Count && i < f.Layers.Count; i++) { double[] v = f.Layers[i]; double size = Math.Sqrt(v[0] * v[0] + v[1] * v[1]), t0 = q.Layers[i].Angle * Math.PI / 180, x0 = Math.Max(450, q.Layers[i].M.H * 2.2); double turn = v.Length > 2 ? v[2] : 0; if (r.Layout != null) x0 = Math.Max(450, Math.Max(q.Layers[i].M.H * 2, r.Layout.Places[i].C + r.Layout.Places[i].Half + 150)); string moment = Math.Abs(turn) < 0.05 ? "" : ", " + turn.ToString("0.0") + " kNm"; if (size < 0.01 && moment == "") continue; if (size < 0.01) { v = new[] { Math.Cos(t0), Math.Sin(t0) }; size = 0.01; } bool away = v[0] * Math.Cos(t0) + v[1] * Math.Sin(t0) >= 0; s.Arrows.Add(new Arrow3 { At = P(x0 * Math.Cos(t0), 0, x0 * Math.Sin(t0)), Direction = new Vector3D(v[0], 0, v[1]), PointsAt = !away, Length = size, OnTop = true, Colour = Scene3.Blue, Label = size.ToString("0.0") + " kN" + moment }); }
                 Key(r); return s;
             }
             JointMember a = q.A, b = q.B; double H = a.H, w = a.B / 2, reach = r.Pins.SelectMany(p => new[] { p.P[0], p.Q[0] }).DefaultIfEmpty(0).Max(), len = Math.Max(reach + Math.Max(100, H * 0.4), H * 1.3), run = b == null ? 0 : Math.Max(b.Face, b.Into) * 0.8 + w; const byte clear = 58;
@@ -129,6 +137,8 @@ namespace AxisVM_plugin.UI
             } finally { first = false; }
         }
 
+        /// <summary>A dowel drawn a little longer than it is, so that its ends show in front of the wood.</summary>
+        private static JointPin Proud(JointPin p, double more) { double s = p.Q[1] > p.P[1] ? more : -more; return new JointPin { P = new[] { p.P[0], p.P[1] - s, p.P[2] }, Q = new[] { p.Q[0], p.Q[1] + s, p.Q[2] }, D = p.D, Head = p.Head, Use = p.Use }; }
         private void Pin(JointPin p, int mirror)
         {
             Point3D a = P(mirror * p.P[0], p.P[1], p.P[2]), b = P(mirror * p.Q[0], p.Q[1], p.Q[2]); Vector3D d = b - a; if (d.Length < 1e-6) return; d.Normalize(); Colour3 c = Tint(p.Use); string tip = double.IsNaN(p.Use) ? "Not counted" : (p.Use * 100).ToString("0") + " % used"; double t = Math.Max(0.003, p.D * 0.35 / 1000);

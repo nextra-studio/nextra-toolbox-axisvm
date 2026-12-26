@@ -53,7 +53,7 @@ Never invent a load category, a hold-down, a product or its strength: ask.
 | Forces, reactions, stresses | `results {kind}`; signs and axes: `references/reading-results.md` |
 | EA, EI, GA, strengths of members | `properties {lines}` |
 | Loads of a joint | `find` the members at the node → `connection_loads {lines, nodes}`: six values that act together. Never mix maxima of different combinations |
-| Design a timber joint | `connection_check {kind, node}`. By the second generation of Eurocode 5; `edition: "2004"` for the older one. Say which one was used |
+| Design a timber joint | `connection_check {kind, node}`. By the second generation of Eurocode 5; `edition: "2004"` for the older one. Say which one was used. A joint that has to carry moment, a knee, a gusset or a truss node: `kind: "plates"`; the only kind that checks moments and the steel plate |
 | Joists: deflection and vibration by formula | `timber_sls {floor}`; boards screwed on: `board_above`, `board_below` |
 | Floor vibration with the modes of the whole model (slabs, joists on beams that give way) | `floor_vibration {mass_loads}` |
 | I-joists | `joist_section {}` lists them → `joist_section {joist, lines}` → analyse → `joist_check {lines}`. Not in the list: ask for the table |
