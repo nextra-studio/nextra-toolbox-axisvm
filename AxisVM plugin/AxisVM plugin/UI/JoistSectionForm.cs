@@ -16,7 +16,7 @@ namespace AxisVM_plugin.UI
     internal sealed class JoistSectionForm : KitForm
     {
         private const string Own = "New own joist", Saved = "My joists";
-        private List<Joist> table; private readonly int lines; private bool filling;
+        private List<Joist> table; private readonly int lines; private readonly bool choosing; private bool filling, named;
         private readonly Picker family = new Picker(), flange = new Picker(), depth = new Picker(), service = new Picker();
         private readonly Tick assign, ribs; private readonly Sketch drawing; private readonly DataGridView grid; private readonly Field familyField, flangeField, depthField, nameField; private readonly Notice notice; private readonly Card own;
         private readonly TextBox name = new TextBox { Text = "Own joist" }; private readonly Dictionary<string, TextBox> box = new Dictionary<string, TextBox>();
@@ -30,14 +30,15 @@ namespace AxisVM_plugin.UI
         private const int Sizes = 4;
         private readonly List<TimberMaterial> materials; private readonly Picker flangeOf = new Picker(), webOf = new Picker(); private readonly Card declared;
 
-        public JoistSectionForm(List<Joist> table, string problem, int lines, List<TimberMaterial> materials)
-            : base(ModelScene.Icon("JoistSection"), "I-joist section", "Makes a section with the real EA, EI, GA and torsion of an I-joist such as FJI. Flange and web have different stiffness, so these are set one by one.", 400, 480)
+        /// <param name="section">null: make a section; else: only choose the joist that this section of the model stands for</param>
+        public JoistSectionForm(List<Joist> table, string problem, int lines, List<TimberMaterial> materials, string section = null)
+            : base(ModelScene.Icon("JoistSection"), section == null ? "I-joist section" : "Which joist is it?", section == null ? "Makes a section with the real EA, EI, GA and torsion of an I-joist such as FJI. Flange and web have different stiffness, so these are set one by one." : "Section " + section + " in the model. Choose its joist, or build your own with one material for the flanges and one for the web. The model stays as it is.", 400, 480)
         {
-            this.table = table; this.lines = lines; this.materials = materials;
+            this.table = table; this.lines = lines; choosing = section != null; this.materials = materials;
             Card a = Step("Joist", null);
             familyField = a.Put(new Field("Make", family, null, null, 110, 230)); flangeField = a.Put(new Field("Flange", flange, null, null, 110, 230)); depthField = a.Put(new Field("Depth", depth, null, null, 110, 230));
             KitButton load = new KitButton("Load a table...", Look.Quiet); load.Click += delegate { LoadTable(); }; a.Put(new ButtonRow(load)); notice = a.Put(new Notice("", Tone.Info));
-            own = Step("Own joist", "Stiffness and mass follow from the sizes and the two materials."); nameField = own.Put(new Field("Name", name, null, null, 150, 200));
+            own = Step("Own joist", "Stiffness and mass follow from the sizes and the two materials. The name tells both, so that I-joist check can read it."); nameField = own.Put(new Field("Name", name, null, null, 150, 200));
             own.Put(new Field("Flanges", flangeOf, null, null, 150, 200)); own.Put(new Field("Web", webOf, null, null, 150, 200));
             foreach (TimberMaterial m in materials.Where(m => !m.Board)) flangeOf.Items.Add(m); foreach (TimberMaterial m in materials.Where(m => m.Board).Concat(materials.Where(m => !m.Board))) webOf.Items.Add(m);
             flangeOf.SelectedItem = TimberMaterials.Find(materials, "Kerto-S") ?? TimberMaterials.Find(materials, "C24"); webOf.SelectedItem = materials.FirstOrDefault(m => m.Board);
@@ -45,15 +46,16 @@ namespace AxisVM_plugin.UI
             flangeOf.SelectedIndexChanged += delegate { if (!filling) Changed(); }; webOf.SelectedIndexChanged += delegate { if (!filling) Changed(); };
             declared = Step("Declared values, if you have them", "From the approval. They win over the calculated ones; leave the others empty.");
             for (int n = 0; n < Inputs.Length; n++) { string[] i = Inputs[n]; TextBox t = new TextBox(); box[i[0]] = t; (n < Sizes ? own : declared).Put(new Field(i[1], t, i[2], null, 150, 110)); t.TextChanged += delegate { if (!filling) Changed(); }; }
-            name.TextChanged += delegate { if (!filling) Changed(); };
+            name.TextChanged += delegate { if (filling) return; named = name.Text.Trim().Length > 0; Changed(); };
             Card b = Step("Members", null); assign = b.Put(new Tick("Give it to the " + Kit.Count(lines, "selected line", "selected lines"), null) { Checked = lines > 0, Enabled = lines > 0 });
             ribs = b.Put(new Tick("With shear deformation", "Beams become ribs: AxisVM counts shear only in ribs. An I-joist needs it.") { Checked = true });
             b.Put(new Field("Service class", service, null, "Sets the creep factor kdef: 0.6 or 0.8.", 110, 100)); service.Items.AddRange(new object[] { "1", "2" }); service.SelectedIndex = 0;
 
-            Card c = Side.Put(new Card("What AxisVM gets", null)); drawing = c.Put(new Sketch(440, 230, Draw));
+            Stack.Show(b, !choosing); if (choosing) assign.Checked = false;
+            Card c = Side.Put(new Card(choosing ? "The joist" : "What AxisVM gets", null)); drawing = c.Put(new Sketch(440, 230, Draw));
             grid = c.Put(KitGrid.Style(new DataGridView { ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false, Height = Kit.S(215), Width = Kit.S(440), ScrollBars = ScrollBars.None }));
             foreach (string h in new[] { "Stiffness", "Value", "Unit", "From" }) grid.Columns.Add(h, h); grid.Columns[0].Width = Kit.S(155); grid.Columns[1].Width = Kit.S(75); grid.Columns[2].Width = Kit.S(55); grid.Columns[3].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            c.Put(Words.Note("Section: a rectangle with this stiffness. AxisVM's own timber design fits it in bending and shear only; use the tool I-joist check for the joist."));
+            if (!choosing) c.Put(Words.Note("Section: a rectangle with this stiffness. AxisVM's own timber design fits it in bending and shear only; use the tool I-joist check for the joist."));
 
             family.SelectedIndexChanged += delegate { if (!filling) { FillFlanges(); Changed(); } }; flange.SelectedIndexChanged += delegate { if (!filling) { FillDepths(); Changed(); } }; depth.SelectedIndexChanged += delegate { if (!filling) Changed(); };
             assign.CheckedChanged += delegate { ribs.Enabled = service.Enabled = assign.Checked; Changed(); }; ribs.Enabled = service.Enabled = assign.Checked;
@@ -98,14 +100,23 @@ namespace AxisVM_plugin.UI
         /// <summary>Fills in an own joist (for pictures and films).</summary>
         public void BuildOwn(string title, double b, double hf, double h, double bw, string flangeMaterial, string webMaterial)
         {
-            family.SelectedItem = Own; filling = true; name.Text = title; double[] size = { b, hf, h, bw }; for (int i = 0; i < Sizes; i++) box[Inputs[i][0]].Text = size[i].ToString("0.#");
+            family.SelectedItem = Own; filling = true; if (title != null) { name.Text = title; named = true; } double[] size = { b, hf, h, bw }; for (int i = 0; i < Sizes; i++) box[Inputs[i][0]].Text = size[i].ToString("0.#");
             flangeOf.SelectedItem = TimberMaterials.Find(materials, flangeMaterial); webOf.SelectedItem = TimberMaterials.Find(materials, webMaterial); filling = false; Changed();
+        }
+
+        /// <summary>True for a joist from "New own joist".</summary>
+        public bool Built { get { return IsOwn; } }
+        /// <summary>Starts with the joist that was found, or with the sizes of the section.</summary>
+        public void Start(JoistMatch m)
+        {
+            if (m.Joist != null && JoistTables.Find(table, m.Joist.Name) != null) { Choose(m.Joist.Name); return; } double b, hf, h, bw; string f, w; bool form = JoistNames.Read(m.Section, out b, out hf, out h, out bw, out f, out w); if (!form) { b = m.Width; h = m.Depth; } TimberMaterial flangeNow = TimberMaterials.Find(materials, f), webNow = TimberMaterials.Find(materials, w);
+            BuildOwn(null, b, double.IsNaN(hf) ? 39 : hf, h, double.IsNaN(bw) ? 10 : bw, flangeNow == null ? ((TimberMaterial)flangeOf.SelectedItem ?? new TimberMaterial()).Name : flangeNow.Name, webNow == null ? ((TimberMaterial)webOf.SelectedItem ?? new TimberMaterial()).Name : webNow.Name);
         }
 
         /// <summary>Chooses a joist of the table by name (for pictures and films).</summary>
         public void Choose(string joist)
         {
-            Joist j = JoistTables.Find(table, joist); if (j == null) return; family.SelectedItem = j.Family; flange.SelectedItem = FlangeOf(j); depth.SelectedItem = DepthOf(j);
+            Joist j = JoistTables.Find(table, joist); if (j == null) return; family.SelectedItem = j.Family == JoistTables.OwnFamily ? Saved : j.Family; flange.SelectedItem = FlangeOf(j); depth.SelectedItem = DepthOf(j);
         }
 
         private Joist Read(out string wrong)
@@ -118,6 +129,7 @@ namespace AxisVM_plugin.UI
                 double x; string t = box[Inputs[i][0]].Text.Trim(); if (t.Length == 0 && i >= Sizes) { v[Inputs[i][0]] = double.NaN; continue; }
                 if (!Kit.TryNumber(t, out x) || x <= 0) { wrong = t.Length == 0 ? Inputs[i][1] + " is still empty." : Inputs[i][1] + " is not a number above 0."; return null; } v[Inputs[i][0]] = x;
             }
+            TimberMaterial f0 = flangeOf.SelectedItem as TimberMaterial, w0 = webOf.SelectedItem as TimberMaterial; if (!named && f0 != null && w0 != null) { bool was = filling; filling = true; name.Text = JoistNames.Own(v["b"], v["hf"], v["h"], v["bw"], f0.Name, w0.Name); filling = was; }
             if (name.Text.Trim().Length == 0) { wrong = "Give it a name."; return null; } if (v["h"] <= 2 * v["hf"]) { wrong = "The depth must be more than two flanges."; return null; }
             TimberMaterial f = flangeOf.SelectedItem as TimberMaterial, w = webOf.SelectedItem as TimberMaterial; if (f == null) { wrong = "Choose the material of the flanges."; return null; }
             if (w == null) { wrong = "Choose the material of the web."; return null; }
@@ -139,7 +151,7 @@ namespace AxisVM_plugin.UI
                     grid.Rows.Add("Mass", v.Mass.ToString("0.00"), "kg/m", Joist.Weight > 0 ? "declared" : "calculated"); grid.ClearSelection();
                 }
                 catch (ArgumentException ex) { wrong = ex.Message; Joist = null; }
-            Ok.Enabled = Joist != null; Ok.Text = Assign ? "Give it to " + Kit.Count(lines, "line", "lines") : "Make the section";
+            Ok.Enabled = Joist != null; Ok.Text = choosing ? "Use this joist" : Assign ? "Give it to " + Kit.Count(lines, "line", "lines") : "Make the section";
             Outcome = Joist == null ? wrong : Joist.Name + (Joist.Source.Length > 0 ? ", " + Joist.Source : "") + "."; drawing.Invalidate();
         }
 

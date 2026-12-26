@@ -13,7 +13,7 @@ namespace AxisVM_plugin.Functions
     /// <summary>One span of a joist with its forces per load case. X in m from the start; M (sagging above 0) in kNm, V and N in kN.</summary>
     internal sealed class JoistSpan
     {
-        public string Label = ""; public Joist Joist; public double Length; public bool FreeStart, FreeEnd; public int Chain, ServiceClass; public double[] X; public List<int> Lines = new List<int>();
+        public string Label = "", Section = ""; /* null: the section is not known and no joist was chosen yet */ public Joist Joist; public double Length; public bool FreeStart, FreeEnd; public int Chain, ServiceClass; public double[] X; public List<int> Lines = new List<int>();
         public readonly Dictionary<int, double[]> M = new Dictionary<int, double[]>(), V = new Dictionary<int, double[]>(), N = new Dictionary<int, double[]>();
         /// <summary>The same with the load inside each mesh piece of a rib; null: M and V are right as they are.</summary>
         public Dictionary<int, double[]> M2, V2;
@@ -24,12 +24,15 @@ namespace AxisVM_plugin.Functions
     {
         public readonly List<JoistSpan> Spans = new List<JoistSpan>(); public readonly Dictionary<int, DesignCase> Cases = new Dictionary<int, DesignCase>(); public readonly List<string> Notes = new List<string>();
         /// <summary>ULS and SLS characteristic combinations of the model, by name; empty: the tool makes them.</summary>
-        public string Path = ""; public readonly List<KeyValuePair<string, Dictionary<int, double>>> Uls = new List<KeyValuePair<string, Dictionary<int, double>>>();
+        public string Path = ""; /// <summary>The sections of the selected members and their joists; what the window needs to choose another one.</summary>
+        public readonly List<JoistMatch> Matches = new List<JoistMatch>(); public List<Joist> Table = new List<Joist>(); public List<TimberMaterial> Wood = new List<TimberMaterial>();
+        public void Give(JoistMatch m, Joist joist) { m.Joist = joist; foreach (JoistSpan s in Spans.Where(s => s.Section == m.Section)) s.Joist = joist; }
+        public readonly List<KeyValuePair<string, Dictionary<int, double>>> Uls = new List<KeyValuePair<string, Dictionary<int, double>>>();
     }
 
     internal sealed class JoistOptions
     {
-        public JoistMethod Method; public double Restraint = 300, GammaM = 1.2, EndLength = 45, InnerLength = 89, Instant = 300, Final = 250; public bool Stiffeners; public int ServiceClass;
+        public JoistMethod Method = JoistMethod.Eurocode2026; public double Restraint = 300, GammaM = 1.2, EndLength = 45, InnerLength = 89, Instant = 300, Final = 250; public bool Stiffeners; public int ServiceClass;
     }
 
     /// <summary>The worst place of one check in a span.</summary>
@@ -55,16 +58,16 @@ namespace AxisVM_plugin.Functions
             try
             {
                 IAxisVMModel model = app.Models.Item[1]; if (model == null) return -1; List<int> lines = SectionModifierFunction.SelectedLines(model); if (lines.Count == 0) { Kit.Say(null, icon, Title, "Nothing is selected", "Select the I-joists in AxisVM, then start this tool again.", Tone.Info); return 1; }
-                JoistModel j = Read(app, model, lines, JoistTables.Load()); if (j.Spans.Count == 0) { Kit.Say(null, icon, Title, "No I-joist to check", string.Join(" ", j.Notes), Tone.Info); return 1; }
+                JoistModel j = Read(app, model, lines, JoistTables.Load(), TimberMaterials.Load(app, model)); if (j.Spans.Count == 0) { Kit.Say(null, icon, Title, "No I-joist to check", string.Join(" ", j.Notes), Tone.Info); return 1; }
                 using (JoistCheckForm f = new JoistCheckForm(j)) f.ShowDialog();
             }
             catch (Exception ex) { Kit.Say(null, icon, Title, "I-joist check stopped", ex.Message, Tone.Bad); return 0; }
             return 1;
         }
 
-        internal static JoistModel Read(IAxisVMApplication app, IAxisVMModel m, List<int> lines, List<Joist> table)
+        internal static JoistModel Read(IAxisVMApplication app, IAxisVMModel m, List<int> lines, List<Joist> table, List<TimberMaterial> wood = null)
         {
-            TimberSlsBackend b = new TimberSlsBackend(app, m); JoistModel j = new JoistModel { Path = b.ModelPath }; LiveResults live = new LiveResults(m); List<ResultCase> has = live.Cases.Where(c => !c.Nonlinear && !c.Combination).ToList();
+            TimberSlsBackend b = new TimberSlsBackend(app, m); JoistModel j = new JoistModel { Path = b.ModelPath, Table = table, Wood = wood ?? new List<TimberMaterial>() }; LiveResults live = new LiveResults(m); List<ResultCase> has = live.Cases.Where(c => !c.Nonlinear && !c.Combination).ToList();
             if (has.Count == 0) { j.Notes.Add("The model has no linear results. Run the linear analysis first."); return j; }
             DesignReader.Cases(m, b, j.Cases);
             string[] none = j.Cases.Where(c => c.Value.Load.Role != LoadRole.Ignore && has.All(h => h.Id != c.Key)).Select(c => c.Value.Load.Name).ToArray(); if (none.Length > 0) { j.Notes.Add("No results for " + string.Join(", ", none) + ". Run the analysis again."); return j; }
@@ -76,7 +79,7 @@ namespace AxisVM_plugin.Functions
             foreach (SpanInfo s in spans)
             {
                 string[] sections = s.Lines.Select(b.SectionOf).Distinct().ToArray(); if (sections.Length > 1) { j.Notes.Add(s.Label + " was left out: it has more than one section, " + string.Join(" and ", sections) + "."); continue; }
-                Joist joist = JoistTables.Find(table, s.Section); if (joist == null) { other.Add(s.Section); continue; } JoistSpan x = new JoistSpan { Label = s.Label, Joist = joist, Length = s.Length, Chain = s.ChainId, ServiceClass = s.ServiceClass == 2 ? 2 : 1, FreeStart = s.FreeStart, FreeEnd = s.FreeEnd, Lines = s.Lines };
+                if (!s.IsTimber) { other.Add(s.Section); continue; } JoistMatch match = j.Matches.FirstOrDefault(q => q.Section == s.Section); if (match == null) j.Matches.Add(match = JoistMatch.Find(s.Section, s.Width * 1e3, s.Depth * 1e3, s.E * s.Iy / 1e3, table, j.Wood, JoistChoices.Get(j.Path, s.Section))); JoistSpan x = new JoistSpan { Label = s.Label, Section = s.Section, Joist = match.Joist, Length = s.Length, Chain = s.ChainId, ServiceClass = s.ServiceClass == 2 ? 2 : 1, FreeStart = s.FreeStart, FreeEnd = s.FreeEnd, Lines = s.Lines };
                 if (s.ServiceClass > 2) { j.Notes.Add(s.Label + " was left out: service class " + s.ServiceClass + ", and I-joists are for 1 and 2 only."); continue; } Vec dir = (s.End - s.Start).Unit; string bad = null; bool coarse = false, rib = s.Lines.All(l => m.Lines.Item[l].LineType == ELineType.ltRib); List<int> from = new List<int>(), to = new List<int>(); if (rib) { x.M2 = new Dictionary<int, double[]>(); x.V2 = new Dictionary<int, double[]>(); }
                 foreach (KeyValuePair<int, Dictionary<int, List<ResultRow>>> c in forces)
                 {
@@ -94,7 +97,7 @@ namespace AxisVM_plugin.Functions
                 }
                 if (coarse) j.Notes.Add(s.Label + " is one single mesh piece. AxisVM then gives only the mean shear force, which is too small at the supports: divide its ribs into 4 pieces or more and run the analysis again."); if (bad != null) j.Notes.Add(s.Label + " was left out: " + bad + "."); else if (x.X != null) j.Spans.Add(x);
             }
-            if (other.Count > 0) j.Notes.Add("Not in the joist table and left out: " + string.Join(", ", other.Distinct().Take(6)) + ". Give members a joist with the tool \"I-joist section\"."); return j;
+            if (other.Count > 0) j.Notes.Add("Left out, because they are not of timber: " + string.Join(", ", other.Distinct().Take(6)) + "."); return j;
         }
 
         /// <summary>The combinations the check uses: those of the model, or made by (6.10).</summary>
@@ -106,7 +109,7 @@ namespace AxisVM_plugin.Functions
         internal static List<JoistResult> Check(JoistModel j, JoistOptions o, List<string> notes)
         {
             List<DesignCombination> combos = Combinations(j, notes); string cap; List<SlsCombination> sls = TimberSlsMath.Generate(j.Cases.Values.Select(c => c.Load).Where(c => c.Role != LoadRole.Ignore).ToList(), 500, out cap); if (sls.Count > 0 && sls.Any(c => c.Terms.Any(t => j.Cases[t.CaseId].Load.Role == LoadRole.Variable))) sls.Add(new SlsCombination { Name = "G", Terms = j.Cases.Values.Where(c => c.Load.Role == LoadRole.Permanent).Select(c => TimberSlsMath.PermanentTerm(c.Load.Id, 1)).ToList() }); List<JoistResult> all = new List<JoistResult>();
-            foreach (JoistSpan s in j.Spans)
+            foreach (JoistSpan s in j.Spans.Where(s => s.Joist != null))
             {
                 int n = s.X.Length, index = j.Spans.IndexOf(s); JoistResult r = new JoistResult { Span = s, Along = new double[n] }; JoistUse u = r.Use = new JoistUse { Joist = s.Joist, ServiceClass = o.ServiceClass > 0 ? o.ServiceClass : s.ServiceClass, Restraint = o.Restraint, GammaM = o.GammaM, EndLength = o.EndLength, InnerLength = o.InnerLength, Stiffeners = o.Stiffeners }; Dictionary<string, JoistWorst> worst = new Dictionary<string, JoistWorst>();
                 JoistSpan before = index > 0 && j.Spans[index - 1].Chain == s.Chain ? j.Spans[index - 1] : null, after = index + 1 < j.Spans.Count && j.Spans[index + 1].Chain == s.Chain ? j.Spans[index + 1] : null;
@@ -139,7 +142,7 @@ namespace AxisVM_plugin.Functions
                 double[] b, q, a0, a1, slope = { 0, 0 };
                 if (s.FreeEnd || s.FreeStart)
                 {
-                    JoistSpan next = s.FreeEnd ? before : after; if (next != null) { JoistSectionValues nv = JoistSectionValues.Of(next.Joist); JoistDesign.Deflection(next.X, next.M[c], nv["EIy"], nv["GAz"], false, null, out b, out q, out a0, out a1); slope = s.FreeEnd ? a1 : new[] { -a0[0], -a0[1] }; }
+                    JoistSpan next = s.FreeEnd ? before : after; if (next != null) { JoistSectionValues nv = JoistSectionValues.Of(next.Joist ?? s.Joist); JoistDesign.Deflection(next.X, next.M[c], nv["EIy"], nv["GAz"], false, null, out b, out q, out a0, out a1); slope = s.FreeEnd ? a1 : new[] { -a0[0], -a0[1] }; }
                     double[] x = s.FreeEnd ? s.X : s.X.Reverse().Select(t => s.Length - t).ToArray(), M = s.FreeEnd ? s.M[c] : s.M[c].Reverse().ToArray(); JoistDesign.Deflection(x, M, EI, GA, true, slope, out b, out q, out a0, out a1); if (!s.FreeEnd) { b = b.Reverse().ToArray(); q = q.Reverse().ToArray(); }
                 }
                 else JoistDesign.Deflection(s.X, s.M[c], EI, GA, false, null, out b, out q, out a0, out a1);

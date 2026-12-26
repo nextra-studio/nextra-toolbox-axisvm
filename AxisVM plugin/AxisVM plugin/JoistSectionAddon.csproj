@@ -66,6 +66,7 @@
     <Compile Include="Addons\JoistSectionAddon.cs" />
     <Compile Include="Core\LineSection.cs" />
     <Compile Include="Core\JoistTables.cs" />
+    <Compile Include="Core\JoistMatch.cs" />
     <Compile Include="Core\JoistCheck.cs" />
     <Compile Include="Core\TimberMaterials.cs" />
     <Compile Include="UI\JoistSectionForm.cs"><SubType>Form</SubType></Compile>

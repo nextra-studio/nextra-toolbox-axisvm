@@ -132,8 +132,35 @@ namespace AxisVM_plugin.Core
         }
 
         /// <summary>The joist a section of the model stands for, by its name; null when it is none of the table.</summary>
-        public static Joist Find(IEnumerable<Joist> all, string section) { string s = Plain(section); return all.FirstOrDefault(j => Plain(j.Name) == s); }
-        private static string Plain(string s) { int at = (s ?? "").IndexOf(" ("); return (at > 0 ? s.Substring(0, at) : s ?? "").Replace(" ", "").ToLowerInvariant(); }
+        public static Joist Find(IEnumerable<Joist> all, string section) { string s = Plain(section); return all.FirstOrDefault(j => Plain(j.Name) == s || Plain(JoistNames.Of(j)) == s); }
+        /// <summary>A name without the " (2)" that a second section of that name gets.</summary>
+        internal static string Base(string s) { return System.Text.RegularExpressions.Regex.Replace(s ?? "", @" \(\d+\)$", ""); }
+        private static string Plain(string s) { return Base(s).Replace(" ", "").ToLowerInvariant(); }
+    }
+
+    /// <summary>
+    /// Names that say what a joist is: FJI58x300-39_LVL_OSB, I58x300-39-10_KertoS_OSB3 = flange width x depth - flange thickness - web thickness _ flange _ web.
+    /// AxisVM keeps only a stand-in rectangle, so the name is what a later tool, or another PC, can read.
+    /// </summary>
+    public static class JoistNames
+    {
+        private static readonly System.Text.RegularExpressions.Regex Form = new System.Text.RegularExpressions.Regex(@"^(?<p>[A-Za-z]*)(?<b>\d+(\.\d+)?)x(?<h>\d+(\.\d+)?)(-(?<hf>\d+(\.\d+)?))?(-(?<bw>\d+(\.\d+)?))?(_(?<f>[^_]+)_(?<w>[^_]+))?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        internal static string Plain(string s) { return new string((s ?? "").Where(char.IsLetterOrDigit).ToArray()); }
+        private static string N(double v) { return v.ToString("0.#", CultureInfo.InvariantCulture); }
+
+        /// <summary>The name of section and material in AxisVM.</summary>
+        public static string Of(Joist j) { return j.Family == JoistTables.OwnFamily || Plain(j.FlangeMaterial).Length == 0 || Plain(j.WebMaterial).Length == 0 ? j.Name : j.Name.Replace(" ", "") + "_" + Plain(j.FlangeMaterial) + "_" + Plain(j.WebMaterial); }
+
+        /// <summary>The name proposed for an own joist.</summary>
+        public static string Own(double bf, double hf, double h, double bw, string flange, string web) { return "I" + N(bf) + "x" + N(h) + "-" + N(hf) + "-" + N(bw) + "_" + Plain(flange) + "_" + Plain(web); }
+
+        /// <summary>What a section name says; false when it does not have this form. Sizes that are not in it are NaN, materials "".</summary>
+        public static bool Read(string name, out double bf, out double hf, out double h, out double bw, out string flange, out string web)
+        {
+            System.Text.RegularExpressions.Match m = Form.Match(JoistTables.Base(name).Replace(" ", "")); Func<string, double> n = g => m.Groups[g].Success ? double.Parse(m.Groups[g].Value, CultureInfo.InvariantCulture) : double.NaN;
+            bf = h = hf = bw = double.NaN; flange = web = ""; if (!m.Success) return false; bf = n("b"); h = n("h"); hf = n("hf"); bw = n("bw"); flange = m.Groups["f"].Value; web = m.Groups["w"].Value; return bf > 0 && h > 0;
+        }
     }
 
     /// <summary>A small reader for the tables of the toolbox: a header line, comma or semicolon, quotes, "." as decimal sign, lines with # are remarks.</summary>
