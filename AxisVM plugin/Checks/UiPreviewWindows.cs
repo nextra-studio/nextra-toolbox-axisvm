@@ -58,6 +58,7 @@ internal static class UiPreviewWindows
         UiPreview.Render("ConnectionCheck", delegate { return Joint(JointKind.InclinedScrews, "150"); });
         foreach (JointKind k in new[] { JointKind.PlateInside, JointKind.Angles, JointKind.OnTop, JointKind.SideBySide, JointKind.HoldDown, JointKind.Splice, JointKind.Hanger, JointKind.Tenon, JointKind.EndGrain, JointKind.Step, JointKind.Bolts, JointKind.Plates, JointKind.Along, JointKind.SplicePlates, JointKind.SpliceBoards }) { JointKind now = k; UiPreview.Render("ConnectionCheck" + k, delegate { return Joint(now, "0"); }); }
         UiPreview.Render("ConnectionCheckPlatesSloped", delegate { ConnectionCheckForm f = Joint(JointKind.Plates, "0"); f.Members(PlateSet.Outside, new object[] { "Post", 160, 320, 90, 1, 0, 0, 0 }, new object[] { "Rafter", 160, 360, 30, 0, -12, 6, -8 }); return f; });
+        foreach (ConnectionCheckForm.Example x in ConnectionCheckForm.Examples) { string name = x.Name; UiPreview.Render("ConnectionCheckStart" + name.Replace(" ", "").Replace(",", ""), delegate { ConnectionCheckForm f = Joint(JointKind.Bolts, "0"); f.Start(name); return f; }); }
         UiPreview.Render("ConnectionCheckBase", delegate { return Joint(JointKind.Base, "0"); });
         UiPreview.Render("ConnectionCheckSlant", delegate { ConnectionCheckForm f = Joint(JointKind.InclinedScrews, "8"); f.Turn("30", "25", "0"); return f; });
         UiPreview.Render("ConnectionCheckButtRidge", delegate { return Joint(JointKind.Butt, "0"); });
