@@ -104,7 +104,7 @@ A post on a steel plate in a slot (dowels or bolts) or between two plates (bolts
 | Pull | the fasteners, and the foot with its anchors: enter the **pull** it takes |
 | Level force | the fasteners with their lever to the underside of the post, and the foot with its anchors: enter the **level force** it takes |
 
-Without the values of the foot these checks stay open. Pull and level force on the foot are added up. A moment at the foot, the steel, welds, anchors and the concrete are not checked.
+Without the values of the foot these checks stay open. Pull and level force on the foot are added up. The foot counts as a hinge: when the model holds the post against turning there, the moment is shown as an open check. The steel, welds, anchors and the concrete are not checked.
 
 ## Sloped and turned members
 

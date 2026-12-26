@@ -30,7 +30,7 @@ def join(out, pieces, target, crf="20"):
     return f"{target}: {at:.0f} s, {len(pieces)} pieces"
 
 # films without a short one: their title and the picture at this subtitle go into toolbox.mp4, before the results
-NEW = {"joist-section": "The name tells what is inside", "joist-check": "The worst span in full", "floor-vibration": "Look at one mode", "panel-fasteners": "Where the screws are", "stud-wall-brace": "The wall is now studs", "connection-kinds": "or with timber on both sides", "connection-plates": "The plate follows the slope", "reports": "You can follow and check"}
+NEW = {"joist-section": "The name tells what is inside", "joist-check": "The worst span in full", "floor-vibration": "Look at one mode", "panel-fasteners": "Where the screws are", "stud-wall-brace": "The wall is now studs", "connection-kinds": "or with timber on both sides", "connection-plates": "The plate follows the slope", "connection-angles": "The dowels take pull", "reports": "You can follow and check"}
 
 def words(file): return json.load(open(os.path.join(HERE, file), encoding="utf-8"))
 def by_group(films): return [(g, [n for n in films if films[n]["group"] == g]) for g in ORDER if any(f["group"] == g for f in films.values())]
