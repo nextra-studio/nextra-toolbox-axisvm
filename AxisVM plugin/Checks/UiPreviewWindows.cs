@@ -60,6 +60,8 @@ internal static class UiPreviewWindows
         UiPreview.Render("ConnectionCheckPlatesSloped", delegate { ConnectionCheckForm f = Joint(JointKind.Plates, "0"); f.Members(PlateSet.Outside, new object[] { "Post", 160, 320, 90, 1, 0, 0, 0 }, new object[] { "Rafter", 160, 360, 30, 0, -12, 6, -8 }); return f; });
         UiPreview.Render("ConnectionCheckPlatesGusset", delegate { ConnectionCheckForm f = Joint(JointKind.Plates, "0"); f.Members(PlateSet.TwoMiddle, new object[] { "Chord", 160, 240, 0, 2, 0, 0, 0 }, new object[] { "Tie", 160, 160, 120, 0, 25, 0, 0 }, new object[] { "Strut", 160, 160, 45, 0, -30, 0, 0 }); return f; });
         UiPreview.Render("JoistCheck", delegate { return new JoistCheckForm(JoistExample()); });
+        UiPreview.Render("JoistCheckUnknown", delegate { JoistModel m = JoistExample(); m.Matches[0].How = "not known"; m.Give(m.Matches[0], null); return new JoistCheckForm(m); });
+        UiPreview.Render("JoistChoose", delegate { JoistModel m = JoistExample(); JoistSectionForm f = new JoistSectionForm(m.Table, "", 0, m.Wood, "I58x300-39-10_KertoS_OSB3"); f.Start(new JoistMatch { Section = "I58x300-39-10_KertoS_OSB3", Width = 58, Depth = 300 }); return f; });
         UiPreview.Render("WallBrace", delegate { return new WallBraceForm(new List<WallBraceFunction.Found> { new WallBraceFunction.Found { DomainUid = 1, Name = "domain 4", B = 2.4, H = 2.7, T = 12, Material = "OSB/3 example", A = new double[3], U = new[] { 1.0, 0 } } }, boards, Fasteners.Load().Where(x => x.Status == "SIZE").ToList()); });
         UiPreview.Render("PanelFastener", delegate { return new PanelFastenerForm(4, 0, "OSB/3", 18, JoistTables.Read(joists), new List<TimberMaterial> { new TimberMaterial { Name = "C24", E = 11000, G = 690, Rho = 420 } }, Fasteners.Load().Where(x => x.Status == "SIZE").ToList()); });
         UiPreview.Render("JoistSection", delegate { return new JoistSectionForm(JoistTables.Read(joists), "", 6, new List<TimberMaterial> { new TimberMaterial { Name = "C24", E = 11000, G = 690, Rho = 420 }, new TimberMaterial { Name = "KERTO-S", E = 13800, G = 600, Rho = 510 }, new TimberMaterial { Name = "OSB/3 example", Board = true, Unverified = true, E = 3800, G = 1080, Rho = 600 } }); },
@@ -262,9 +264,10 @@ internal static class UiPreviewWindows
         JoistModel m = new JoistModel(); m.Cases[1] = new DesignCase { Load = new SlsLoadCase { Id = 1, Name = "Dead load", Role = LoadRole.Permanent, Group = "G" }, Duration = LoadDuration.Permanent }; m.Cases[2] = new DesignCase { Load = new SlsLoadCase { Id = 2, Name = "Live load", Role = LoadRole.Variable, Group = "Q", Psi0 = 0.7, Psi1 = 0.5, Psi2 = 0.3 }, Duration = LoadDuration.MediumTerm };
         for (int k = 0; k < 2; k++)
         {
-            JoistSpan s = new JoistSpan { Label = "L" + (12 + k) + " (span " + (k + 1) + "/2)", Joist = j, Length = 4.8, Chain = 1, ServiceClass = 1, X = Enumerable.Range(0, 25).Select(i => i * 0.2).ToArray() };
+            JoistSpan s = new JoistSpan { Section = "FJI58x300_LVL_OSB", Label = "L" + (12 + k) + " (span " + (k + 1) + "/2)", Joist = j, Length = 4.8, Chain = 1, ServiceClass = 1, X = Enumerable.Range(0, 25).Select(i => i * 0.2).ToArray() };
             foreach (int c in new[] { 1, 2 }) { double q = c == 1 ? 0.6 : 1.5, r = 0.375 * q * 4.8; Func<double, double> x = t => k == 0 ? t : 4.8 - t; s.M[c] = s.X.Select(t => r * x(t) - q * x(t) * x(t) / 2).ToArray(); s.V[c] = s.X.Select(t => (k == 0 ? 1 : -1) * (r - q * x(t))).ToArray(); s.N[c] = new double[25]; } m.Spans.Add(s);
         }
-        return m;
+        m.Table = JoistTables.BuiltIn(); m.Wood = new List<TimberMaterial> { new TimberMaterial { Name = "Kerto-S", E = 13800, G = 600, Rho = 510, E05 = 11600, Fm = 44, Ft = 35, Fc = 35, Fv = 4.1 }, new TimberMaterial { Name = "OSB/3", Board = true, E = 3800, G = 1080, Rho = 600, Fm = 15, Fv = 6.8 } };
+        m.Matches.Add(JoistMatch.Find("FJI58x300_LVL_OSB", 58, 300, 1057, m.Table, m.Wood, null)); m.Give(m.Matches[0], m.Matches[0].Joist); return m;
     }
 }

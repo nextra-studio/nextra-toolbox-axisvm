@@ -423,8 +423,8 @@
     "Three load panels, each with its span direction set."
    ],
    "load": [
-    "Put a load on them",
-    "Now add a floor load as usual."
+    "Put an area load on them",
+    "Put the floor load on the panels. Green is the area load."
    ],
    "moment": [
     "Run the analysis",
@@ -444,7 +444,7 @@
   "steps": {
    "model": [
     "A sloped roof with load panels",
-    "Three roof panels with snow. The load goes to all four edges."
+    "Three roof panels with snow. Green is the area load."
    ],
    "select": [
     "Select the panels",
@@ -468,7 +468,7 @@
    ],
    "result": [
     "Only eaves and ridge carry the snow",
-    "The rafters are free now, and the total snow load is the same."
+    "Blue is what each beam gets. The rafters get nothing now."
    ]
   }
  },

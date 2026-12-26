@@ -75,6 +75,7 @@
     <Compile Include="Functions\JoistSectionFunction.cs" />
     <Compile Include="UI\JoistSectionForm.cs"><SubType>Form</SubType></Compile>
     <Compile Include="Core\JoistTables.cs" />
+    <Compile Include="Core\JoistMatch.cs" />
     <Compile Include="Core\JoistCheck.cs" />
     <Compile Include="Core\TimberMaterials.cs" />
     <Compile Include="Core\Fasteners.cs" />

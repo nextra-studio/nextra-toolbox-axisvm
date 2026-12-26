@@ -2050,8 +2050,12 @@
     "say": "Three load panels. Each has its own span direction."
    },
    "load": {
-    "cap": "Put a load on them",
-    "say": "Add the floor load as usual."
+    "cap": "Put an area load on them",
+    "say": "Put the floor load on the panels: 3 kN per square metre. Green is the area load."
+   },
+   "share": {
+    "cap": "What the beams get",
+    "say": "AxisVM shares it out. Blue is what each beam gets from it, not an extra load."
    },
    "moment": {
     "cap": "Run the analysis",
@@ -2082,7 +2086,11 @@
   "steps": {
    "model": {
     "cap": "A sloped roof with load panels",
-    "say": "Three roof panels with snow. AxisVM gives the load to all four edges."
+    "say": "Three roof panels with snow. Green is the area load."
+   },
+   "share": {
+    "cap": "Without the tool: all four edges",
+    "say": "AxisVM shares it out over all four edges. Blue is what each beam gets."
    },
    "select": {
     "cap": "Select the panels",
@@ -2116,7 +2124,7 @@
    },
    "result": {
     "cap": "Only eaves and ridge carry the snow",
-    "say": "The rafters carry no snow now. The total load is the same."
+    "say": "The rafters get no snow now. The area load is the same."
    }
   },
   "can": [
@@ -2143,7 +2151,7 @@
   "steps": {
    "model": {
     "cap": "Two load panels",
-    "say": "Two load panels on a steel frame."
+    "say": "Two load panels with an area load, on a steel frame."
    },
    "select": {
     "cap": "Select them",
@@ -2219,7 +2227,7 @@
   "steps": {
    "model": {
     "cap": "One panel, two lines across it",
-    "say": "One large load panel, with two lines drawn across it."
+    "say": "One large load panel with an area load, and two lines drawn across it."
    },
    "select": {
     "cap": "Select the panel and the lines",
@@ -3163,6 +3171,1428 @@
    "All members lie in one plane. Forces square to the plates are not checked",
    "The window lists what is not checked, for example pressure where members touch",
    "Nothing changes in the model"
+  ]
+ },
+ "joist-section": {
+  "group": "Timber",
+  "title": "I-joists with the right stiffness",
+  "sub": "I-joist section",
+  "icon": "JoistSection",
+  "scenes": [
+   "joist-section"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": {
+    "cap": "A floor with timber joists",
+    "say": "This floor needs I-joists. An I-joist has two materials: strong flanges, and a thin web."
+   },
+   "select": {
+    "cap": "Select the joists",
+    "say": "AxisVM allows one material for one member. This tool solves that. Select the joists."
+   },
+   "open": {
+    "cap": "Open the I-joist section",
+    "beats": [
+     [
+      "#picture",
+      "The joist, with its flanges and its web."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. I-Joist Section (WIP)"
+   },
+   "joist": {
+    "cap": "Choose a joist",
+    "beats": [
+     [
+      "Make",
+      "The list has the Finnjoist and Finnstud sizes."
+     ],
+     [
+      "Flange",
+      "Choose the flange,"
+     ],
+     [
+      "Depth",
+      "then the depth."
+     ]
+    ]
+   },
+   "values": {
+    "cap": "The real stiffness",
+    "beats": [
+     [
+      "column Value",
+      "These are the values of the real joist: bending, shear, axial and torsion."
+     ],
+     [
+      "column From",
+      "And where each one comes from: the approval, or calculated."
+     ]
+    ]
+   },
+   "paper": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "Report...",
+      "Press Report."
+     ]
+    ]
+   },
+   "file": {
+    "cap": "PDF, LaTeX or web page",
+    "beats": [
+     [
+      "File",
+      "Choose PDF, LaTeX for Overleaf, or a web page."
+     ]
+    ]
+   },
+   "page 1": {
+    "cap": "Where the values come from",
+    "beats": [
+     [
+      "#part .08 .515 .86 .2",
+      "The report shows the stiffness of the joist, and where each value comes from."
+     ]
+    ]
+   },
+   "page 2": {
+    "cap": "One E, fitted section",
+    "beats": [
+     [
+      "#part .08 .64 .86 .13",
+      "And how AxisVM gets it. One E for everything: that of the flange."
+     ],
+     [
+      "#part .08 .76 .86 .16",
+      "The section is fitted to it: I is the real stiffness, divided by that E."
+     ],
+     [
+      "#part .08 .76 .86 .16",
+      "AxisVM multiplies the two again. So the stiffness is right."
+     ]
+    ]
+   },
+   "own": {
+    "cap": "Or build your own joist",
+    "beats": [
+     [
+      "=Name",
+      "The name is made for you. It holds the sizes and both materials."
+     ]
+    ]
+   },
+   "own materials": {
+    "cap": "Two materials",
+    "beats": [
+     [
+      "Flanges",
+      "Choose one material for the flanges,"
+     ],
+     [
+      "Web",
+      "and another one for the web."
+     ]
+    ]
+   },
+   "own sizes": {
+    "cap": "Four sizes",
+    "beats": [
+     [
+      [
+       "Flange width",
+       "Web thickness"
+      ],
+      "Give the flange, the depth and the web. EI, GA and weight follow from them."
+     ]
+    ]
+   },
+   "own declared": {
+    "cap": "Values from an approval",
+    "beats": [
+     [
+      "EI, strong axis",
+      "Do you have declared values? Type them here. They win over the calculated ones."
+     ]
+    ]
+   },
+   "members": {
+    "cap": "Give it to the members",
+    "beats": [
+     [
+      "With shear deformation",
+      "Keep this on. A thin web gives in shear, and AxisVM counts that only in ribs."
+     ],
+     [
+      "Service class",
+      "The service class sets the creep."
+     ]
+    ]
+   },
+   "ok": {
+    "cap": "Give it to the lines",
+    "beats": [
+     [
+      "Give it to 7 lines",
+      "Press the blue button."
+     ]
+    ]
+   },
+   "report": {
+    "cap": "Done",
+    "say": "Read the notes here: which checks of AxisVM fit this section, and which do not."
+   },
+   "result": {
+    "cap": "The joists have the new section",
+    "say": "The name tells what is inside: 58 by 300, LVL flanges, web of OSB. The I-joist check reads this name."
+   },
+   "moments": {
+    "cap": "Calculate as usual",
+    "say": "Calculate as usual. AxisVM uses the real stiffness of the joist."
+   }
+  },
+  "can": [
+   "Finnjoist and Finnstud sizes from the list",
+   "Own joists: one material for the flanges, one for the web",
+   "EI, GA, EA and torsion as the real joist",
+   "A report with every step"
+  ],
+  "tips": [
+   "Do not take a stress from A or Iy by hand: they are fitted values",
+   "Keep the name: the I-joist check reads it",
+   "AxisVM has one creep factor per member; shear creeps more"
+  ]
+ },
+ "joist-check": {
+  "group": "Timber",
+  "title": "Check I-joists by Eurocode 5",
+  "sub": "I-joist check",
+  "icon": "JoistCheck",
+  "scenes": [
+   "joist-check"
+  ],
+  "hook": "moments",
+  "steps": {
+   "model": {
+    "cap": "I-joists over two spans",
+    "say": "I-joists over two spans, with dead load and live load."
+   },
+   "moments": {
+    "cap": "Calculated in AxisVM",
+    "say": "Run the linear analysis first. The check takes moments and shear forces from the model."
+   },
+   "select": {
+    "cap": "Select the joists",
+    "say": "Select the joists to check."
+   },
+   "open": {
+    "cap": "Open the I-joist check",
+    "beats": [
+     [
+      "Check with",
+      "Eurocode 5, second generation, is set. You can also use the declared values of the approval."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. I-Joist Check (WIP)"
+   },
+   "which": {
+    "cap": "Which joist is it?",
+    "beats": [
+     [
+      "column Section in the model",
+      "The tool reads the name of each section, and finds the joist."
+     ],
+     [
+      "column Joist",
+      "No match? Then the line stays empty. Nothing is guessed: you choose from the list, or build it."
+     ]
+    ]
+   },
+   "choose": {
+    "cap": "Choose or build",
+    "beats": [
+     [
+      "Make",
+      "This list opens with every joist."
+     ]
+    ]
+   },
+   "build": {
+    "cap": "Build it here",
+    "beats": [
+     [
+      "Flanges",
+      "Or build your own: one material for the flanges,"
+     ],
+     [
+      "Web",
+      "and one for the web."
+     ],
+     [
+      [
+       "Flange width",
+       "Web thickness"
+      ],
+      "Then the four sizes."
+     ]
+    ]
+   },
+   "use": {
+    "cap": "Use this joist",
+    "beats": [
+     [
+      "Use this joist",
+      "The model stays as it is. Your choice is kept for this model."
+     ]
+    ]
+   },
+   "known": {
+    "cap": "Now both are known",
+    "beats": [
+     [
+      "column Joist",
+      "Both joists are known. You can change them at any time."
+     ]
+    ]
+   },
+   "support": {
+    "cap": "How the joist is held",
+    "beats": [
+     [
+      "Side restraints",
+      "How far apart are the points that hold the flange sideways?"
+     ],
+     [
+      "Bearing at ends",
+      "And how long is each support?"
+     ]
+    ]
+   },
+   "limits": {
+    "cap": "Limits for the deflection",
+    "beats": [
+     [
+      "At once, l /",
+      "The limits: at once, and at the end of the life, with creep."
+     ]
+    ]
+   },
+   "duration": {
+    "cap": "How long each load acts",
+    "beats": [
+     [
+      "column Duration",
+      "Wood is weaker under long loads. The duration comes from the load case."
+     ]
+    ]
+   },
+   "spans": {
+    "cap": "Every span in one table",
+    "beats": [
+     [
+      "column Governing check",
+      "For each span: the check that governs,"
+     ],
+     [
+      "column Use",
+      "and how much is used. The joist we built is not enough: 164 percent."
+     ]
+    ]
+   },
+   "checks": {
+    "cap": "Every check with its rule",
+    "beats": [
+     [
+      "column Check",
+      "Choose a span, and see all its checks: flanges, web, glue line, support and deflection."
+     ],
+     [
+      "column Rule",
+      "The clause stands beside each one."
+     ],
+     [
+      "column Use",
+      "Here the glue line of the web is too weak. Open means that a value is missing."
+     ]
+    ]
+   },
+   "paper": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "Report...",
+      "Press Report."
+     ]
+    ]
+   },
+   "file": {
+    "cap": "PDF, LaTeX or web page",
+    "beats": [
+     [
+      "File",
+      "Choose PDF, LaTeX for Overleaf, or a web page."
+     ]
+    ]
+   },
+   "page 1": {
+    "cap": "The report",
+    "beats": [
+     [
+      "#part .08 .24 .86 .42",
+      "All spans in one table, the worst on top."
+     ]
+    ]
+   },
+   "page 2": {
+    "cap": "One span in full",
+    "beats": [
+     [
+      "#part .08 .335 .86 .25",
+      "The worst span in full: how it bends, and where it is used most."
+     ]
+    ]
+   },
+   "page 3": {
+    "cap": "Every formula",
+    "beats": [
+     [
+      "#part .08 .04 .86 .32",
+      "Every formula, with its numbers and its clause."
+     ]
+    ]
+   }
+  },
+  "can": [
+   "Finds the joist by its name, its sizes or its stiffness",
+   "Bending, shear, glue line, bearing, side buckling, deflection",
+   "Eurocode 5, second generation, or the approval",
+   "All combinations, with the load duration of each"
+  ],
+  "tips": [
+   "Eurocode 5 has no rule for the web over a support: an own joist stays open there",
+   "Not checked: holes in the web, notches and fire",
+   "A joist needs at least 4 pieces in its mesh"
+  ]
+ },
+ "floor-vibration": {
+  "group": "Timber",
+  "title": "Does the floor shake too much?",
+  "sub": "Floor vibration",
+  "icon": "FloorVibration",
+  "scenes": [
+   "floor-vibration"
+  ],
+  "hook": "model",
+  "steps": {
+   "model": {
+    "cap": "A timber slab",
+    "say": "A timber slab on two supports. Does it shake too much when somebody walks on it?"
+   },
+   "open": {
+    "cap": "Open Floor vibration",
+    "beats": [
+     [
+      "Modes of the model",
+      "AxisVM calculates how the floor vibrates. This tool adds the walking person."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Floor Vibration (WIP)"
+   },
+   "masses": {
+    "cap": "What lies on the floor?",
+    "beats": [
+     [
+      "column Load case",
+      "Tick the loads that lie on the floor. They give the mass."
+     ],
+     [
+      "column %",
+      "Dead load counts in full. Live load with 10 %: people and furniture. Change it if you like."
+     ]
+    ]
+   },
+   "run": {
+    "cap": "Calculate",
+    "beats": [
+     [
+      "Calculate the modes in AxisVM",
+      "AxisVM calculates the modes. More are added until there are enough."
+     ]
+    ]
+   },
+   "level": {
+    "cap": "The floor performance level",
+    "beats": [
+     [
+      "#picture",
+      "Green is hardly felt. Yellow is felt a little. Red: people will complain."
+     ]
+    ]
+   },
+   "walking": {
+    "cap": "The person who walks",
+    "beats": [
+     [
+      "Method",
+      "Two ways from Eurocode 5. The first counts four harmonics of a step."
+     ],
+     [
+      "Floor",
+      "Each storey is a floor of its own."
+     ]
+    ]
+   },
+   "building": {
+    "cap": "Which level do you want?",
+    "beats": [
+     [
+      "Building",
+      "Choose the use of the building: homes, offices, shops."
+     ],
+     [
+      "Wanted",
+      "It sets the level you want. One is the best."
+     ]
+    ]
+   },
+   "point": {
+    "cap": "The worst point in numbers",
+    "beats": [
+     [
+      [
+       "column Value",
+       "column Limit"
+      ],
+      "Frequency, velocity and acceleration at the worst point, beside their limits."
+     ]
+    ]
+   },
+   "acceleration": {
+    "cap": "Step by step",
+    "beats": [
+     [
+      "Draw",
+      "Draw how the floor moves while somebody walks."
+     ]
+    ]
+   },
+   "resonance": {
+    "cap": "Resonance",
+    "beats": [
+     [
+      "Draw",
+      "And which walking speed makes it worst."
+     ]
+    ]
+   },
+   "mode": {
+    "cap": "How it moves",
+    "beats": [
+     [
+      "Show",
+      "Look at one mode. Tick Move it, and it moves."
+     ]
+    ]
+   },
+   "velocity": {
+    "cap": "Where it is felt",
+    "beats": [
+     [
+      "Show",
+      "Or colour the velocity at every point."
+     ]
+    ]
+   },
+   "press": {
+    "cap": "Is it stiff enough?",
+    "beats": [
+     [
+      "Deflection under 1 kN",
+      "Now the stiffness: how far does it go down under one kilonewton?"
+     ]
+    ]
+   },
+   "stiffness": {
+    "cap": "Millimetres per kilonewton",
+    "beats": [
+     [
+      "#picture",
+      "The result for the middle of each bay."
+     ]
+    ]
+   },
+   "help": {
+    "cap": "Which level for which use?",
+    "beats": [
+     [
+      "Which level for which use?",
+      "Not sure which level you need?"
+     ]
+    ]
+   },
+   "guide": {
+    "cap": "Levels one to eight",
+    "say": "This table gives the level for each use, and the limits."
+   },
+   "paper": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "Report...",
+      "Press Report."
+     ]
+    ]
+   },
+   "file": {
+    "cap": "PDF, LaTeX or web page",
+    "beats": [
+     [
+      "File",
+      "Choose PDF, LaTeX for Overleaf, or a web page."
+     ]
+    ]
+   },
+   "page 1": {
+    "cap": "The report",
+    "beats": [
+     [
+      "#part .08 .22 .86 .62",
+      "The floor, its level, and the checks at the worst point."
+     ]
+    ]
+   },
+   "page 2": {
+    "cap": "Masses, modes, formulas",
+    "beats": [
+     [
+      "#part .08 .04 .86 .4",
+      "The masses and the modes,"
+     ],
+     [
+      "#part .08 .46 .86 .36",
+      "and the formulas for that point."
+     ]
+    ]
+   }
+  },
+  "can": [
+   "Supports, hinges, beams and columns of your model count",
+   "One, several or all storeys",
+   "Velocity, acceleration, resonance and 1 kN",
+   "Two methods of Eurocode 5, second generation"
+  ],
+  "tips": [
+   "Look at the ticked loads: roof, snow and wind do not lie on the floor",
+   "Changed the model? Calculate the modes again",
+   "Agree on the level with the owner of the building"
+  ]
+ },
+ "panel-fasteners": {
+  "group": "Timber",
+  "title": "Screws and nails between sheet and joist",
+  "sub": "Panel fasteners",
+  "icon": "PanelFastener",
+  "scenes": [
+   "panel-fasteners"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": {
+    "cap": "A floor of OSB",
+    "say": "A floor of OSB sheets. The joists are not in the model yet."
+   },
+   "select": {
+    "cap": "Select the sheets",
+    "say": "Select the domain. If the joists are there already, select them too."
+   },
+   "open": {
+    "cap": "Open Panel fasteners",
+    "beats": [
+     [
+      "#picture",
+      "Sheet and joist work together, but the screws slip a little. This tool puts that slip into the model."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Panel Fasteners (WIP)"
+   },
+   "sheets": {
+    "cap": "Where the real joints are",
+    "beats": [
+     [
+      "Sheet width",
+      "One domain for the whole floor? Give the width of a sheet: it is cut at the real joints."
+     ]
+    ]
+   },
+   "joists": {
+    "cap": "Make the joists",
+    "beats": [
+     [
+      "Make them",
+      "The tool can make the joists as well."
+     ],
+     [
+      "Section",
+      "A rectangle, or an I-joist from the list."
+     ]
+    ]
+   },
+   "sizes": {
+    "cap": "Their size and distance",
+    "beats": [
+     [
+      "Width",
+      "Width and depth,"
+     ],
+     [
+      "Spacing",
+      "and the spacing."
+     ]
+    ]
+   },
+   "direction": {
+    "cap": "Their direction",
+    "beats": [
+     [
+      "Direction",
+      "They run along the shorter side or the longer side,"
+     ],
+     [
+      "Side",
+      "below the sheet or above it."
+     ]
+    ]
+   },
+   "screws": {
+    "cap": "Screws or nails",
+    "beats": [
+     [
+      "Type",
+      "Choose nails, screws, or a slip value of your own."
+     ],
+     [
+      "Size",
+      "Then the size."
+     ]
+    ]
+   },
+   "spacing": {
+    "cap": "How close are they?",
+    "beats": [
+     [
+      "Spacing at edges",
+      "Closer at the edges of a sheet,"
+     ],
+     [
+      "Spacing inside",
+      "wider inside it."
+     ]
+    ]
+   },
+   "use": {
+    "cap": "What is it for?",
+    "beats": [
+     [
+      "Stiffness for",
+      "For deflection use the serviceability value. For strength it is two thirds of it."
+     ]
+    ]
+   },
+   "stiffness": {
+    "cap": "What AxisVM gets",
+    "beats": [
+     [
+      "column Value",
+      "One screw becomes a stiffness per metre, by Eurocode 5."
+     ]
+    ]
+   },
+   "paper": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "Report...",
+      "Press Report."
+     ]
+    ]
+   },
+   "file": {
+    "cap": "PDF, LaTeX or web page",
+    "beats": [
+     [
+      "File",
+      "Choose PDF, LaTeX for Overleaf, or a web page."
+     ]
+    ]
+   },
+   "page 1": {
+    "cap": "The report",
+    "beats": [
+     [
+      "#part .08 .22 .86 .38",
+      "Where the screws are, and the stiffness of each line."
+     ]
+    ]
+   },
+   "ok": {
+    "cap": "Connect",
+    "beats": [
+     [
+      "Connect",
+      "Press Connect."
+     ]
+    ]
+   },
+   "report": {
+    "cap": "Done",
+    "say": "The last window tells what was made, and what to look at."
+   },
+   "result": {
+    "cap": "Sheets, joists and screws",
+    "say": "The floor is now four sheets on real joists. Hinges at the edges and links inside carry the slip."
+   },
+   "lines": {
+    "cap": "Ready to calculate",
+    "say": "Now calculate. The sheets help the joists as far as the screws allow."
+   }
+  },
+  "can": [
+   "Cuts one domain at the joints of the sheets",
+   "Makes joists or studs, also I-joists",
+   "Slip of nails and screws by Eurocode 5",
+   "Hinges at the edges, links inside a sheet"
+  ],
+  "tips": [
+   "Works for floors and for walls",
+   "Undo in AxisVM takes all of it back",
+   "Out of the plane the connection is rigid"
+  ]
+ },
+ "stud-wall-brace": {
+  "group": "Timber",
+  "title": "A stud wall as a brace",
+  "sub": "Stud wall brace",
+  "icon": "WallBrace",
+  "scenes": [
+   "stud-wall-brace"
+  ],
+  "hook": "result",
+  "steps": {
+   "model": {
+    "cap": "A wall that holds the wind",
+    "say": "A wall of studs with an OSB sheet. It holds the building against wind."
+   },
+   "select": {
+    "cap": "Select the wall",
+    "say": "How stiff is it? That depends on the nails. Select the wall."
+   },
+   "open": {
+    "cap": "Open Stud wall brace",
+    "beats": [
+     [
+      "#picture",
+      "The wall with its sheets, its studs and its nails."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Stud Wall Brace (WIP)"
+   },
+   "sheet": {
+    "cap": "The sheet",
+    "beats": [
+     [
+      "Sheet",
+      "Choose the sheet and its thickness."
+     ],
+     [
+      "Sheets on",
+      "On one side, or on both."
+     ],
+     [
+      "Sheet width",
+      "The width counts too: every sheet turns on its own nails."
+     ]
+    ]
+   },
+   "studs": {
+    "cap": "The studs",
+    "beats": [
+     [
+      "Studs",
+      "The wood of the studs,"
+     ],
+     [
+      "Stud spacing",
+      "and their spacing."
+     ]
+    ]
+   },
+   "nails": {
+    "cap": "Nails or screws",
+    "beats": [
+     [
+      "Type",
+      "Nails, screws, or your own slip value."
+     ],
+     [
+      "Size",
+      "Then the size."
+     ]
+    ]
+   },
+   "share": {
+    "cap": "What makes it move?",
+    "beats": [
+     [
+      "What makes the top move:",
+      "This bar shows it: nails, sheet or hold-downs. Here you see where more helps most."
+     ]
+    ]
+   },
+   "closer": {
+    "cap": "Closer nails, stiffer wall",
+    "beats": [
+     [
+      "Spacing at edges",
+      "Put the nails at 75 millimetres. The wall gets stiffer at once."
+     ]
+    ]
+   },
+   "hold": {
+    "cap": "Hold-downs",
+    "beats": [
+     [
+      "Stiffness",
+      "Wind lifts one end of the wall. Give the stiffness of the hold-down, or let the tool make it."
+     ]
+    ]
+   },
+   "strap": {
+    "cap": "Nails of the strap",
+    "beats": [
+     [
+      "Into the stud",
+      "The nails or bolts in the stud,"
+     ],
+     [
+      "How many",
+      "and how many."
+     ]
+    ]
+   },
+   "rod": {
+    "cap": "And the anchor",
+    "beats": [
+     [
+      "Anchor rod",
+      "The rod stretches as well."
+     ]
+    ]
+   },
+   "shape": {
+    "cap": "The diagonals",
+    "beats": [
+     [
+      "Diagonals",
+      "Two crossing diagonals, one, or two that only take tension."
+     ]
+    ]
+   },
+   "frame": {
+    "cap": "Studs and rails",
+    "beats": [
+     [
+      "Make studs and rails",
+      "Let the tool make studs and rails,"
+     ],
+     [
+      "Take the sheet out of the model",
+      "and take the sheet out. Otherwise the wall counts twice."
+     ]
+    ]
+   },
+   "stiffness": {
+    "cap": "The result",
+    "beats": [
+     [
+      "column Value",
+      "The stiffness of each part, and of the whole wall."
+     ]
+    ]
+   },
+   "paper": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "Report...",
+      "Press Report."
+     ]
+    ]
+   },
+   "file": {
+    "cap": "PDF, LaTeX or web page",
+    "beats": [
+     [
+      "File",
+      "Choose PDF, LaTeX for Overleaf, or a web page."
+     ]
+    ]
+   },
+   "page 1": {
+    "cap": "The report",
+    "beats": [
+     [
+      "#part .08 .22 .86 .5",
+      "The result, and everything it is based on."
+     ]
+    ]
+   },
+   "page 2": {
+    "cap": "From the nail to the wall",
+    "beats": [
+     [
+      "#part .08 .7 .86 .24",
+      "From one nail to one sheet, step by step."
+     ]
+    ]
+   },
+   "ok": {
+    "cap": "Make the brace",
+    "beats": [
+     [
+      "Make the brace",
+      "Press Make the brace."
+     ]
+    ]
+   },
+   "report": {
+    "cap": "Done",
+    "say": "The last window tells what was made, and what to look at."
+   },
+   "result": {
+    "cap": "Diagonals instead of a sheet",
+    "say": "The wall is now studs, rails and two diagonals. They sway just as much as the real wall."
+   },
+   "sway": {
+    "cap": "Push it with wind",
+    "say": "Push it with wind, and you see how far the top moves."
+   }
+  },
+  "can": [
+   "Sheet, nails, studs and hold-downs all count",
+   "Shows what makes the wall soft",
+   "One wall or many at once",
+   "Studs, rails and diagonals made for you"
+  ],
+  "tips": [
+   "A wall with a window: draw each full piece beside it",
+   "The diagonals are for sway only",
+   "Tension-only diagonals need a nonlinear analysis"
+  ]
+ },
+ "connection-kinds": {
+  "group": "Timber joints",
+  "title": "Screws, hangers, tenons and more",
+  "sub": "Connection check",
+  "icon": "ConnectionCheck",
+  "scenes": [
+   "connection-kinds"
+  ],
+  "hook": "model",
+  "steps": {
+   "model": {
+    "cap": "Beams that hang on beams",
+    "say": "Floor beams hang on two main beams. How do we join them?"
+   },
+   "select": {
+    "cap": "Select the node",
+    "say": "Calculate the model, then select the node of the joint."
+   },
+   "open": {
+    "cap": "Open the connection check",
+    "beats": [
+     [
+      "#picture",
+      "Sizes, materials and forces come from the model."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Connection Check (WIP)"
+   },
+   "kind": {
+    "cap": "Sixteen kinds of joint",
+    "beats": [
+     [
+      "Kind",
+      "Choose the kind of joint. Start with screws at an angle."
+     ],
+     [
+      "Eurocode 5",
+      "Second generation of Eurocode 5, or 2004."
+     ]
+    ]
+   },
+   "members": {
+    "cap": "Who hangs on whom?",
+    "beats": [
+     [
+      "Brings the load",
+      "The first member brings the load,"
+     ],
+     [
+      "Receives it",
+      "the other one receives it."
+     ]
+    ]
+   },
+   "forces": {
+    "cap": "The forces",
+    "beats": [
+     [
+      "Forces",
+      "All combinations of the model are checked. Or type your own forces."
+     ]
+    ]
+   },
+   "screws": {
+    "cap": "The screws",
+    "beats": [
+     [
+      "Fastener",
+      "Choose a screw from the list, or type your own."
+     ],
+     [
+      "Angle to level",
+      "They stand at an angle, so they pull. That is much stiffer."
+     ],
+     [
+      "Side by side",
+      "Two beside each other, or more."
+     ]
+    ]
+   },
+   "distances": {
+    "cap": "Distances",
+    "beats": [
+     [
+      "Smallest allowed distances",
+      "One button puts them as close as the code allows, pre-drilled or not."
+     ]
+    ]
+   },
+   "result": {
+    "cap": "Strong enough?",
+    "beats": [
+     [
+      "#picture",
+      "Every screw where it stands. The colour shows how much is used."
+     ],
+     [
+      "column Use",
+      "All checks with their rule,"
+     ],
+     [
+      "column Has",
+      "and every distance: needed and present."
+     ]
+    ]
+   },
+   "Joist hanger": {
+    "cap": "Joist hanger",
+    "beats": [
+     [
+      "#picture",
+      "The same joint with a steel hanger. Its strength comes from the approval of the maker."
+     ]
+    ]
+   },
+   "Steel angles": {
+    "cap": "Steel angles",
+    "beats": [
+     [
+      "#picture",
+      "Two steel angles,"
+     ]
+    ]
+   },
+   "Steel plate in a slot": {
+    "cap": "Steel plate in a slot",
+    "beats": [
+     [
+      "#picture",
+      "a plate hidden in the beam,"
+     ]
+    ]
+   },
+   "Mortise": {
+    "cap": "Mortise and tenon",
+    "beats": [
+     [
+      "#picture",
+      "a tenon,"
+     ]
+    ]
+   },
+   "Screws straight": {
+    "cap": "Screws into the end",
+    "beats": [
+     [
+      "#picture",
+      "or simple screws into the end of the beam."
+     ]
+    ]
+   },
+   "Resting on it": {
+    "cap": "Resting on it",
+    "beats": [
+     [
+      "Rests on",
+      "The beam lies on top? Then pressure and the notch are checked."
+     ]
+    ]
+   },
+   "paper": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "Report...",
+      "Press Report."
+     ]
+    ]
+   },
+   "file": {
+    "cap": "PDF, LaTeX or web page",
+    "beats": [
+     [
+      "File",
+      "Choose PDF, LaTeX for Overleaf, or a web page."
+     ]
+    ]
+   },
+   "page 1": {
+    "cap": "The report",
+    "beats": [
+     [
+      "#part .08 .22 .86 .44",
+      "The joint with its force, and every check."
+     ]
+    ]
+   },
+   "page 2": {
+    "cap": "Every input",
+    "beats": [
+     [
+      "#part .08 .04 .86 .6",
+      "Every size and every strength that was used."
+     ]
+    ]
+   },
+   "Strut in a notch": {
+    "cap": "Strut in a notch",
+    "beats": [
+     [
+      "#picture",
+      "It works without a model too. A strut in a notch, for roofs."
+     ]
+    ]
+   },
+   "Crossing side by side": {
+    "cap": "Side by side",
+    "beats": [
+     [
+      "#picture",
+      "Members that cross,"
+     ]
+    ]
+   },
+   "Several members": {
+    "cap": "Several members on bolts",
+    "beats": [
+     [
+      "#picture",
+      "or three and four on the same bolts."
+     ]
+    ]
+   },
+   "Two members along": {
+    "cap": "Along each other",
+    "beats": [
+     [
+      "#picture",
+      "Two beams screwed into one."
+     ]
+    ]
+   },
+   "Splice, plate inside": {
+    "cap": "Splices",
+    "beats": [
+     [
+      "#picture",
+      "A splice with a steel plate inside,"
+     ]
+    ]
+   },
+   "Splice, timber": {
+    "cap": "Timber on both sides",
+    "beats": [
+     [
+      "#picture",
+      "or with timber on both sides."
+     ]
+    ]
+   },
+   "Hold-down": {
+    "cap": "Hold-down",
+    "beats": [
+     [
+      "#picture",
+      "And the hold-down at the foot of a stud."
+     ]
+    ]
+   }
+  },
+  "can": [
+   "16 kinds of joint in one window",
+   "Forces of all combinations, or your own",
+   "Wood, steel, splitting and all distances",
+   "Eurocode 5, second generation or 2004"
+  ],
+  "tips": [
+   "The start values are a proposal: change them",
+   "Values of hangers and brackets come from the maker",
+   "Nothing changes in the model"
+  ]
+ },
+ "reports": {
+  "group": "Timber",
+  "title": "A report from every timber tool",
+  "sub": "Report",
+  "icon": "JoistCheck",
+  "scenes": [
+   "stud-wall-brace:paper..page 2",
+   "connection-kinds:paper..page 2",
+   "joist-check:paper..page 3",
+   "floor-vibration:page 1..page 1"
+  ],
+  "hook": "joist-check/page 2",
+  "steps": {
+   "stud-wall-brace/paper": {
+    "cap": "Every timber tool has it",
+    "beats": [
+     [
+      "Report...",
+      "Finished in the window? Press Report."
+     ]
+    ]
+   },
+   "stud-wall-brace/file": {
+    "cap": "Three kinds of file",
+    "beats": [
+     [
+      "File",
+      "A PDF, a LaTeX file for Overleaf with its pictures, or a web page."
+     ],
+     [
+      "Save...",
+      "Choose a name, and the report opens."
+     ]
+    ]
+   },
+   "stud-wall-brace/page 1": {
+    "cap": "First the summary",
+    "beats": [
+     [
+      "#part .08 .04 .86 .26",
+      "The model, the date, and the result in one table."
+     ],
+     [
+      "#part .08 .32 .86 .4",
+      "Then the basis: every size, material and choice you made."
+     ]
+    ]
+   },
+   "stud-wall-brace/page 2": {
+    "cap": "Then each step",
+    "beats": [
+     [
+      "#part .08 .7 .86 .24",
+      "Then each step: the formula, the same with numbers, and the result."
+     ]
+    ]
+   },
+   "connection-kinds/page 1": {
+    "cap": "With pictures",
+    "beats": [
+     [
+      "#part .08 .22 .86 .28",
+      "The picture of your joint is in it."
+     ],
+     [
+      "#part .08 .5 .86 .12",
+      "Every check has its clause and its load combination."
+     ],
+     [
+      "#part .08 .66 .86 .2",
+      "Notes tell what was assumed. Read them."
+     ]
+    ]
+   },
+   "joist-check/file": {
+    "cap": "One or all?",
+    "beats": [
+     [
+      "Calculation of",
+      "Many members? Take the worst one in full, or every one."
+     ]
+    ]
+   },
+   "joist-check/page 1": {
+    "cap": "All in one table",
+    "beats": [
+     [
+      "#part .08 .24 .86 .42",
+      "All members are in the table, also when only the worst is written out."
+     ]
+    ]
+   },
+   "joist-check/page 2": {
+    "cap": "The worst one in full",
+    "beats": [
+     [
+      "#part .08 .335 .86 .25",
+      "The picture shows where the member is used most."
+     ]
+    ]
+   },
+   "joist-check/page 3": {
+    "cap": "To check by hand",
+    "beats": [
+     [
+      "#part .08 .04 .86 .32",
+      "You can follow and check every line by hand."
+     ]
+    ]
+   },
+   "floor-vibration/page 1": {
+    "cap": "Also for floors",
+    "beats": [
+     [
+      "#part .08 .22 .86 .62",
+      "It works the same for floors, walls, joists and joints."
+     ]
+    ]
+   }
+  },
+  "can": [
+   "PDF, LaTeX for Overleaf, or a web page",
+   "Every formula with its numbers and clause",
+   "The pictures of the window",
+   "The assistant can write it too"
+  ],
+  "tips": [
+   "Read the notes: they tell what is not checked",
+   "Combine it with your own report as an appendix",
+   "Changed the model? Make the report again"
   ]
  }
 }

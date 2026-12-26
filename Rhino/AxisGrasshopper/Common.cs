@@ -28,7 +28,7 @@ namespace AxisGrasshopper
         public override Guid Id => new Guid("5c0c4a57-6a4e-4d0f-9b5b-2f7e6d1a9c01");
         public override string AuthorName => "Nextra";
         public override string AuthorContact => "https://nextra.studio/tools/axisvm-toolbox";
-        public override string Version => "1.3.0";
+        public override string Version => "1.4.0";
         public override Bitmap Icon => Glyph.Draw("Model");
     }
 

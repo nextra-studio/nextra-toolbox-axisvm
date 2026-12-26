@@ -79,7 +79,9 @@ namespace AxisVM_plugin.Functions
         private static int Material(IAxisVMModel model, JoistSectionValues v, int serviceClass)
         {
             Joist j = v.Joist; double E = j.E * 1e3, G = JoistSectionValues.G * 1e3, fm = JoistDesign.RectangleBending(j) * 1e3, fv = JoistDesign.RectangleShear(j, serviceClass) * 1e3; int id;
-            string name = FreeName(j.Name, delegate(string n) { return model.Materials.IndexOf(n); }, delegate(int i) { IAxisVMMaterial x = model.Materials.Item[i]; return Near(x.ex, E) && Near(x.Rho, v.Density) && Near(x.Gmean, G) && Near(x.fvkz, fv) && (double.IsNaN(fm) || Near(x.fmk, fm)); }, out id);
+            Func<int, bool> same = delegate(int i) { IAxisVMMaterial x = model.Materials.Item[i]; return Near(x.ex, E) && Near(x.Rho, v.Density) && Near(x.Gmean, G) && Near(x.fvkz, fv) && (double.IsNaN(fm) || Near(x.fmk, fm)); };
+            id = model.Materials.IndexOf(j.Name); if (id > 0 && same(id)) return id;   // made before the names told the materials
+            string name = FreeName(JoistNames.Of(j), delegate(string n) { return model.Materials.IndexOf(n); }, same, out id);
             if (id > 0) return id;
             id = model.Materials.AddTimber(ENationalDesignCode.ndcEuroCode, "Eurocode", "I-joist", name, 0x7FB5D8, 0x305070, E, E / 30, E / 30, 0.2, 0.2, 0.2, 5e-6, 5e-6, 5e-6, v.Density);
             if (id <= 0) throw new InvalidOperationException("AxisVM could not add the material " + name + " (error " + id + ").");
@@ -92,7 +94,9 @@ namespace AxisVM_plugin.Functions
         private static int Section(IAxisVMModel model, JoistSectionValues v)
         {
             Joist j = v.Joist; double a = v.A / 1e6, iy = v.Iy / 1e12, iz = v.Iz / 1e12, az = v.Az / 1e6; int id;
-            string name = FreeName(j.Name, delegate(string n) { return model.CrossSections.IndexOf(n); }, delegate(int i) { IAxisVMCrossSection x = model.CrossSections.Item[i]; return Near(x.aX, a) && Near(x.Iy, iy) && Near(x.Iz, iz) && Near(x.aZ, az) && Near(x.aY, v.Ay / 1e6) && Near(x.Ix, v.It / 1e12); }, out id);
+            Func<int, bool> same = delegate(int i) { IAxisVMCrossSection x = model.CrossSections.Item[i]; return Near(x.aX, a) && Near(x.Iy, iy) && Near(x.Iz, iz) && Near(x.aZ, az) && Near(x.aY, v.Ay / 1e6) && Near(x.Ix, v.It / 1e12); };
+            id = model.CrossSections.IndexOf(j.Name); if (id > 0 && same(id)) return id;
+            string name = FreeName(JoistNames.Of(j), delegate(string n) { return model.CrossSections.IndexOf(n); }, same, out id);
             if (id > 0) return id;
             id = model.CrossSections.AddRectangular(name, j.Bf / 1e3, j.H / 1e3, ECrossSectionProcess.cspOther); if (id <= 0) throw new InvalidOperationException("AxisVM could not add the section " + name + " (error " + id + ").");
             IAxisVMCrossSection c = model.CrossSections.Item[id]; double hz = j.H / 2e3, hy = j.Bf / 2e3;

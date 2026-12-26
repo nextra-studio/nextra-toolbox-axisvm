@@ -22,6 +22,27 @@ After a change of the model, calculate the modes again. The analysis is linear: 
 4. Choose the floor, the walking frequency, the damping and the level you want.
 5. Look at the level, the velocity, the acceleration, or one mode shape on the 3D view. The worst point is marked.
 
+## What you see
+
+| Show | What it tells |
+|---|---|
+| Floor performance level | the answer. Green: hardly felt. Yellow: felt a little. Red: people will complain |
+| Velocity | how much each point shakes after one step |
+| Acceleration | how strongly it shakes when steps meet the frequency of the floor (resonance) |
+| Mode 1, 2, ... | how the floor swings. Tick **Move it** and it moves |
+| Deflection under 1 kN | how far the middle of each bay goes down, in mm/kN. Press the button for it first |
+
+Under the picture are the numbers of the worst point, of the middle, or of a point that you click, each beside its limit. The diagram draws the shaking after one step, while walking, or for each walking speed.
+
+### What to do when the level is not reached
+
+| Result | What helps |
+|---|---|
+| Lowest frequency too low | more stiffness (deeper joists, a shorter span), less mass |
+| Velocity too large | more mass, more stiffness, more joists that move together |
+| Acceleration too large | a frequency above the limit for resonance, more mass, more damping |
+| 1 kN too large | more stiffness across the joists, stiffer beams under them |
+
 ## The masses
 
 The table lists all load cases with a tick and a percent. Dead load counts 100 %. Live load on floors is ticked with 10 % (EN 1995-1-1:2025, 9.3.1.2). Live load on roofs, snow and wind do not count.

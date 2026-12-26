@@ -20,13 +20,13 @@ PAGES = [
     ("section-modifier", "Section modifier", "The add-ons", "Change the width or the depth of rectangular sections.", ["section-modifier"]),
     ("connection-loads", "Connection loads", "The add-ons", "Forces that act together, for the governing combinations.", ["connection-loads"]),
     ("timber-sls", "Timber SLS check (WIP)", "The add-ons", "Timber deflection and floor vibration for floor and roof members.", ["timber-sls"]),
-    ("floor-vibration", "Floor vibration (WIP)", "The add-ons", "What people feel when somebody walks on the floor.", []),
-    ("connection-check", "Connection check (WIP)", "The add-ons", "16 kinds of timber joint with the forces of the model.", ["connection-plates"]),
-    ("joist-section", "I-joist section (WIP)", "The add-ons", "Sections with the real stiffness of an I-joist.", []),
-    ("joist-check", "I-joist check (WIP)", "The add-ons", "I-joists by their approval or by Eurocode 5.", []),
-    ("panel-fasteners", "Panel fasteners (WIP)", "The add-ons", "The slip of screws and nails between sheets and joists or studs.", []),
-    ("stud-wall-brace", "Stud wall brace (WIP)", "The add-ons", "A sheathed stud wall as diagonals with the same stiffness.", []),
-    ("reports", "Calculation reports", "The add-ons", "The timber checks as PDF, web page or LaTeX, with every formula.", []),
+    ("floor-vibration", "Floor vibration (WIP)", "The add-ons", "What people feel when somebody walks on the floor.", ["floor-vibration"]),
+    ("connection-check", "Connection check (WIP)", "The add-ons", "16 kinds of timber joint with the forces of the model.", ["connection-kinds", "connection-plates"]),
+    ("joist-section", "I-joist section (WIP)", "The add-ons", "Sections with the real stiffness of an I-joist.", ["joist-section"]),
+    ("joist-check", "I-joist check (WIP)", "The add-ons", "I-joists by their approval or by Eurocode 5.", ["joist-check"]),
+    ("panel-fasteners", "Panel fasteners (WIP)", "The add-ons", "The slip of screws and nails between sheets and joists or studs.", ["panel-fasteners"]),
+    ("stud-wall-brace", "Stud wall brace (WIP)", "The add-ons", "A sheathed stud wall as diagonals with the same stiffness.", ["stud-wall-brace"]),
+    ("reports", "Calculation reports", "The add-ons", "The timber checks as PDF, web page or LaTeX, with every formula.", ["reports"]),
     ("results", "Results (WIP)", "The add-ons", "Every result in a table and in 3D, and back to Rhino.", ["results"]),
     ("rhino-commands", "Rhino commands", "Rhino and Grasshopper", "Give Rhino geometry its sections, supports and loads.", ["rhino-start", "rhino-library", "rhino-points", "rhino-lines", "rhino-surfaces", "rhino-special", "rhino-visualize", "rhino-tidy"]),
     ("grasshopper", "Grasshopper components", "Rhino and Grasshopper", "Build a model on the canvas, send it and read the results.", ["grasshopper", "grasshopper-choose", "grasshopper-loads", "grasshopper-parts", "grasshopper-results"]),
@@ -80,7 +80,7 @@ Support for new AI models and new functions comes with a new version. [Download 
 keep["overview"].update(summary="AxisVM add-ons, a Rhino plug-in, Grasshopper components and a link for AI assistants.")
 groups = {}
 for n, f in films.items(): groups.setdefault(f["group"], []).append(n)
-order = [g for g in ("Rhino and AxisVM", "Grasshopper", "Load panels", "Members", "Timber joints", "Results", "AI assistants") if g in groups]
+order = [g for g in ("Rhino and AxisVM", "Grasshopper", "Load panels", "Members", "Timber", "Timber joints", "Results", "AI assistants") if g in groups]
 write("videos", "Films with subtitles, one for each tool. Each one starts with what you can do, then shows every step on real windows: what to select, what to type, and what the options mean.\n\n## Everything in one minute\n\n@[video](" + FILMS + "toolbox.mp4)\n\n" + "\n".join(
     f"## {g}\n\n" + (f"All {len(groups[g])} in one film:\n\n@[video]({FILMS}group-{g.lower().replace(' ', '-')}.mp4)\n\n" if len(groups[g]) > 1 else "") + "\n".join(f"### {films[n]['title']}\n\n{films[n]['sub']}.\n\n@[video]({FILMS}{n}.mp4)\n" for n in groups[g]) for g in order))
 keep["videos"] = {"slug": "videos", "title": "Films", "section": "Getting started", "summary": "Every tool in a short film with subtitles.", "sort": 15}

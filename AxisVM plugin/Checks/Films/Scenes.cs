@@ -70,7 +70,7 @@ internal static partial class Films
         }
         Rig.Check(ok, "linear analysis"); return ok;
     }
-    private static string Temp(string file) { System.Threading.Thread.Sleep(1500); string d = @"C:\Temp\Toolbox demo"; Directory.CreateDirectory(d); string p = Path.Combine(d, file); if (File.Exists(p)) File.Delete(p); return p; }
+    private static string Temp(string file) { System.Threading.Thread.Sleep(1500); string d = @"C:\Temp\Toolbox demo"; Directory.CreateDirectory(d); string p = Path.Combine(d, file); foreach (string x in new[] { ".axs", ".axe", ".cfd" }) { string old = Path.ChangeExtension(p, x); if (p.EndsWith(".axs") && File.Exists(old)) File.Delete(old); } if (File.Exists(p)) File.Delete(p); return p; }   // results of an earlier run beside the model make AxisVM fail
     private static RNodalSupportForceValues Reaction(int support, int lc)
     {
         IAxisVMForces f = rig.Model.Results.Forces; f.AnalysisType = EAnalysisType.atLinearStatic; f.LoadCaseId = lc; f.LoadLevelOrTimeStep = 1;
@@ -85,12 +85,13 @@ internal static partial class Films
         p.BasicDispParams.WriteValuesTo.Lines = Yes; p.BasicDispParams.WriteValuesTo.Nodes = Yes; p.BasicDispParams.WriteValuesTo.MinMaxOnly = No; p.DisplayAnalysisType = EDisplayAnalysisType.datLinear; p.ResultsType = EResultType.rtLoadCase;
         Array none = Ids(new int[0]); int rc = m.Windows.SetStaticDisplayParameters(1, ref p, lc, ref none); if (rc <= 0) Console.WriteLine("      result display " + rc);
     }
-    private static void Clean(bool loads = false)
+    /// <param name="shares">also what AxisVM makes of the area load of a panel: the line loads on its beams</param>
+    private static void Clean(bool loads = false, bool shares = true)
     {
         rig.Show((ref RShowSymbols s, ref RShowLabels l, ref RShowSwitches w) =>
         {
             w.InfoWindowSwitch.Info = No; w.InfoWindowSwitch.Coordinates = No; w.InfoWindowSwitch.ColourCoding = No; w.DisplaySwitch.Guidlines = No;
-            s.ShowLoads.Line = s.ShowLoads.Surface = s.ShowLoads.Concentrated = s.ShowLoads.LoadDistrScheme = loads ? Yes : No; s.ShowLoads.DerivedBeamLoad = loads ? Yes : No;
+            s.ShowLoads.Line = s.ShowLoads.Surface = s.ShowLoads.Concentrated = loads ? Yes : No; s.ShowLoads.LoadDistrScheme = s.ShowLoads.DerivedBeamLoad = loads && shares ? Yes : No;
             l.ShowProperties.LineLoadValue = l.ShowProperties.ConcentratedLoadValue = loads ? Yes : No; l.ShowProperties.LoadValue = loads ? Yes : No;
         });
     }
@@ -160,7 +161,7 @@ internal static partial class Films
         m.SelectAll(No); rig.Shot("result", "Panels=" + (m.LoadPanels.Count - before));
         Rig.Check(m.LoadPanels.Count - before == 3, "one centre panel and two edge strips: " + (m.LoadPanels.Count - before));
         for (int i = before + 1; i <= m.LoadPanels.Count; i++) PanelLoad(q, i, -3);
-        rig.App.MainFormTab = EMainFormTab.mftLoads; m.Windows.LoadCaseIndex = q; Clean(true); rig.Shot("load", "Floor load=3.0 kN/m²");
+        rig.App.MainFormTab = EMainFormTab.mftLoads; m.Windows.LoadCaseIndex = q; Clean(true, false); rig.Shot("load", "Floor load=3.0 kN/m²"); Clean(true); rig.Shot("share", "Floor load=3.0 kN/m²");
         m.SaveToFile(Temp("Floor.axs"), No); if (Solve()) Near(-Math.Abs(SumRz(q)), -3 * 21 * 4, "sum of the reactions = 3 kN/m² x 84 m²");
         Results(q, EResultComponent.rc_lfMy, EDisplayMode.dmDiagramFilled); Clean(); rig.Shot("moment", "Bending moment=My");
     }
@@ -170,7 +171,7 @@ internal static partial class Films
     {
         IAxisVMModel m = rig.Model; Floor f = Bays(3, 5, 6, 3, 2.2); int q = Case("Snow", ELoadGroupType.lgtIncidental);
         for (int i = 0; i < 3; i++) Panel(q, -1.2, f.X0[i], f.Y[i + 1], f.X1[i], f.Y[i]);
-        rig.App.MainFormTab = EMainFormTab.mftLoads; m.Windows.LoadCaseIndex = q; rig.View(EView.vPerspective, EDisplay.dWireframe); Clean(true); rig.Shot("model", "Snow=1.2 kN/m²");
+        rig.App.MainFormTab = EMainFormTab.mftLoads; m.Windows.LoadCaseIndex = q; rig.View(EView.vPerspective, EDisplay.dWireframe); Clean(true, false); rig.Shot("model", "Snow=1.2 kN/m²"); Clean(true); rig.Shot("share", "Snow=1.2 kN/m²");
         m.SaveToFile(Temp("Roof.axs"), No); Solve(); double before = SumRz(q); rig.App.MainFormTab = EMainFormTab.mftLoads;
         m.SelectAll(No); for (int i = 1; i <= m.LoadPanels.Count; i++) m.LoadPanels.set_Selected(i, Yes); rig.Shot("select", "Snow=1.2 kN/m²");
         rig.Run("OneWayLoadPanel", "OneWayLoadPanelLogic", w =>
@@ -193,7 +194,7 @@ internal static partial class Films
     {
         IAxisVMModel m = rig.Model; Floor f = Bays(2, 6, 5, 3); int q = Case("Floor load", ELoadGroupType.lgtIncidental); rig.Material("C25/30");
         Panel(q, -4, f.X0[0], f.Y[1], f.X1[0], f.Y[0]); Panel(q, -4, f.X0[1], f.Y[2], f.X1[1], f.Y[1]);
-        rig.App.MainFormTab = EMainFormTab.mftLoads; m.Windows.LoadCaseIndex = q; rig.View(EView.vPerspective, EDisplay.dWireframe); Clean(true); rig.Shot("model", "Load panels=2", "Domains=0");
+        rig.App.MainFormTab = EMainFormTab.mftLoads; m.Windows.LoadCaseIndex = q; rig.View(EView.vPerspective, EDisplay.dWireframe); Clean(true, false); rig.Shot("model", "Load panels=2", "Domains=0");
         m.SelectAll(No); m.LoadPanels.set_Selected(1, Yes); m.LoadPanels.set_Selected(2, Yes); rig.Shot("select", "Load panels=2", "Domains=0");
         Tools("radPanelToDomain", w => { ((CheckBox)Rig.Field(w, "chkDeleteOriginal")).Checked = true; rig.FormShot(w, "delete", Rig.Field(w, "chkDeleteOriginal")); });
         m.SelectAll(No); rig.App.MainFormTab = EMainFormTab.mftElements; rig.View(EView.vPerspective, EDisplay.dRendered); rig.Shot("domains", "Load panels=" + m.LoadPanels.Count, "Domains=" + m.Domains.Count);
@@ -208,7 +209,7 @@ internal static partial class Films
     {
         IAxisVMModel m = rig.Model; Floor f = Bays(1, 9, 5, 3); int q = Case("Floor load", ELoadGroupType.lgtIncidental); int p = Panel(q, -4, f.X0[0], f.Y[1], f.X1[0], f.Y[0]);
         int c1 = rig.Line(rig.Node(3, 0, 3), rig.Node(3, 5, 3)), c2 = rig.Line(rig.Node(6, 0, 3), rig.Node(6, 5, 3)); int u1 = m.Lines.get_UID(c1), u2 = m.Lines.get_UID(c2);
-        rig.App.MainFormTab = EMainFormTab.mftLoads; m.Windows.LoadCaseIndex = q; rig.View(EView.vPerspective, EDisplay.dWireframe); Clean(true); rig.Shot("model", "Load panels=1");
+        rig.App.MainFormTab = EMainFormTab.mftLoads; m.Windows.LoadCaseIndex = q; rig.View(EView.vPerspective, EDisplay.dWireframe); Clean(true, false); rig.Shot("model", "Load panels=1");
         m.SelectAll(No); m.LoadPanels.set_Selected(1, Yes); m.Lines.set_Selected(c1, Yes); m.Lines.set_Selected(c2, Yes); rig.Shot("select", "Load panels=1");
         Tools("radSplit"); m.SelectAll(No); rig.Shot("split", "Load panels=" + m.LoadPanels.Count); Rig.Check(m.LoadPanels.Count == 3, "split by two lines gives three panels");
         for (int i = 1; i <= m.LoadPanels.Count; i++) m.LoadPanels.set_Selected(i, Yes); rig.Shot("select-merge", "Load panels=3");

@@ -16,13 +16,18 @@ namespace AxisVM_plugin.UI
     {
         private JoistOptions options; private readonly JoistModel model; private bool filling = true; private List<JoistResult> results = new List<JoistResult>();
         private readonly Picker method = new Picker(), service = new Picker(); private readonly TextBox restraint = new TextBox { Text = "300" }, gamma = new TextBox { Text = "1.2" }, endLength = new TextBox { Text = "45" }, innerLength = new TextBox { Text = "89" }, instant = new TextBox { Text = "300" }, final = new TextBox { Text = "250" };
-        private readonly Tick stiffeners; private readonly DataGridView loads, spans, rows; private readonly Sketch drawing; private readonly Notice notice; private readonly Words about;
+        private readonly Tick stiffeners; private readonly DataGridView loads, spans, rows, which; private readonly Words found; private const string Build = "Choose or build...", Skip = "Leave out"; private readonly Sketch drawing; private readonly Notice notice; private readonly Words about;
 
         public JoistCheckForm(JoistModel model) : base(ModelScene.Icon("JoistCheck"), "I-joist check", "Bending, shear, bearing and deflection of the selected I-joists, with k_mod from the shortest load of every combination.", 380, 620)
         {
-            this.model = model; Card a = Step("Method", null); method.Items.AddRange(new object[] { "Approval (declared values)", "Eurocode 5, 2025 (8.4.1)" }); method.SelectedIndex = 0; a.Put(new Field("Check with", method, null, null, 130, 210)); about = a.Put(Words.Note("")); a.Put(new Field("γ_M", gamma, null, "For the declared values. See your national annex.", 130, 90));
+            this.model = model; Card a = Step("Method", null); method.Items.AddRange(new object[] { "Approval (declared values)", "Eurocode 5, 2025 (8.4.1)" }); method.SelectedIndex = 1; a.Put(new Field("Check with", method, null, null, 130, 210)); about = a.Put(Words.Note("")); a.Put(new Field("γ_M", gamma, null, "For the declared values. See your national annex.", 130, 90));
 
-            Card b = Step("The joists", model.Spans.Count + (model.Spans.Count == 1 ? " span, " : " spans, ") + string.Join(", ", model.Spans.Select(s => s.Joist.Name).Distinct().Take(3)) + "."); service.Items.AddRange(new object[] { "As in the model", "1", "2" }); service.SelectedIndex = 0; b.Put(new Field("Service class", service, null, null, 130, 210));
+            Card j = Step("Which joist?", "Found from the sections of the model. Change it when it is another one."); which = j.Put(KitGrid.Style(new DataGridView { AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false, Width = Kit.S(340), EditMode = DataGridViewEditMode.EditOnEnter }));
+            which.Columns.Add("Section", "Section in the model"); which.Columns[0].ReadOnly = true; which.Columns[0].Width = Kit.S(160); which.Columns.Add(new DataGridViewComboBoxColumn { HeaderText = "Joist", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FlatStyle = FlatStyle.Flat }); which.DataError += delegate { };
+            foreach (JoistMatch x in model.Matches) { int i = which.Rows.Add(); which.Rows[i].Tag = x; which.Rows[i].Cells[0].Value = x.Section; Offer(which.Rows[i]); } which.Height = Kit.S(40 + 32 * Math.Min(6, which.Rows.Count)); found = j.Put(Words.Note("")); Stack.Show(j, model.Matches.Count > 0);
+            which.CurrentCellDirtyStateChanged += delegate { if (which.IsCurrentCellDirty) which.CommitEdit(DataGridViewDataErrorContexts.Commit); }; which.CellValueChanged += (o, x) => { if (!filling && x.RowIndex >= 0 && x.ColumnIndex == 1) BeginInvoke(new Action(() => Chosen(which.Rows[x.RowIndex]))); };
+
+            Card b = Step("The joists", model.Spans.Count + (model.Spans.Count == 1 ? " span." : " spans.")); service.Items.AddRange(new object[] { "As in the model", "1", "2" }); service.SelectedIndex = 0; b.Put(new Field("Service class", service, null, null, 130, 210));
             b.Put(new Field("Side restraints", restraint, "mm", "Largest distance along the compressed flange.", 130, 110)); b.Put(new Field("Bearing at ends", endLength, "mm", null, 130, 110)); b.Put(new Field("Inner supports", innerLength, "mm", null, 130, 110)); stiffeners = b.Put(new Tick("Web stiffeners at the supports", null));
 
             Card c = Step("Deflection limits", null); c.Put(new Field("At once, l /", instant, null, null, 130, 90)); c.Put(new Field("Final, l /", final, null, "Cantilevers count twice their length.", 130, 90));
@@ -40,6 +45,27 @@ namespace AxisVM_plugin.UI
             Ok.Text = "Close"; CancelButton = Ok; Stack.Show(Cancel, false); Ok.Click += delegate { DialogResult = DialogResult.OK; }; filling = false; Changed();
         }
 
+        // ---- the joist of a section
+        private static void Offer(DataGridViewRow row)
+        {
+            JoistMatch m = (JoistMatch)row.Tag; DataGridViewComboBoxCell c = (DataGridViewComboBoxCell)row.Cells[1]; c.Value = null; c.Items.Clear(); foreach (string n in m.Offer.Select(x => x.Name).Distinct()) c.Items.Add(n); c.Items.Add(Build); c.Items.Add(Skip);
+            c.Value = m.Joist != null ? m.Joist.Name : m.How == Skip ? Skip : null; foreach (DataGridViewCell x in row.Cells) x.ToolTipText = m.Section + ": " + m.How;
+        }
+        private void Chosen(DataGridViewRow row)
+        {
+            JoistMatch m = (JoistMatch)row.Tag; string s = row.Cells[1].Value as string; if (s == null) return;
+            if (s == Build)
+                using (JoistSectionForm f = new JoistSectionForm(model.Table, "", 0, model.Wood, m.Section))
+                {
+                    f.Start(m); if (f.ShowDialog(this) == DialogResult.OK) try { Joist j = f.Joist; if (f.Built) { j.Name = JoistTables.FreeName(j); JoistTables.Save(j); model.Table.RemoveAll(x => x.Name == j.Name); model.Table.Add(j); } Take(m, j); } catch (Exception ex) { Kit.Say(this, null, Text, "The joist could not be kept", ex.Message, Tone.Bad); }
+                }
+            else if (s == Skip) { model.Give(m, null); m.How = Skip; Keep(m, null); }
+            else Take(m, m.Offer.First(x => x.Name == s));
+            filling = true; Offer(row); filling = false; Changed();
+        }
+        private void Take(JoistMatch m, Joist j) { if (!m.Offer.Contains(j)) m.Offer.Insert(0, j); model.Give(m, j); m.How = "your choice"; Keep(m, j.Name); }
+        private void Keep(JoistMatch m, string joist) { try { JoistChoices.Set(model.Path, m.Section, joist); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { } }
+
         private static DataGridView Table(string[] names, int[] widths, int height)
         {
             DataGridView g = KitGrid.Style(new DataGridView { ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false, MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, Height = Kit.S(height), Width = Kit.S(580) });
@@ -48,11 +74,12 @@ namespace AxisVM_plugin.UI
 
         private static Color Tint(double eta) { return double.IsNaN(eta) ? Kit.Edge : eta > 1 ? Kit.Bad : eta > 0.9 ? Kit.Warn : Kit.Ok; }
         private static string Percent(double eta) { return double.IsNaN(eta) ? "open" : (eta * 100).ToString("0") + " %"; }
-        private JoistResult Current { get { return spans.CurrentRow == null || spans.CurrentRow.Index >= results.Count ? results.FirstOrDefault() : results[spans.CurrentRow.Index]; } }
+        /// <summary>The selected row; CurrentRow is still the one before while SelectionChanged runs.</summary>
+        private JoistResult Current { get { DataGridViewRow r = spans.SelectedRows.Count > 0 ? spans.SelectedRows[0] : spans.CurrentRow; return r == null || r.Index >= results.Count ? results.FirstOrDefault() : results[r.Index]; } }
 
         private void Changed()
         {
-            JoistOptions o = new JoistOptions { Method = (JoistMethod)method.SelectedIndex, Stiffeners = stiffeners.Checked, ServiceClass = service.SelectedIndex }; options = o; string wrong = ""; List<string> notes = new List<string>(model.Notes); int at = spans.CurrentRow == null ? 0 : spans.CurrentRow.Index;
+            JoistOptions o = new JoistOptions { Method = (JoistMethod)method.SelectedIndex, Stiffeners = stiffeners.Checked, ServiceClass = service.SelectedIndex }; options = o; string wrong = ""; List<string> notes = new List<string>(model.Notes); notes.AddRange(model.Matches.Select(m => m.Differs).Where(x => x.Length > 0)); int unknown = model.Matches.Count(m => m.Joist == null && m.How != Skip); found.Text = string.Join(" ", model.Matches.Select(m => m.Section + ": " + (m.Joist != null ? m.How : m.How == Skip ? "left out" : "not known, choose its joist") + ".")); int at = spans.CurrentRow == null ? 0 : spans.CurrentRow.Index;
             about.Text = o.Method == JoistMethod.Approval ? "R_d = k_mod R_k / γ_M with the moment, shear and bearing resistance the approval declares." : "Stresses in flanges, web and glue line against EN 1995-1-1:2025, 8.4.1. Bearing has no rule there and stays with the declared values.";
             try
             {
@@ -61,7 +88,7 @@ namespace AxisVM_plugin.UI
             catch (ArgumentException ex) { wrong = ex.Message; results = new List<JoistResult>(); }
             filling = true; spans.Rows.Clear(); foreach (JoistResult r in results) { JoistWorst g = r.Governing; int i = spans.Rows.Add(r.Span.Label, r.Span.Joist.Name, g == null ? "" : g.Row.Name + (r.Open ? "; some checks open" : ""), Percent(r.Eta)); spans.Rows[i].Cells[3].Style.ForeColor = Tint(r.Eta); }
             if (spans.Rows.Count > 0) spans.CurrentCell = spans.Rows[Math.Min(at, spans.Rows.Count - 1)].Cells[0]; filling = false; int over = results.Count(r => r.Eta > 1), open = results.Count(r => r.Open);
-            Outcome = wrong.Length > 0 ? wrong : (over > 0 ? Kit.Count(over, "span is", "spans are") + " over 100 %. " : "All calculated checks are below 100 %. ") + (open > 0 ? Kit.Count(open, "span has", "spans have") + " checks that could not be done." : "");
+            Outcome = wrong.Length > 0 ? wrong : (unknown > 0 ? "Choose the joist of " + Kit.Count(unknown, "section", "sections") + ". " : "") + (results.Count == 0 ? "Nothing is checked yet." : over > 0 ? Kit.Count(over, "span is", "spans are") + " over 100 %. " : "All calculated checks are below 100 %. ") + (open > 0 ? Kit.Count(open, "span has", "spans have") + " checks that could not be done." : "");
             noted = notes; notes.Add("Not checked: web holes, notches, fire, vibration (see the tool Timber SLS), loads hung from the lower flange."); notice.Set(string.Join(" ", notes), Tone.Info); Detail();
         }
 

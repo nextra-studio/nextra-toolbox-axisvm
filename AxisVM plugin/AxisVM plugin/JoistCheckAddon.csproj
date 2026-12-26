@@ -71,6 +71,10 @@
     <Compile Include="Core\JoistCheck.cs" />
     <Compile Include="Core\DesignForces.cs" />
     <Compile Include="Core\JoistTables.cs" />
+    <Compile Include="Core\JoistMatch.cs" />
+    <Compile Include="Core\JoistSectionReport.cs" />
+    <Compile Include="UI\JoistSectionForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Functions\JoistSectionFunction.cs" />
     <Compile Include="Core\ModelResults.cs" />
     <Compile Include="..\..\Shared\Results\ResultData.cs"><Link>Results\ResultData.cs</Link></Compile>
     <Compile Include="..\..\Shared\Results\ModelProperties.cs"><Link>Results\ModelProperties.cs</Link></Compile>
