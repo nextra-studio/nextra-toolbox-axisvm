@@ -8,7 +8,9 @@ namespace AxisVM_plugin.Core
     public enum ScrewLayout { Straight, Inclined, Crossed }
 
     /// <summary>One member on through bolts. Angle: its axis, away from the joint, degrees from horizontal in the plane of the joint. Two pieces lie on both sides of what is further inside; End: outermost bolt to the end of the member behind it.</summary>
-    public sealed class JointLayer { public JointMember M; public double Angle, End = 100; public int Pieces = 1; public bool Through; public string Name { get { return M.Name; } } }
+    public sealed class JointLayer { public JointMember M; public double Angle, End = 100; public int Pieces = 1; public bool Through; public string Name { get { return M.Name; } }
+        /// <summary>Steel plates: its fasteners lie around the joint point (it runs through, or ends End behind them); the others stop before it. Rows and Columns of its own, 0: those of the joint.</summary>
+        public bool Here; public int Rows, Columns; public JointLayer Copy() { return (JointLayer)MemberwiseClone(); } }
 
     public static partial class JointDesign
     {

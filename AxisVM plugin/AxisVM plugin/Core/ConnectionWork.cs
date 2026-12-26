@@ -110,6 +110,11 @@ namespace AxisVM_plugin.Core
             public Action<WorkStep> FaxWork; /// <summary>N on a hanger, of which its seat takes the share of two nails; 0: no hanger.</summary>
             public double Hung;
 
+            private double CapSteps(WorkStep s, JointResult r, ShearInput i)
+            {
+                double a = ShearSteps(s, r, F, i, FaxWork); if (Inner <= 0) return a; string n = r.New ? "F_v.d" : "F_v.Rk"; double c = r.New ? r.Kc : 1; double x = s("F_out = " + n, "N", "outer planes: t_1 beside a plate", a * c, n, a * c), b = ShearSteps(s, r, F, Between(i), FaxWork), y = s("F_in = " + n, "N", "inner planes: t_2 between the plates", b * c, n, b * c); return s(n + " = (F_out + F_in)/2", "N", "mean of the four planes", (a + b) / 2 * c, "F_out", x, "F_in", y) / c;
+            }
+
             private Action<WorkStep> WorstWork(int i, double cx, double cz, double polar, double res, JointResult r)
             {
                 return s =>
@@ -119,7 +124,7 @@ namespace AxisVM_plugin.Core
                         double x = s("F_x.i = F_x/n - 1000*M*z_i/I_p", "kN", "I_p = Σ r² in mm²", X[i] / 1e3, "F_x", Fx / 1e3, "n", n, "M", M / 1e6, "z_i", At[i][1] - cz, "I_p", polar), z = s("F_z.i = F_z/n + 1000*M*x_i/I_p", "kN", "", Z[i] / 1e3, "F_z", Fz / 1e3, "n", n, "M", M / 1e6, "x_i", At[i][0] - cx, "I_p", polar); s("F_v.Ed = sqrt(F_x.i^2 + F_z.i^2)", "kN", "", ed, "F_x.i", x, "F_z.i", z);
                     }
                     else s("F_v.Ed = sqrt(F_x^2 + F_z^2)/n", "kN", "", ed, "F_x", Fx / 1e3, "F_z", Fz / 1e3, "n", n);
-                    double one = ShearSteps(s, r, F, Input(Angle(X[i], Z[i], Up1), Angle(X[i], Z[i], Up2)), FaxWork), alone = Lone(r, F, n); Down(s, r, "F_v.Rd", (alone < 1 ? "k_1*" : "") + (Planes > 1 ? "n_v*" : ""), "F_v.Rk", one, res / 1e3, (Planes > 1 ? "n_v shear planes" : "") + (alone < 1 ? (Planes > 1 ? ", " : "") + "k_1: a single one, 11.3.9.1(3)" : ""), "n_v", Planes, "k_1", alone);
+                    double one = CapSteps(s, r, Input(Angle(X[i], Z[i], Up1), Angle(X[i], Z[i], Up2))), alone = Lone(r, F, n); Down(s, r, "F_v.Rd", (alone < 1 ? "k_1*" : "") + (Planes > 1 ? "n_v*" : ""), "F_v.Rk", one, res / 1e3, (Planes > 1 ? "n_v shear planes" : "") + (alone < 1 ? (Planes > 1 ? ", " : "") + "k_1: a single one, 11.3.9.1(3)" : ""), "n_v", Planes, "k_1", alone);
                 };
             }
 
@@ -128,7 +133,7 @@ namespace AxisVM_plugin.Core
                 return s =>
                 {
                     double[] v = row.Select(i => Math.Abs(up ? Z[i] : X[i]) / 1e3).ToArray(); if (v.Length <= 6) s("F_row.Ed = " + string.Join(" + ", v.Select((x, k) => "F_" + (k + 1))), "kN", "along the grain", most / 1e3, v.SelectMany((x, k) => new object[] { "F_" + (k + 1), x }).ToArray()); else s("F_row.Ed = n*F_mean", "kN", "along the grain", most / 1e3, "n", v.Length, "F_mean", v.Average());
-                    double ne = RowSteps(s, r, F, count, pitch, 0, Predrilled, LvlThick(M1, M2)), rk = same ? r.New ? s("F_v.0.d = F_v.d", "N", "as for the most loaded one", ConnectionMath.Shear(one).Rk * r.Kc, "F_v.d", ConnectionMath.Shear(one).Rk * r.Kc) / r.Kc : s("F_v.0.Rk = F_v.Rk", "N", "as for the most loaded one", ConnectionMath.Shear(one).Rk, "F_v.Rk", ConnectionMath.Shear(one).Rk) : ShearSteps(s, r, F, one, FaxWork); string symbol = same ? "F_v.0.Rk" : "F_v.Rk"; Down(s, r, "F_row.Rd", "n_ef*" + (Planes > 1 ? "n_v*" : ""), symbol, rk, rd / 1e3, C(r, "(8.1)", "(11.21)"), "n_ef", ne, "n_v", Planes);
+                    double ne = RowSteps(s, r, F, count, pitch, 0, Predrilled, LvlThick(M1, M2)), rk = same ? r.New ? s("F_v.0.d = F_v.d", "N", "as for the most loaded one", Cap(one).Rk * r.Kc, "F_v.d", Cap(one).Rk * r.Kc) / r.Kc : s("F_v.0.Rk = F_v.Rk", "N", "as for the most loaded one", Cap(one).Rk, "F_v.Rk", Cap(one).Rk) : CapSteps(s, r, one); string symbol = same ? "F_v.0.Rk" : "F_v.Rk"; Down(s, r, "F_row.Rd", "n_ef*" + (Planes > 1 ? "n_v*" : ""), symbol, rk, rd / 1e3, C(r, "(8.1)", "(11.21)"), "n_ef", ne, "n_v", Planes);
                 };
             }
         }

@@ -145,9 +145,10 @@ namespace Nextra.Ui
 
         // -------------------------------------------------------------- camera
 
+        private StackPanel viewBar;
         private FrameworkElement Views()
         {
-            StackPanel p = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 8, 0) };
+            StackPanel p = viewBar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 8, 0) };
             p.Children.Add(ViewButton("3D", -60, 26)); p.Children.Add(ViewButton("Top", -90, 89.9)); p.Children.Add(ViewButton("Front", -90, 0)); p.Children.Add(ViewButton("Side", 0, 0));
             return p;
         }
@@ -478,7 +479,7 @@ namespace Nextra.Ui
             double w = viewport.ActualWidth > 20 ? viewport.ActualWidth : Width / Kit.Scale, h = viewport.ActualHeight > 20 ? viewport.ActualHeight : Height / Kit.Scale;
             Point p;
             foreach (Mark3 m in scene.Marks) if (Project(m.At, out p)) DrawMark(m, p);
-            List<Rect> taken = new List<Rect>();
+            List<Rect> taken = new List<Rect>(); if (viewBar != null && viewBar.ActualWidth > 0) taken.Add(new Rect(Math.Max(0, w - viewBar.ActualWidth - 8), 0, viewBar.ActualWidth + 8, viewBar.ActualHeight + 12)); /* no label under the view viewBar */
             double longest = 0; foreach (Arrow3 a in scene.Arrows) longest = Math.Max(longest, Math.Abs(a.Length));
             foreach (Arrow3 a in scene.Arrows) if (a.OnTop) DrawArrow(a, longest);
             foreach (Mark3 m in scene.Marks) if (!string.IsNullOrEmpty(m.Label) && Project(m.At, out p)) Tag(m.Label, p, m.Colour, taken, w, h);

@@ -2983,5 +2983,186 @@
    "The skill teaches it AxisVM, Rhino and Grasshopper together",
    "New AI models: download the newest toolbox and install it again"
   ]
+ },
+ "connection-plates": {
+  "group": "Timber joints",
+  "title": "Steel plates at any angle",
+  "sub": "Connection check",
+  "icon": "ConnectionCheck",
+  "scenes": [
+   "connection-plates"
+  ],
+  "hook": "model",
+  "steps": {
+   "model": {
+    "cap": "A timber frame",
+    "say": "A timber frame, with a floor beam and a sloped roof."
+   },
+   "moments": {
+    "cap": "Calculated in AxisVM",
+    "say": "Calculate it. The tool takes the forces and moments from the model."
+   },
+   "select": {
+    "cap": "Select the node of the joint",
+    "say": "Select the node where the members meet."
+   },
+   "open": {
+    "cap": "Open the connection check",
+    "beats": [
+     [
+      "#picture",
+      "The tool reads the members at that node and draws them."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Connection Check (WIP)"
+   },
+   "kind": {
+    "cap": "Steel plates, any angle",
+    "beats": [
+     [
+      "Kind",
+      "Choose Steel plates, any angle."
+     ]
+    ]
+   },
+   "plates": {
+    "cap": "Where are the plates?",
+    "beats": [
+     [
+      "Plates",
+      "One plate in the middle, two inside, or one on each side."
+     ],
+     [
+      "Thickness",
+      "Thickness and steel grade."
+     ]
+    ]
+   },
+   "members": {
+    "cap": "The members come from the model",
+    "beats": [
+     [
+      "column At the joint",
+      "The post runs through. The beam ends before it."
+     ],
+     [
+      "column Angle",
+      "The angle is read too."
+     ]
+    ]
+   },
+   "pin": {
+    "cap": "Dowels or bolts",
+    "beats": [
+     [
+      "Fastener",
+      "Choose dowels or bolts."
+     ],
+     [
+      "Rows",
+      "Rows, columns and distances."
+     ]
+    ]
+   },
+   "result": {
+    "cap": "Every check, with its rule",
+    "beats": [
+     [
+      "#picture",
+      "The arrows show the governing forces."
+     ],
+     [
+      "column Use",
+      "Dowels, wood, splitting of the group: each with its rule."
+     ],
+     [
+      "column Has",
+      "The distances: needed and present."
+     ]
+    ]
+   },
+   "plate checks": {
+    "cap": "The steel plate as well",
+    "beats": [
+     [
+      "column Check",
+      "The plate itself: holes, tearing, cuts and buckling."
+     ]
+    ]
+   },
+   "paper": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "Report...",
+      "Press Report."
+     ]
+    ]
+   },
+   "report": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "File",
+      "PDF, LaTeX or a web page."
+     ]
+    ]
+   },
+   "page 1": {
+    "cap": "The report",
+    "beats": [
+     [
+      "#part .08 .25 .86 .3",
+      "The joint with its forces, then every check in a table."
+     ]
+    ]
+   },
+   "page 3": {
+    "cap": "The formulas, written out",
+    "beats": [
+     [
+      "#part .08 .6 .88 .33",
+      "Every formula with its numbers and its clause."
+     ]
+    ]
+   },
+   "roof select": {
+    "cap": "Now a sloped joint",
+    "say": "The same at the roof: select the node."
+   },
+   "roof plates": {
+    "cap": "A plate on each side",
+    "beats": [
+     [
+      "Plates",
+      "This time a plate on each side, with bolts."
+     ]
+    ]
+   },
+   "roof result": {
+    "cap": "30 degrees, or any other angle",
+    "beats": [
+     [
+      "#picture",
+      "The plate follows the slope of the rafter."
+     ],
+     [
+      "column Angle",
+      "30 degrees here. Any angle in one plane works."
+     ]
+    ]
+   }
+  },
+  "can": [
+   "Beam to post, gusset, knee, splice or truss node",
+   "Plates in slots or on both sides, with moment",
+   "Wood, dowels, group failure and the plate itself",
+   "Eurocode 5, second generation or 2004"
+  ],
+  "tips": [
+   "All members lie in one plane. Forces square to the plates are not checked",
+   "The window lists what is not checked, for example pressure where members touch",
+   "Nothing changes in the model"
+  ]
  }
 }

@@ -10,6 +10,7 @@ namespace AxisVM_plugin.Core
     /// <summary>One fastener in one shear plane. mm, N, N/mm², kg/m³, degrees between force and grain.</summary>
     public sealed class ShearInput
     {
+        public ShearInput Copy() { return (ShearInput)MemberwiseClone(); }
         public ShearJoint Joint; public FastenerKind Kind; public double D, T1, T2, Rho1, Rho2, Angle1, Angle2, Steel, Fu, FaxRk; public bool Predrilled;
         /// <summary>Given instead of calculated: embedment strengths, yield moment (Nmm).</summary>
         public double Fh1 = double.NaN, Fh2 = double.NaN, My = double.NaN;

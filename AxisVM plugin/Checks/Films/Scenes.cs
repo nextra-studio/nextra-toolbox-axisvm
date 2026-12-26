@@ -280,6 +280,37 @@ internal static partial class Films
         Rig.Check(found, "the start of the beam is in the table");
     }
 
+    // ---- connection check, steel plates --------------------------------------------------------------------------------------------
+    private static void ConnectionPlates()
+    {
+        IAxisVMModel m = rig.Model; int mat = m.Materials.AddFromCatalog(ENationalDesignCode.ndcEuroCode, "GL 24h"), post = m.CrossSections.AddRectangular("160x320", 0.16, 0.32, ECrossSectionProcess.cspOther), beam = m.CrossSections.AddRectangular("160x400", 0.16, 0.40, ECrossSectionProcess.cspOther), rafter = m.CrossSections.AddRectangular("160x360", 0.16, 0.36, ECrossSectionProcess.cspOther); Rig.Check(mat > 0 && post > 0 && beam > 0 && rafter > 0, "material and sections"); int joint = 0, eave = 0;
+        Func<int, int, int, int> timber = (a, b, sec) => { RPoint3d e = new RPoint3d(); int id = rig.Line(a, b); m.Lines.Item[id].DefineAsTimberBeam(mat, 1, 0.6, sec, sec, ref e, ref e); return id; };
+        int g = Case("Dead load", ELoadGroupType.lgtPermanent), q = Case("Floor", ELoadGroupType.lgtIncidental), w = Case("Snow", ELoadGroupType.lgtIncidental, 0.5, 0.2, 0); m.LoadCases.set_LoadDurationClass(q, ELoadDurationClass.ldcMedium); m.LoadCases.set_LoadDurationClass(w, ELoadDurationClass.ldcShort);
+        foreach (double y in new[] { 0.0, 4.0 })
+        {
+            int a0 = rig.Node(0, y, 0), a1 = rig.Node(0, y, 3), a2 = rig.Node(0, y, 5.5), b0 = rig.Node(5, y, 0), b1 = rig.Node(5, y, 3), b2 = rig.Node(5, y, 5.5), top = rig.Node(2.5, y, 5.5 + 2.5 * Math.Tan(Math.PI / 6)); rig.Fix(a0, true); rig.Fix(b0, true); if (y == 0) { joint = a1; eave = a2; }
+            timber(a0, a1, post); timber(a1, a2, post); timber(b0, b1, post); timber(b1, b2, post); int f = timber(a1, b1, beam), r1 = timber(a2, top, rafter), r2 = timber(b2, top, rafter);
+            LineLoad(g, f, -1.5); LineLoad(q, f, -3); foreach (int r in new[] { r1, r2 }) { LineLoad(g, r, -1); LineLoad(w, r, -1.5); }
+        }
+        m.SaveToFile(Temp("Timber frame.axs"), No); if (!Solve()) return; rig.View(EView.vPerspective, EDisplay.dRendered); Clean(); rig.Shot("model"); Results(q, EResultComponent.rc_lfMy, EDisplayMode.dmDiagramFilled); rig.View(EView.vPerspective, EDisplay.dWireframe); rig.Shot("moments");
+        foreach (int node in new[] { joint, eave })
+        {
+            string at = node == joint ? "" : "roof "; m.SelectAll(No); m.Nodes.set_Selected(node, Yes); rig.Shot(at + "select"); string outcome = ""; int rows = 0;
+            rig.Nested = x => { rig.FormShot(x, at + "report"); if (node == joint) for (int page = 1; page <= 3; page += 2) rig.Page(x, "page " + page, page); x.Close(); };
+            rig.Run("ConnectionCheck", "ConnectionCheckFunction", x =>
+            {
+                x.Top = 0; ComboBox kind = (ComboBox)Rig.Field(x, "kind"); if (node == joint) rig.FormShot(x, "open", kind); kind.SelectedIndex = kind.Items.Cast<object>().ToList().FindIndex(o => o.ToString().StartsWith("Steel plates, any")); Wait(); rig.FormShot(x, at + "kind", kind);
+                ComboBox plates = (ComboBox)Rig.Field(x, "plateSet"); if (node == eave) { plates.SelectedIndex = 2; Wait(); } rig.FormShot(x, at + "plates", plates); rig.FormShot(x, at + "members"); rig.FormShot(x, at + "result");
+                ComboBox pin = (ComboBox)Rig.Field(x, "pin"); Panel side = null; for (Control c = pin; c != null; c = c.Parent) { ScrollableControl sc = c as ScrollableControl; if (sc != null && sc.AutoScroll) { sc.ScrollControlIntoView(pin); side = c as Panel; break; } } rig.FormShot(x, at + "pin", pin);
+                DataGridView checks = (DataGridView)Rig.Field(x, "checks"), near = (DataGridView)Rig.Field(x, "distances"); rows = checks.Rows.Count; double most = 0; foreach (DataGridViewRow r in checks.Rows) { string v = Convert.ToString(r.Cells[4].Value).Replace("%", "").Trim(); double d; most = Math.Max(most, double.TryParse(v, out d) ? d : 999); Console.WriteLine("      " + string.Join(" | ", r.Cells.Cast<DataGridViewCell>().Select(c => c.Value))); } foreach (DataGridViewRow r in near.Rows) if (Convert.ToString(r.Cells[4].Value) != "ok") most = 998; Rig.Check(most <= 100, "node " + node + ": every check and distance is kept, " + most + " %");
+                outcome = (string)x.GetType().GetProperty("Outcome").GetValue(x, null); int plate = checks.Rows.Cast<DataGridViewRow>().ToList().FindIndex(r => Convert.ToString(r.Cells[0].Value).StartsWith("Plate:")); checks.FirstDisplayedScrollingRowIndex = Math.Max(0, plate); Wait(); rig.FormShot(x, at + "plate checks");
+                Button paper = ButtonOf(x, "Report..."); rig.FormShot(x, at + "paper", paper); paper.PerformClick(); Button ok = (Button)Rig.Field(x, "Ok"); ok.PerformClick();
+            }); rig.Nested = null;
+            Rig.Check(rows > 12 && outcome.StartsWith("Strong enough"), "node " + node + ": " + rows + " checks, " + outcome);
+        }
+    }
+    private static void Wait() { for (int i = 0; i < 12; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(40); } }
+
     // ---- Rhino import and live link --------------------------------------------------------------------------------------------
     // Building.json and Building.axlink.json come from scripts/Capture-RhinoFilms.ps1 (scenes rhino-export and rhino-link-send).
     private const string Demo = @"C:\Temp\Toolbox demo\";

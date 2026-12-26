@@ -102,6 +102,15 @@ internal sealed class Rig
         shots.Add("{\"kind\":\"form\",\"file\":" + Q(name) + ",\"step\":" + Q(step) + ",\"at\":" + at + ",\"title\":" + Q(f.Text) + ",\"controls\":" + ControlMap.Of(f) + "}");
     }
 
+    /// <summary>The report behind an open Report window, saved as PDF; make.py shows its pages.</summary>
+    public void Page(Form report, string step, int page)
+    {
+        FieldInfo i = report.GetType().GetField("make", BindingFlags.Instance | BindingFlags.NonPublic); Delegate make = (Delegate)i.GetValue(report); object paper = make.DynamicInvoke(false);
+        string name = (count++).ToString("000") + "_page.pdf"; object[] a = { Path.Combine(folder, name), null }; string made = (string)paper.GetType().GetMethod("Save").Invoke(paper, a);
+        Check(made == (string)a[0] && File.Exists(made), "report as PDF " + a[1]);
+        shots.Add("{\"kind\":\"page\",\"file\":" + Q(name) + ",\"step\":" + Q(step) + ",\"page\":" + page + ",\"title\":\"page\",\"controls\":[]}");
+    }
+
     // ---- the add-on --------------------------------------------------------------------------------------------
     public static Control Field(Form f, string name)
     {

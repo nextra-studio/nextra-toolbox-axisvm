@@ -21,7 +21,7 @@ PAGES = [
     ("connection-loads", "Connection loads", "The add-ons", "Forces that act together, for the governing combinations.", ["connection-loads"]),
     ("timber-sls", "Timber SLS check (WIP)", "The add-ons", "Timber deflection and floor vibration for floor and roof members.", ["timber-sls"]),
     ("floor-vibration", "Floor vibration (WIP)", "The add-ons", "What people feel when somebody walks on the floor.", []),
-    ("connection-check", "Connection check (WIP)", "The add-ons", "15 kinds of timber joint with the forces of the model.", []),
+    ("connection-check", "Connection check (WIP)", "The add-ons", "16 kinds of timber joint with the forces of the model.", ["connection-plates"]),
     ("joist-section", "I-joist section (WIP)", "The add-ons", "Sections with the real stiffness of an I-joist.", []),
     ("joist-check", "I-joist check (WIP)", "The add-ons", "I-joists by their approval or by Eurocode 5.", []),
     ("panel-fasteners", "Panel fasteners (WIP)", "The add-ons", "The slip of screws and nails between sheets and joists or studs.", []),
@@ -80,7 +80,7 @@ Support for new AI models and new functions comes with a new version. [Download 
 keep["overview"].update(summary="AxisVM add-ons, a Rhino plug-in, Grasshopper components and a link for AI assistants.")
 groups = {}
 for n, f in films.items(): groups.setdefault(f["group"], []).append(n)
-order = [g for g in ("Rhino and AxisVM", "Grasshopper", "Load panels", "Members", "Results", "AI assistants") if g in groups]
+order = [g for g in ("Rhino and AxisVM", "Grasshopper", "Load panels", "Members", "Timber joints", "Results", "AI assistants") if g in groups]
 write("videos", "Films with subtitles, one for each tool. Each one starts with what you can do, then shows every step on real windows: what to select, what to type, and what the options mean.\n\n## Everything in one minute\n\n@[video](" + FILMS + "toolbox.mp4)\n\n" + "\n".join(
     f"## {g}\n\n" + (f"All {len(groups[g])} in one film:\n\n@[video]({FILMS}group-{g.lower().replace(' ', '-')}.mp4)\n\n" if len(groups[g]) > 1 else "") + "\n".join(f"### {films[n]['title']}\n\n{films[n]['sub']}.\n\n@[video]({FILMS}{n}.mp4)\n" for n in groups[g]) for g in order))
 keep["videos"] = {"slug": "videos", "title": "Films", "section": "Getting started", "summary": "Every tool in a short film with subtitles.", "sort": 15}

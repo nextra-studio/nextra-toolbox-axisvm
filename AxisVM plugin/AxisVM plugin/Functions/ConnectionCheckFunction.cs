@@ -25,8 +25,8 @@ namespace AxisVM_plugin.Functions
         /// <summary>Its sizes as the receiving member: along the axis of the other one, and across it.</summary>
         public double[] Against(JointEnd first) { double y = Math.Abs(Vec3.Dot(End.Frame.Ey, first.End.Inward)), z = Math.Abs(Vec3.Dot(End.Frame.Ez, first.End.Inward)); return Math.Abs(Vec3.Dot(End.Inward, first.End.Inward)) > 0.9 ? new[] { Width, Depth } : y > z ? new[] { Hy, Hz } : new[] { Hz, Hy }; }
 
-        /// <summary>What this member brings to the joint in one combination, model axes, kN.</summary>
-        public Vec3 Global(DesignCombination c) { double[] g = Enumerable.Range(0, 3).Select(i => c.Sum(k => { double[] v; return Forces.TryGetValue(k, out v) ? v[i] : 0; })).ToArray(); return new Vec3(g[0], g[1], g[2]); }
+        /// <summary>What this member brings to the joint in one combination, model axes, kN; from 3: its moments, kNm.</summary>
+        public Vec3 Global(DesignCombination c, int from = 0) { double[] g = Enumerable.Range(from, 3).Select(i => c.Sum(k => { double[] v; return Forces.TryGetValue(k, out v) ? v[i] : 0; })).ToArray(); return new Vec3(g[0], g[1], g[2]); }
 
         /// <summary>Slope of this member, its turn in plan against square to the other one (towards the rising end of that), the slope of the other one, and the angle between both axes. Degrees.</summary>
         public double[] Angles(JointEnd other)
@@ -49,20 +49,24 @@ namespace AxisVM_plugin.Functions
     {
         public readonly List<JointLayer> Layers = new List<JointLayer>(); public readonly List<List<JointEnd>> Ends = new List<List<JointEnd>>(); public Vec3 X, Z;
 
-        public static NodeLayers Of(List<JointEnd> ends, List<string> notes)
+        /// <param name="plates">for steel plates in one plane: one piece each; at most one member runs through, and a post that ends here goes past the joint</param>
+        public static NodeLayers Of(List<JointEnd> ends, List<string> notes, bool plates = false)
         {
             NodeLayers n = new NodeLayers(); if (ends.Count == 0) return n; Vec3 a = ends[0].End.Inward, normal = ends.Select(e => Vec3.Cross(a, e.End.Inward)).OrderByDescending(v => v.Length).First(); normal = normal.Length < 0.1 ? ends[0].Side : normal.Normalized();
             Vec3 up = new Vec3(0, 0, 1) - normal.Z * normal; n.Z = up.Length > 0.2 ? up.Normalized() : Vec3.Cross(normal, a).Normalized(); n.X = Vec3.Cross(n.Z, normal).Normalized(); List<JointEnd> left = ends.OrderByDescending(e => e.Through).ThenByDescending(e => e.Upright).ToList(); int outside = 0;
+            List<JointEnd> flat = ends.Where(e => Math.Abs(Vec3.Dot(e.End.Inward, normal)) <= 0.1).ToList(); JointEnd pass = !plates || flat.Count < 3 ? null : left.FirstOrDefault(e => flat.Contains(e) && e.Through && flat.Any(o => Vec3.Dot(o.End.Inward, e.End.Inward) < -0.999 && o.Section == e.Section)), past = !plates || pass != null ? null : flat.FirstOrDefault(e => e.Upright && flat.All(o => Vec3.Dot(o.End.Inward, e.End.Inward) > -0.999));
             while (left.Count > 0)
             {
-                JointEnd e = left[0]; left.RemoveAt(0); if (Math.Abs(Vec3.Dot(e.End.Inward, normal)) > 0.1) { outside++; continue; } List<JointEnd> same = new List<JointEnd> { e }; JointEnd twin = e.Through ? left.FirstOrDefault(o => Vec3.Dot(o.End.Inward, e.End.Inward) < -0.999 && o.Section == e.Section) : null; if (twin != null) { left.Remove(twin); same.Add(twin); }
-                bool y = Math.Abs(Vec3.Dot(e.End.Frame.Ey, normal)) > Math.Abs(Vec3.Dot(e.End.Frame.Ez, normal)); double angle = Math.Atan2(Vec3.Dot(e.End.Inward, n.Z), Vec3.Dot(e.End.Inward, n.X)) * 180 / Math.PI; int pieces = n.Layers.Count == 0 ? 1 : 2;
-                n.Layers.Add(new JointLayer { M = new JointMember { Name = (e.Upright ? "Post " : Math.Abs(e.End.Inward.Z) > 0.09 ? "Sloping " : "Beam ") + e.End.LineId, Material = e.Material, B = (y ? e.Hy : e.Hz) / pieces, H = y ? e.Hz : e.Hy }, Angle = Math.Round(angle, 1), Pieces = pieces, Through = twin != null }); n.Ends.Add(same);
+                JointEnd e = left[0]; left.RemoveAt(0); if (Math.Abs(Vec3.Dot(e.End.Inward, normal)) > 0.1) { outside++; continue; } List<JointEnd> same = new List<JointEnd> { e }; JointEnd twin = e.Through && (!plates || e == pass) ? left.FirstOrDefault(o => Vec3.Dot(o.End.Inward, e.End.Inward) < -0.999 && o.Section == e.Section) : null; if (twin != null) { left.Remove(twin); same.Add(twin); }
+                bool y = Math.Abs(Vec3.Dot(e.End.Frame.Ey, normal)) > Math.Abs(Vec3.Dot(e.End.Frame.Ez, normal)); double angle = Math.Atan2(Vec3.Dot(e.End.Inward, n.Z), Vec3.Dot(e.End.Inward, n.X)) * 180 / Math.PI; int pieces = plates || n.Layers.Count == 0 ? 1 : 2;
+                n.Layers.Add(new JointLayer { M = new JointMember { Name = (e.Upright ? "Post " : Math.Abs(e.End.Inward.Z) > 0.09 ? "Sloping " : "Beam ") + e.End.LineId, Material = e.Material, B = (y ? e.Hy : e.Hz) / pieces, H = y ? e.Hz : e.Hy }, Angle = Math.Round(angle, 1), Pieces = pieces, Through = twin != null, Here = e == past }); n.Ends.Add(same);
             }
             if (outside > 0) notes.Add(Kit.Count(outside, "member stands", "members stand") + " out of the plane of the others and " + (outside == 1 ? "is" : "are") + " left out."); return n;
         }
 
-        public List<JointForce> Forces(ConnectionModel c, List<string> notes) { return DesignReader.Design(c.Uls, c.Cases, notes).Select(k => new JointForce { Name = k.Name, Duration = k.Duration, Layers = Ends.Select(e => { Vec3 v = new Vec3(); foreach (JointEnd x in e) v += x.Global(k); return new[] { Vec3.Dot(v, X), Vec3.Dot(v, Z) }; }).ToList() }).ToList(); }
+        public List<JointForce> Forces(ConnectionModel c, List<string> notes) { return DesignReader.Design(c.Uls, c.Cases, notes).Select(k => new JointForce { Name = k.Name, Duration = k.Duration, Layers = Ends.Select(e => { double[] all = new double[3]; foreach (JointEnd x in e) { double[] one = Flat(x, k); for (int i = 0; i < 3; i++) all[i] += one[i]; } return all; }).ToList(), Back = Ends.Where(e => e.Count == 2).Select(e => Flat(e[1], k)).FirstOrDefault(), Side = Ends.Max(e => Math.Abs(e.Sum(x => Vec3.Dot(x.Global(k), Vec3.Cross(X, Z))))), Twist = Ends.Max(e => { Vec3 m = new Vec3(); foreach (JointEnd x in e) m += x.Global(k, 3); return Math.Sqrt(Math.Pow(Vec3.Dot(m, X), 2) + Math.Pow(Vec3.Dot(m, Z), 2)); }) }).ToList(); }
+        /// <summary>Force along X and Z and the moment from X to Z that one member puts on the joint, kN and kNm.</summary>
+        private double[] Flat(JointEnd e, DesignCombination k) { Vec3 v = e.Global(k); return new[] { Vec3.Dot(v, X), Vec3.Dot(v, Z), Vec3.Dot(e.Global(k, 3), Vec3.Cross(X, Z)) }; }
     }
 
     internal sealed class ConnectionModel

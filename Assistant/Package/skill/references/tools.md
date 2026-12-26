@@ -80,7 +80,7 @@ Look first:
 
 Design check of a timber joint by Eurocode 5, second generation or 2004: screws, bolts, nails, steel plates, hangers, tenons, notches, bearing, splices and hold-downs, with forces of the model or own values.
 
-- `kind` (needed): inclined_screws: beam hung on another one. end_grain: nails or screws straight into the end. hanger, angles, plate_inside: steel. on_top: resting, bearing and notch. tenon. step: strut in a notch, with screws or a bolt that hold it. side_by_side: crossing members. bolts: 2 to 4 members or more of a node on through bolts. along: two members joined along their length. splice, splice_plates, splice_boards: in line. hold_down: strap on a stud. Values: `inclined_screws`, `end_grain`, `hanger`, `angles`, `plate_inside`, `on_top`, `tenon`, `step`, `side_by_side`, `bolts`, `along`, `splice`, `splice_plates`, `splice_boards`, `hold_down`.
+- `kind` (needed): inclined_screws: beam hung on another one. end_grain: nails or screws straight into the end. hanger, angles, plate_inside: steel. on_top: resting, bearing and notch. tenon. step: strut in a notch, with screws or a bolt that hold it. side_by_side: crossing members. bolts: 2 to 4 members or more of a node on through bolts. plates: members of a node at any angle on flat steel plates, with moment: beam to post, knee, gusset, truss node. along: two members joined along their length. splice, splice_plates, splice_boards: in line. hold_down: strap on a stud. Values: `inclined_screws`, `end_grain`, `hanger`, `angles`, `plate_inside`, `on_top`, `tenon`, `step`, `side_by_side`, `bolts`, `plates`, `along`, `splice`, `splice_plates`, `splice_boards`, `hold_down`.
 - `node`: Node of the joint: sizes, materials, angles and forces come from the model. Left out: give sizes and forces yourself.
 - `line1`: The member that brings the load, if the choice of the tool is wrong.
 - `line2`: The member that receives it.
@@ -120,6 +120,11 @@ Design check of a timber joint by Eurocode 5, second generation or 2004: screws,
 - `predrilled`: 
 - `both_sides`: side_by_side: the other member on both sides.
 - `steel_mm`: Steel thickness.
+- `plates`: kind plates: one plate in the middle, two in slots, or one on each side (bolts only). Values: `middle`, `two_middle`, `outside`.
+- `plate_steel`: kind plates. Values: `S235`, `S275`, `S355`.
+- `outer_wood_mm`: plates two_middle: wood from the outside to a slot.
+- `plate_e1_mm`: kind plates: hole to the edge of the plate, along the member.
+- `plate_e2_mm`: The same across the member.
 - `gap_mm`: Gap between the members.
 - `declared_kN`: Design load of hanger, bracket or anchor by its approval.
 - `declared_side_kN`: Steel parts: design load sideways by the approval.
@@ -158,8 +163,8 @@ Design check of a timber joint by Eurocode 5, second generation or 2004: screws,
 The answer says by which edition; both give a different result, so name it.
 What is left out gets the start value of the window; the answer lists the joint that was checked.
 "open" means a value is missing, mostly one from the approval of the product. Ask the person for it, never fill it in from memory.
-Not checked: steel plates and welds themselves, moments, torsion.
-Inside a node with several members on bolts all of them are taken.
+Kind plates checks the steel plates and moments in their plane. Every other kind leaves the plate, moments and torsion open; welds are never checked.
+With bolts and plates all members of the node in one plane are taken.
 
 Joist hanger at node 12, forces of the model:
 
