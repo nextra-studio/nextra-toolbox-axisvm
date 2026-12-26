@@ -85,7 +85,7 @@ namespace AxisVM_plugin.Functions
                     StudWall w = Sized(like, f); double k = c.Foot == FootIn.Brace ? w.Total : w.Racking, ea = w.EA(k) * (c.One || c.TensionOnly ? 1 : 0.5); r.EA = ea; int[] corner = { Node(m, f.At(0, 0)), Node(m, f.At(f.B, 0)), Node(m, f.At(f.B, f.H)), Node(m, f.At(0, f.H)) };
                     int material, section; Bar(m, ea, out material, out section);   // before anything of the wall is touched
                     if (c.Frame) Frame(m, f, w, c, r);
-                    if (c.RemoveSheet && f.DomainUid > 0) { int d = m.Domains.get_IndexOfUID(f.DomainUid); if (d > 0) { m.Domains.set_Selected(d, ELongBoolean.lbFalse); m.Domains.Delete(d); } }   // a deleted domain that is still selected leaves AxisVM with a broken selection
+                    if (c.RemoveSheet && f.DomainUid > 0) { int d = m.Domains.get_IndexOfUID(f.DomainUid); if (d > 0) { m.Domains.set_Selected(d, ELongBoolean.lbFalse); m.Domains.Delete(d); } }   // deselect first: nothing that is gone stays selected
                     foreach (int[] e in c.One ? new[] { new[] { 0, 2 } } : new[] { new[] { 0, 2 }, new[] { 1, 3 } })
                     {
                         int line = Line(m, corner[e[0]], corner[e[1]]), rc = m.Lines.Item[line].DefineAsTruss(material, section, c.TensionOnly ? ELineNonLinearity.lnlTensionOnly : ELineNonLinearity.lnlTensionAndCompression, 0);
