@@ -34,7 +34,7 @@ So closer fasteners make the floor stiffer, in direct proportion for the line, b
 | Choice | Value | Use it for |
 |---|---|---|
 | Serviceability, at once | K_ser | deflection at once, vibration |
-| Serviceability, with creep | K_ser / (1 + 2 kdef) | deflection at the end of the life |
+| Serviceability, with creep | K_ser / (1 + 2 √(kdef of the sheet × kdef of the joist)) | deflection at the end of the life |
 | Strength | 2/3 K_ser | forces for strength checks |
 
 One model has one stiffness. For deflection and for strength, keep two copies of the model.
