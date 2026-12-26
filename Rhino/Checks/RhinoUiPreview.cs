@@ -73,6 +73,9 @@ internal static class RhinoUiPreview
 
         Render(new LinkForm(null), "AxLink", false);
         Render(new LibraryForm(lib, 0), "AxLibrary", false);
+        // the results file written by scripts\Check-Results.ps1; without it this window is left out
+        string results = Environment.GetEnvironmentVariable("NEXTRA_RESULTS_FILE") ?? "";
+        if (System.IO.File.Exists(results)) Render((Form)Activator.CreateInstance(typeof(LinkForm).Assembly.GetType("AxisBridge.Results.ResultAttributesForm"), Nextra.Results.ResultFile.Read(results), 12, 3), "AxResultAttributes", false);
         Console.WriteLine("Rendered AxisBridge dialogs to " + output);
         return 0;
     }

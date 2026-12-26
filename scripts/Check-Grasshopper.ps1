@@ -60,8 +60,8 @@ if ($Only -in '', 'axisvm') {
         'Core\AxisModelBuilder.Helpers.cs', 'Core\AxisModelBuilder.Link.cs', 'Core\AxisModelBuilder.Diff.cs', 'Core\LinkSignature.cs', 'Core\LinkLoader.cs', 'Core\LinkExtras.cs','Core\LinkFile.cs', 'Core\LinkState.cs', 'Core\LinkLibrary.cs', 'Core\LinkLoads.cs', 'Core\RhinoLinkSender.cs', 'Core\SpringParamResolver.cs', 'Core\AttributeParser.cs', 'Core\CatalogResolver.cs',
         'Core\CatalogExport.cs', 'Core\Json.cs', 'Core\RhinoModelDto.cs', 'Core\AxisVMHelper.cs', 'Functions\OneWayPanelBuilder.cs',
         'Functions\EdgeChainBuilder.cs') | ForEach-Object { Join-Path $core $_ }
-    $sources += @('Core\ModelResults.cs', 'Core\ResultLevels.cs', 'Core\LiveResults.cs') | ForEach-Object { Join-Path $core $_ }
-    $sources += @('ResultData.cs', 'ResultFile.cs') | ForEach-Object { Join-Path $repo "Shared\Results\$_" }
+    $sources += @('Core\ModelResults.cs', 'Core\ResultLevels.cs', 'Core\LiveResults.cs', 'Core\PropertyReader.cs') | ForEach-Object { Join-Path $core $_ }
+    $sources += @('ResultData.cs', 'ModelProperties.cs', 'ResultFile.cs') | ForEach-Object { Join-Path $repo "Shared\Results\$_" }
     $sources += @('GrasshopperRoundTrip.cs', 'AxisVmDialogGuard.cs') | ForEach-Object { Join-Path $repo "AxisVM plugin\Checks\$_" }
     & $csc /nologo /codepage:65001 /target:exe /platform:x64 /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll "/r:$bin\Interop.AxisVM.FW4.dll" "/out:$bin\GrasshopperRoundTrip.exe" @sources
     if ($LASTEXITCODE) { throw 'Compilation failed.' }

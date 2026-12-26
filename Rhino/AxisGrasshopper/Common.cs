@@ -28,7 +28,7 @@ namespace AxisGrasshopper
         public override Guid Id => new Guid("5c0c4a57-6a4e-4d0f-9b5b-2f7e6d1a9c01");
         public override string AuthorName => "Nextra";
         public override string AuthorContact => "https://nextra.studio/tools/axisvm-toolbox";
-        public override string Version => "1.1.0";
+        public override string Version => "1.2.0";
         public override Bitmap Icon => Glyph.Draw("Model");
     }
 
@@ -300,6 +300,8 @@ namespace AxisGrasshopper
                     case "Bake": g.FillPolygon(soft, plate); g.DrawPolygon(ink, plate); g.DrawLine(red, 12, 1, 12, 11); break;
                     case "FromRhino": g.DrawRectangle(ink, 13, 6, 9, 12); g.DrawLine(red, 2, 12, 15, 12); break;
                     case "EditElement": g.DrawLine(blue, 2, 19, 14, 10); for (int i = 0; i < 3; i++) g.DrawLine(ink, 13, 4 + 4 * i, 22, 4 + 4 * i); break;
+                    case "Properties": g.DrawLine(blue, 2, 5, 12, 5); g.DrawLine(blue, 2, 19, 12, 19); g.DrawLine(blue, 7, 5, 7, 19); for (int i = 0; i < 3; i++) g.DrawLine(ink, 14, 7 + 5 * i, 22, 7 + 5 * i); break;
+                    case "SectionData": g.FillRectangle(soft, 2, 4, 9, 16); g.DrawRectangle(ink, 2, 4, 9, 16); for (int i = 0; i < 3; i++) g.DrawLine(ink, 14, 7 + 5 * i, 22, 7 + 5 * i); break;
                     case "Results": g.DrawLine(ink, 2, 6, 22, 6); using (GraphicsPath p = new GraphicsPath()) { p.AddBezier(2, 6, 7, 24, 17, 24, 22, 6); p.CloseFigure(); g.FillPath(soft, p); g.DrawPath(blue, p); } break;
                     default: g.DrawLine(blue, 4, 21, 4, 8); g.DrawLine(blue, 20, 21, 20, 8); g.DrawLine(blue, 3, 8, 21, 8); g.FillPolygon(soft, new[] { new PointF(4, 8), new PointF(8, 3), new PointF(23, 3), new PointF(20, 8) }); break;
                 }

@@ -27,12 +27,12 @@ public static partial class GrasshopperChecks
         log.WriteLine("RESULT passed " + passed + " failed " + failures); log.Close(); RhinoDoc.ActiveDoc.Modified = false; File.WriteAllText(Path.Combine(folder, "rhino.done"), failures.ToString());
     }
 
-    /// <summary>The components are not installed in this Rhino; without this it asks what to do with them when a file is read.</summary>
+    /// <summary>The components under test, in the place of installed ones; without this Rhino asks what to do with them when a file is read, or makes the installed ones.</summary>
     private static void Register()
     {
         foreach (Type t in typeof(AxComponent).Assembly.GetTypes().Where(x => !x.IsAbstract && typeof(AxComponent).IsAssignableFrom(x)))
         {
-            AxComponent c = (AxComponent)Activator.CreateInstance(t); if (Grasshopper.Instances.ComponentServer.EmitObjectProxy(c.ComponentGuid) != null) continue;
+            AxComponent c = (AxComponent)Activator.CreateInstance(t); if (Grasshopper.Instances.ComponentServer.EmitObjectProxy(c.ComponentGuid) != null) Grasshopper.Instances.ComponentServer.RemoveCachedObject(c.ComponentGuid);
             var how = typeof(IGH_ObjectProxy).Assembly.GetType("Grasshopper.Kernel.GH_CompiledObjectProxy").GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).First(x => x.GetParameters().Length == 2);
             Grasshopper.Instances.ComponentServer.AddProxy((IGH_ObjectProxy)how.Invoke(new object[] { c, new AxisGrasshopperInfo() }));
         }
@@ -276,5 +276,13 @@ public static partial class GrasshopperChecks
         List<GH_Point> pts = ((GH_Structure<GH_Point>)my.Params.Output[1].VolatileData).Branches[1]; Check(pts.All(p => Math.Abs(p.Value.Y - 4000) < 1 && Math.Abs(p.Value.Z - 3000) < 1) && pts.Max(p => p.Value.X) > 5999, "the points lie on the beam, in the millimetres of this file");
         Check(branch(mx, 0).Count > 20, "the slab gives a value in every finite element (" + branch(mx, 0).Count + ")"); Check(Math.Abs(branch(env, 0).Min() + 33.75) < 0.1, "min of all cases finds the ULS combination: " + branch(env, 0).Min().ToString("0.###")); Check(Data(env, 4).Any(g => g.ToString() == "ULS 1"), "and says where it comes from");
         Check(Said(bad, GH_RuntimeMessageLevel.Error).Any(s => s.Contains("Snow") && s.Contains("Imposed")), "an unknown load case names the ones in the file"); Check(Data(all, 0).Count > 6, "displacements of the combination");
+        // properties: a beam 200x300 in S355
+        var pr = Add(new PropertiesComponent(), file, Out(beams, 0), "sec_Iy"); var sl = Add(new PropertiesComponent(), file, Out(slab, 0), "thickness"); var sd = Add(new SectionDataComponent(), file, "S 355", "fy"); var wrong = Add(new SectionDataComponent(), file, "IPE 9999"); var every = Add(new PropertiesComponent(), file); canvas.NewSolution(true);
+        foreach (GH_Component x in new GH_Component[] { pr, sl, sd, every }) foreach (string m in Said(x, GH_RuntimeMessageLevel.Error).Concat(Said(x, GH_RuntimeMessageLevel.Warning))) log.WriteLine("      " + x.Name + ": " + m);
+        Func<GH_Component, int, double> value = (c, i) => { IGH_Goo g = Data(c, i).FirstOrDefault(); double v; return g != null && GH_Convert.ToDouble(g, out v, GH_Conversion.Both) ? v : double.NaN; };
+        log.WriteLine("      " + string.Join(", ", Data(pr, 11).Zip(Data(pr, 12), (a, b) => a + " " + b)));
+        Check(pr.Params.Output[4].VolatileData.PathCount == 2 && Data(pr, 4).Count == 2, "properties: one branch and one value per beam"); Check(Math.Abs(value(pr, 4) - 210e6 * 0.2 * 0.027 / 12) < 100, "EIy of the beam = 210000 x 200 x 300³ / 12 (" + value(pr, 4).ToString("0") + " kNm²)");
+        Check(Math.Abs(value(pr, 3) - 210e6 * 0.06) < 1000, "EA of the beam (" + value(pr, 3).ToString("0") + " kN)"); Check(Math.Abs(value(pr, 10) - 200 * 27e6 / 12) < 1e4, "a value by name: sec_Iy (" + value(pr, 10) + ")"); Check(value(sl, 10) > 50 && Data(sl, 2).Count == 1, "the slab: thickness " + value(sl, 10) + ", " + string.Join("", Data(sl, 2)));
+        Check(value(sd, 0) == 355 && Data(sd, 1)[0].ToString() == "N/mm²", "section data: fy of S 355 = " + value(sd, 0)); Check(sd.Rows().First(r => r.Label == "Name").Options.Count >= 3 && sd.Rows().First(r => r.Label == "Value").Options.Any(o => o.Value == "E"), "section data: drop-downs from the file"); Check(Said(wrong, GH_RuntimeMessageLevel.Error).Any(s => s.Contains("S 355") || s.Contains("S355")), "an unknown name shows what there is"); Check(every.Params.Output[0].VolatileData.PathCount >= 3, "without elements: all of the model");
     }
 }

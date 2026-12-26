@@ -59,9 +59,10 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The tools of the assistant server, run inside AxisVM. All functions of the other add-ons, by wildcard: a new one needs no change here. -->
+    <EmbeddedResource Include="Data\joists-fji.csv"><LogicalName>joists-fji.csv</LogicalName></EmbeddedResource>
     <Compile Include="..\..\Assistant\*.cs;..\..\Assistant\Tools\*.cs"><Link>Assistant\%(Filename)%(Extension)</Link></Compile>
     <Compile Include="Core\*.cs;Functions\*.cs;UI\*.cs;Properties\AssemblyInfo.cs" />
-    <Compile Include="..\..\Shared\Ui\*.cs;..\..\Shared\Results\*.cs"><Link>Shared\%(Filename)%(Extension)</Link></Compile>
+    <Compile Include="..\..\Shared\Ui\*.cs;..\..\Shared\Results\*.cs;..\..\Shared\Report\*.cs"><Link>Shared\%(Filename)%(Extension)</Link></Compile>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

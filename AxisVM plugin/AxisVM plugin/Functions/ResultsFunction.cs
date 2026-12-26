@@ -29,8 +29,11 @@ namespace AxisVM_plugin.Functions
                 LiveResults source = new LiveResults(model);
                 if (source.Cases.Count == 0)
                 {
-                    Kit.Say(null, Icon, Title, "This model has no results yet", "Run the linear or nonlinear analysis in AxisVM, then open this window again.", Tone.Info);
-                    return -1;
+                    // Without an analysis there still are the members with their sections and materials.
+                    IWin32Window window = ownerHandle != 0 ? new HandleOwner(ownerHandle) : null;
+                    if (source.Model.Count == 0) { Kit.Say(window, Icon, Title, "This model is empty", "Draw or import members and surfaces first.", Tone.Info); return -1; }
+                    string done = ToRhino(source, window); Kit.Say(window, Icon, Title, "No results yet", done + " To see results, run the linear or nonlinear analysis in AxisVM and open this window again.", Tone.Info);
+                    return 1;
                 }
                 if (open != null && !open.IsDisposed) open.Close();
                 IWin32Window owner = ownerHandle != 0 ? new HandleOwner(ownerHandle) : null;
@@ -54,7 +57,7 @@ namespace AxisVM_plugin.Functions
             {
                 if (f.ShowDialog(owner) != DialogResult.OK) return "Nothing was sent.";
                 int rows = Write(source, f.FilePath, f.Kinds, f.Cases); lastFile = f.FilePath;
-                return Kit.Count(rows, "row", "rows") + " written to " + Path.GetFileName(f.FilePath) + ". In Rhino, run AxResults.";
+                return (rows > 0 ? Kit.Count(rows, "row", "rows") : "Members, sections and materials") + " written to " + Path.GetFileName(f.FilePath) + ". In Rhino, run AxResults." + (PropertyReader.Problems.Count > 0 ? " Not read: " + string.Join("; ", PropertyReader.Problems.Take(3)) : "");
             }
         }
 
@@ -62,7 +65,7 @@ namespace AxisVM_plugin.Functions
         public static int Write(LiveResults source, string path, IEnumerable<ResultKind> kinds, IEnumerable<ResultCase> cases)
         {
             List<ResultCase> of = cases.ToList();
-            return ResultFile.Write(path, source.Name, "AxisVM", source.Model, kinds.SelectMany(k => of.Select(c => source.Table(k, c))).ToList());
+            return ResultFile.Write(path, source.Name, "AxisVM", source.Model, source.Properties, kinds.SelectMany(k => of.Select(c => source.Table(k, c))).ToList());
         }
 
         private static void Select(IAxisVMModel m, List<ResultElement> elements)

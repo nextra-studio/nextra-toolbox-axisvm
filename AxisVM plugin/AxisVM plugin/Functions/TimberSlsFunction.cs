@@ -38,15 +38,18 @@ namespace AxisVM_plugin.Functions
         public List<int> Lines = new List<int>();
         public double Length;                  // m
         public bool Cantilever;                // set by the check: the reference that governed
+        public bool FreeStart, FreeEnd;        // nothing holds that end
         public bool RootAtEnd;                 // cantilever with its root at End: result x runs from End
         public Vec Start, End;                 // geometric ends; x of geometry runs from Start
         public double E;                       // N/m²
         public double Iy, Iz;                  // m⁴
+        public double Area, Width, Depth, Rho; // m², m, m, kg/m³
         public double KdefModel;               // 0 = not a timber line
         public int ServiceClass;               // 0 = unknown
         public string Material = "", Section = "";
         public ETimberType TimberType = ETimberType.ttOther;
         public bool IsTimber;
+        public bool Rib;                       // on a surface that carries as well
 
         public Vec PointAt(double x) { return Length > 0 ? Start + (x / Length) * (End - Start) : Start; }
 
@@ -76,6 +79,8 @@ namespace AxisVM_plugin.Functions
         public GroupSettings Settings;
         public double Kdef;
         public string KdefNote;
+        public DeckResult Deck;                // boards that work with the joist; null when they do not count
+        public string DeckNote = "";
         public double LRep;
         public List<RowResult> Rows = new List<RowResult>();
         public RowResult Governing;
@@ -86,6 +91,11 @@ namespace AxisVM_plugin.Functions
         public string VibNote = "";
         public string Error;
         public string VibField = "";           // the floor field used for vibration
+        public string MassFrom = "";
+        public readonly List<KeyValuePair<SlsLoadCase, double>> MassLoads = new List<KeyValuePair<SlsLoadCase, double>>();   // load case and kN on this span
+        public TimberSlsMath.Ec5VibInput Vib04In;
+        public TimberSlsMath.En2025Input Vib25In;
+        public DeckJoist DeckJoist;
         public SpanType Type;
         public string Reference = "";          // which reference governed
         public List<string> Candidates = new List<string>();
@@ -325,6 +335,7 @@ namespace AxisVM_plugin.Functions
                 else d.Role = LoadRole.Ignore;   // no group: the user decides
                 if (type == ELoadCaseType.lctSeismic || type == ELoadCaseType.lctManualSeismic || type == ELoadCaseType.lctFire ||
                     type == ELoadCaseType.lctImperfection || type == ELoadCaseType.lctLocalImperfection) d.Role = LoadRole.Ignore;
+                d.Mass = MassShare.Of(d);
                 list.Add(new ModelLoadCase { Id = i, Name = name, Type = type.ToString().Substring(3), Default = d });
             }
             return list;
@@ -423,6 +434,25 @@ namespace AxisVM_plugin.Functions
             return s;
         }
 
+        internal string SectionOf(int lineId) { SpanInfo s = new SpanInfo(); ReadSection(lineId, s); return s.Section; }
+
+        /// <summary>Adds the beams and ribs that go straight on from the given lines; returns how many.</summary>
+        internal int AddContinuing(List<int> lines)
+        {
+            HashSet<int> have = new HashSet<int>(lines); int was = lines.Count;
+            for (int i = 0; i < lines.Count; i++)
+                foreach (int n in Ends(lines[i]))
+                {
+                    Vec d = (Node(Other(lines[i], n)) - Node(n)).Unit;
+                    foreach (int o in NodeLines(n).Where(o => !have.Contains(o)).ToList())
+                    {
+                        ELineType t; try { t = model.Lines.Item[o].LineType; } catch { continue; }
+                        if ((t == ELineType.ltBeam || t == ELineType.ltRib) && (Node(Other(o, n)) - Node(n)).Unit.Dot(d) < -0.9995) { have.Add(o); lines.Add(o); }
+                    }
+                }
+            return lines.Count - was;
+        }
+
         /// <summary>Material, section, E, I and timber data of a line.</summary>
         private void ReadSection(int lineId, SpanInfo s)
         {
@@ -449,7 +479,7 @@ namespace AxisVM_plugin.Functions
                 try
                 {
                     IAxisVMMaterial m = model.Materials.Item[mat];
-                    s.Material = m.Name;
+                    s.Material = m.Name; s.Rho = m.Rho;
                     double ex = m.ex;
                     // AxisVM COM works in kN and m (E in kN/m²); a value that looks like N/mm² is converted too
                     s.E = ex > 1e5 ? ex * 1000.0 : ex * 1e6;
@@ -463,7 +493,7 @@ namespace AxisVM_plugin.Functions
                 {
                     IAxisVMCrossSection c = model.CrossSections.Item[sec];
                     s.Section = c.Name;
-                    s.Iy = c.Iy;
+                    s.Iy = c.Iy; s.Area = c.aX; s.Width = c.Hy; s.Depth = c.Hz;
                     s.Iz = c.Iz;
                 }
                 catch { }
@@ -564,13 +594,14 @@ namespace AxisVM_plugin.Functions
 
                 for (int k = 0; k < nSpans; k++)
                 {
-                    SpanInfo s = new SpanInfo { Group = group, ChainId = chainId, SpansInChain = nSpans };
+                    SpanInfo s = new SpanInfo { Group = group, ChainId = chainId, SpansInChain = nSpans, FreeStart = k == 0 && freeStart, FreeEnd = k == nSpans - 1 && freeEnd };
                     for (int i = cuts[k]; i < cuts[k + 1]; i++) s.Lines.Add(chainLines[i]);
                     Vec a = Node(chainNodes[cuts[k]]), b = Node(chainNodes[cuts[k + 1]]);
                     s.Start = a;
                     s.End = b;
                     s.Length = (b - a).Length;
                     ReadSection(s.Lines[0], s);
+                    try { s.Rib = s.Lines.Any(l => model.Lines.Item[l].LineType == ELineType.ltRib); } catch { }
                     s.Label = (s.Lines.Count == 1 ? "L" + s.Lines[0] : "L" + s.Lines[0] + "–L" + s.Lines[s.Lines.Count - 1]) +
                               (nSpans > 1 ? " (span " + (k + 1) + "/" + nSpans + ")" : "");
                     spans.Add(s);
@@ -772,6 +803,24 @@ namespace AxisVM_plugin.Functions
             return r;
         }
 
+        /// <summary>
+        /// What a load case puts on a span, in kN downwards: the vertical forces that the span gives to both its ends, from the linear results. So every kind of load counts, also one that arrives from other
+        /// beams between the ends. NaN: no results. The sign of the forces is that of ConnectionLoadMath: start +, end −.
+        /// </summary>
+        public virtual double LoadOn(SpanInfo s, int caseId)
+        {
+            double sum = 0; Vec t = (s.End - s.Start).Unit;
+            for (int side = 0; side < 2; side++)
+            {
+                int line = side == 0 ? s.Lines[0] : s.Lines[s.Lines.Count - 1]; int[] e = Ends(line); Vec x = (Node(e[1]) - Node(e[0])).Unit; bool start = x.Dot(t) > 0 == (side == 0); Array f = null, at = null; RMatrix3x3 m = new RMatrix3x3();
+                try { if (model.Results.Forces.GetLineForcesByLoadCaseId(line, caseId, 0, EAnalysisType.atLinearStatic, out f, out at) <= 0 || f == null || f.Length == 0) return double.NaN; if (model.Members.Item[model.Lines.Item[line].MemberID].GetTrMatrix(ref m) < 0) return double.NaN; } catch { return double.NaN; }
+                int pick = 0; for (int i = 1; i < at.Length; i++) { double a = Convert.ToDouble(at.GetValue(at.GetLowerBound(0) + i)), b = Convert.ToDouble(at.GetValue(at.GetLowerBound(0) + pick)); if (start ? a < b : a > b) pick = i; }
+                RLineForceValues v = (RLineForceValues)f.GetValue(f.GetLowerBound(0) + pick); bool rows = Math.Abs(new Vec(m.e11, m.e12, m.e13).Dot(x)) > 0.999; Vec ex = rows ? new Vec(m.e11, m.e12, m.e13) : new Vec(m.e11, m.e21, m.e31); double turn = ex.Dot(x) < 0 ? -1 : 1;
+                double up = v.lfvNx * turn * ex.Z + v.lfvVy * turn * (rows ? m.e23 : m.e32) + v.lfvVz * m.e33; sum += start ? up : -up;
+            }
+            return -sum;
+        }
+
         /// <summary>Largest absolute deflection along a span for one load case (w_sys of 9.15), mm.</summary>
         public double MaxAbsolute(SpanInfo s, int caseId, GeneralSettings gs)
         {
@@ -812,10 +861,12 @@ namespace AxisVM_plugin.Functions
             Dictionary<int, SlsLoadCase> r = new Dictionary<int, SlsLoadCase>();
             foreach (ModelLoadCase mc in modelCases)
             {
-                SlsLoadCase c = mc.Default;
+                SlsLoadCase c = mc.Default.Copy();   // the model's own stays as read
                 CaseOverride o = st.Cases.FirstOrDefault(x => x.Name == mc.Name);
-                if (o != null)
-                    c = new SlsLoadCase { Id = mc.Id, Name = mc.Name, Role = o.Role, Group = o.Group, Exclusive = o.Exclusive, Psi0 = o.Psi0, Psi1 = o.Psi1, Psi2 = o.Psi2, Imposed = o.Imposed };
+                if (o != null && o.MassOnly) c.Mass = o.Mass;
+                else if (o != null)
+                    c = new SlsLoadCase { Id = mc.Id, Name = mc.Name, Role = o.Role, Group = o.Group, Exclusive = o.Exclusive, Psi0 = o.Psi0, Psi1 = o.Psi1, Psi2 = o.Psi2, Imposed = o.Imposed, Mass = o.Mass };
+                if (double.IsNaN(c.Mass)) c.Mass = MassShare.Of(c);
                 r[mc.Id] = c;
             }
             return r;
@@ -851,9 +902,9 @@ namespace AxisVM_plugin.Functions
             int sc = s.ServiceClass > 0 ? s.ServiceClass : Math.Max(1, Math.Min(3, g.ServiceClass));
             if (g.KdefSource == KdefSource.Custom) { note = "custom"; return g.KdefCustom; }
             if (g.KdefSource == KdefSource.FromAxisVM && s.KdefModel > 0) { note = "AxisVM line"; return s.KdefModel; }
-            note = "Table 3.2, SC" + sc + (s.TimberType == ETimberType.ttCLT ? " (CLT: solid timber row, check)" : "") +
-                   (g.KdefSource == KdefSource.FromAxisVM ? " (no kdef on the line)" : "");
-            return TimberSlsMath.KdefSolid(sc);
+            bool clt = s.TimberType == ETimberType.ttCLT; double k = clt ? TimberSlsMath.KdefClt(sc) : TimberSlsMath.KdefSolid(sc);
+            note = "Table 5.5, " + (clt ? "CLT, " : "") + "SC" + sc + (double.IsNaN(k) ? " (no value for CLT in this class: that of solid timber)" : "") + (g.KdefSource == KdefSource.FromAxisVM ? " (no kdef on the line)" : "");
+            return double.IsNaN(k) ? TimberSlsMath.KdefSolid(sc) : k;
         }
 
         /// <summary>Reads results and checks every span of both groups.</summary>
@@ -881,12 +932,11 @@ namespace AxisVM_plugin.Functions
                 SpanResult r = new SpanResult { Span = s, Settings = g, Type = st.TypeOf(s.Lines) };
                 List<int> missing;
                 AbsoluteDeflections ad = ReadAbsolute(s, caseIds, st.General, out missing);
-                double axisFactor = AxisFactor(s, st.General);
+                double axisFactor = AxisFactor(s, st.General); r.Kdef = Kdef(s, g, out r.KdefNote); BoardsOn(r, st, run.Notes); if (r.Deck != null) axisFactor /= st.Deck.AfterCreep ? r.Deck.RatioAfterCreep : r.Deck.Ratio;
                 if (axisFactor != 1.0) ad.Scale(axisFactor);
                 foreach (int m in missing) missingAll.Add(m);
                 if (ad.X.Length < 2 || ad.W.Count == 0) r.Error = "No displacement results (run a linear static analysis).";
                 if (!s.IsTimber) run.Notes.Add(s.Group + " " + s.Label + ": material " + s.Material + " is not timber; checked anyway.");
-                r.Kdef = Kdef(s, g, out r.KdefNote);
                 r.LRep = s.Length;
                 if (r.Error == null)
                 {
@@ -951,6 +1001,28 @@ namespace AxisVM_plugin.Functions
             }
         }
 
+        /// <summary>The joist of a span as the boards see it.</summary>
+        public static DeckJoist JoistOf(SpanInfo s, TimberSlsSettings st)
+        {
+            VibOverride ov = st.VibFor(s.Lines); GroupSettings g = st.Group(s.Group); string note; bool free = st.TypeOf(s.Lines) == SpanType.Cantilever || s.FreeStart || s.FreeEnd;
+            return new DeckJoist { Name = s.Group + " " + s.Label + "  " + s.Section + ", " + s.Length.ToString("0.00") + " m", E = s.E / 1e6, A = s.Area * 1e6, I = s.Iy * 1e12, B = s.Width * 1e3, H = s.Depth * 1e3, Rho = s.Rho, Kdef = Kdef(s, g, out note), Length = s.Length, Spacing = ov == null ? st.Vibration.Spacing : VibOverride.Or(ov.Spacing, st.Vibration.Spacing), ServiceClass = s.ServiceClass > 0 ? s.ServiceClass : Math.Max(1, Math.Min(3, g.ServiceClass)), Continuous = s.SpansInChain > 1, Cantilever = free };
+        }
+
+        /// <summary>The stiffness of the boards for this span, where the user asked for them.</summary>
+        protected static void BoardsOn(SpanResult r, TimberSlsSettings st, List<string> notes)
+        {
+            if (!st.Deck.For(r.Span.Group)) return;
+            try { r.DeckJoist = JoistOf(r.Span, st); r.Deck = PanelDeck.Of(st.Deck, r.DeckJoist); r.DeckNote = "EI with boards x " + r.Deck.Ratio.ToString("0.00") + (st.Deck.AfterCreep ? ", deflection with x " + r.Deck.RatioAfterCreep.ToString("0.00") + " after creep" : ""); }
+            catch (ArgumentException ex) { notes.Add(r.Span.Group + " " + r.Span.Label + ", boards not counted: " + ex.Message); }
+        }
+
+        /// <summary>The members of both groups as joists for the window with the boards.</summary>
+        public virtual List<DeckJoist> Joists(TimberSlsSettings st)
+        {
+            List<string> notes = new List<string>(); return BuildSpans(st.FloorLines, "Floor", st.General, notes).Concat(BuildSpans(st.RoofLines, "Roof", st.General, notes)).Where(s => s.Area > 0 && s.Depth > 0 && s.E > 0).Select(s => JoistOf(s, st)).ToList();
+        }
+        public virtual List<TimberMaterial> Materials() { return TimberMaterials.Load(app, model); }
+
         /// <summary>Vibration of the Floor spans (doc §7, §8).</summary>
         private void Vibration(SlsRun run, TimberSlsSettings st)
         {
@@ -973,7 +1045,7 @@ namespace AxisVM_plugin.Functions
             foreach (SpanResult r in floor)
             {
                 SpanInfo s = r.Span;
-                double ei = s.E * s.Iy;   // Nm²
+                double gain = r.Deck == null ? 1 : r.Deck.Ratio, ei = s.E * s.Iy * gain;   // Nm²; the boards count at once, without creep
                 if (ei <= 0) { r.VibNote = "No E·I for this section."; continue; }
                 // Floor field: the member's own values where given (tab 4 table), else the defaults
                 VibOverride ov = st.VibFor(s.Lines);
@@ -984,9 +1056,24 @@ namespace AxisVM_plugin.Functions
                 double gPerm = ov == null ? v.PermanentLoad : VibOverride.Or(ov.PermanentLoad, v.PermanentLoad);
                 double qImp = ov == null ? v.ImposedLoad : VibOverride.Or(ov.ImposedLoad, v.ImposedLoad);
                 double massGiven = ov != null && !double.IsNaN(ov.Mass) ? ov.Mass : v.MassOverride;
-                double mass = massGiven > 0 ? massGiven : (gPerm + (is2025 ? 0.1 * qImp : 0)) * 1000.0 / 9.81;
+                double mass; string from;
+                if (massGiven > 0) { mass = massGiven; from = "typed"; }
+                else if (v.MassFrom == MassSource.LoadCases && !s.Rib && (ov == null || double.IsNaN(ov.PermanentLoad) && double.IsNaN(ov.ImposedLoad)))
+                {
+                    double kN = 0; List<string> none = new List<string>();
+                    foreach (SlsLoadCase c in run.Cases.Values.Where(c => c.Mass != 0)) { double on = LoadOn(s, c.Id); if (double.IsNaN(on)) { none.Add(c.Name); continue; } r.MassLoads.Add(new KeyValuePair<SlsLoadCase, double>(c, on)); kN += c.Mass / 100 * on; }
+                    if (none.Count > 0) { r.VibNote = "No mass"; run.Notes.Add("Vibration of " + s.Label + " is not checked: no linear results for " + string.Join(", ", none) + ", so its mass is not known. Run the linear analysis for it, or take its tick away under Mass in 2 Loads."); continue; }
+                    if (kN > 0 && !r.MassLoads.Any(x => x.Key.Role == LoadRole.Permanent && x.Value > 0)) { string bare = "Vibration: the mass has no dead load on some beams (" + s.Label + "). Is the weight of the floor in a ticked load case?"; if (!run.Notes.Any(x => x.StartsWith("Vibration: the mass has no dead load"))) run.Notes.Add(bare); } mass = kN * 1000 / 9.81 / (s.Length * spacing); from = "from " + MassShare.Tell(r.MassLoads.Select(x => x.Key));
+                    if (!(mass > 0.5)) { r.VibNote = "No mass"; run.Notes.Add("Vibration of " + s.Label + " is not checked: the load cases give it no mass. Tick the loads under Mass in 2 Loads, or type the kN/m²."); continue; }
+                }
+                else
+                {
+                    mass = (gPerm + (is2025 ? 0.1 * qImp : 0)) * 1000.0 / 9.81; from = "typed " + TimberSlsMath.Num(gPerm, 2) + (is2025 ? " + 10 % of " + TimberSlsMath.Num(qImp, 2) : "") + " kN/m²";
+                    if (v.MassFrom == MassSource.LoadCases && s.Rib) { string say = "Vibration: ribs share the load with their surface, so their mass is the typed kN/m², not the load cases. The Floor vibration tool takes the masses of the whole floor."; if (!run.Notes.Contains(say)) run.Notes.Add(say); }
+                }
+                r.MassFrom = from;
                 r.VibField = "b " + TimberSlsMath.Num(width, 2) + " m, s " + TimberSlsMath.Num(spacing, 2) + " m, (EI)_T " + TimberSlsMath.Sig(eiT) +
-                             " Nm²/m, m " + TimberSlsMath.Num(mass, 1) + " kg/m²" + (ov == null ? " (defaults)" : " (member values)");
+                             " Nm²/m, m " + TimberSlsMath.Num(mass, 1) + " kg/m² " + from + (ov == null ? " (defaults)" : " (member values)") + (r.Deck == null ? "" : ", " + r.DeckNote);
                 // Span: own span; a two-span chain is a double span floor; more spans: largest span (9.3.2.1(3))
                 List<SpanResult> chain = run.Spans.Where(x => x.Span.ChainId == s.ChainId && x.Span.Group == "Floor" && !x.Span.Cantilever).ToList();
                 double l = s.Length, l2 = 0;
@@ -996,7 +1083,7 @@ namespace AxisVM_plugin.Functions
 
                 double f1Given = double.NaN;
                 if (v.F1Source == F1Source.Custom && v.F1Custom > 0) f1Given = v.F1Custom;
-                else if (!double.IsNaN(f1Axis)) f1Given = f1Axis;
+                else if (!double.IsNaN(f1Axis)) f1Given = PanelDeck.Frequency(f1Axis, Math.PI / 2 / (l * l) * Math.Sqrt(ei / gain / spacing / mass), gain);   // the model has the joists alone
 
                 if (!is2025)
                 {
@@ -1007,7 +1094,7 @@ namespace AxisVM_plugin.Functions
                         KAmp = v.KAmp, ALimCustom = v.ALimMode == ALimMode.Custom ? v.ALimCustom : double.NaN,
                         BMode = (int)v.BMode, BCustom = v.BCustom, F1Given = f1Given
                     };
-                    r.Vib04 = TimberSlsMath.Ec5Vibration(i);
+                    r.Vib04In = i; r.Vib04 = TimberSlsMath.Ec5Vibration(i);
                     r.VibUc = r.Vib04.Uc;
                     r.VibNote = r.Vib04.F1Above8 ? "" : "f1 ≤ 8 Hz: special investigation (7.3.3(1))";
                 }
@@ -1019,12 +1106,12 @@ namespace AxisVM_plugin.Functions
                         Mass = mass, Zeta = v.Damping, Fw = v.WalkingFrequency, MultiFamily = v.MultiFamily,
                         Joisted = v.FloorType == FloorType.Joisted || v.FloorType == FloorType.JoistedFloating,
                         FourEdges = v.TwoWay, F1Given = f1Given,
-                        WSysMm = wsysCase > 0 ? MaxAbsolute(s, wsysCase, st.General) * AxisFactor(s, st.General) : double.NaN,
+                        WSysMm = wsysCase > 0 ? MaxAbsolute(s, wsysCase, st.General) * AxisFactor(s, st.General) / gain : double.NaN,
                         F1Beam1 = v.F1Beam1, F1Beam2 = v.F1Beam2, EiStiffener = v.EiStiffener, WBeam1 = v.WBeam1, WBeam2 = v.WBeam2,
                         KRed = v.KRed, MuRes = v.MuRes, FDyn = v.FDyn, ModalMassDivisor = v.ModalMass == ModalMassEdges.Two ? 2 : 4,
                         TargetLevel = (int)v.TargetLevel, Table = v.BuildTable()
                     };
-                    r.Vib25 = TimberSlsMath.En2025Vibration(i);
+                    r.Vib25In = i; r.Vib25 = TimberSlsMath.En2025Vibration(i);
                     r.VibUc = r.Vib25.Uc;
                     r.VibNote = "level " + (r.Vib25.AchievedLevel < 0 ? "none" : TimberSlsMath.Levels[r.Vib25.AchievedLevel]);
                 }

@@ -61,6 +61,12 @@ It reads the tool list from `tools.json`, verifies that every DLL is present, ba
 - `ConnectionLoadExtractorAddon.dll`
 - `TimberSlsAddon.dll`
 - `ResultsAddon.dll`
+- `JoistSectionAddon.dll`
+- `PanelFastenerAddon.dll`
+- `WallBraceAddon.dll`
+- `JoistCheckAddon.dll`
+- `ConnectionCheckAddon.dll`
+- `FloorVibrationAddon.dll`
 - `AssistantAddon.dll`
 <!-- /gen:dll-list -->
 

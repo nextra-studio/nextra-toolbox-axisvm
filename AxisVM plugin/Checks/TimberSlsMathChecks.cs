@@ -71,6 +71,9 @@ namespace AxisVM_plugin.Checks
             Check("Bastion w_creep = kdef(wG + psi2 wQ)", Max(s, c, SlsQuantity.Wcreep, 2.0), 2.0 * (0.04 + 0.4 * 2.24), 1e-9);
             // NA frequent variant: kdef(G + psi2 Q) + psi1 Q
             Check("Bastion w_bij NA frequent", Max(s, c, SlsQuantity.WbijFreq, 2.0), 2.0 * (0.04 + 0.4 * 2.24) + 0.5 * 2.24, 1e-9);
+            // 2nd generation, frequent: w2 + w3 = kdef(G + psi2 Q) + (psi1 - psi2) Q; quasi-permanent: (1 + kdef)(G + psi2 Q)
+            Check("w2 + w3 frequent, (9.6) and (9.10)", Max(s, c, SlsQuantity.W23Freq, 2.0), 2.0 * (0.04 + 0.4 * 2.24) + 0.1 * 2.24, 1e-9);
+            Check("w1 + w2 quasi-permanent, (9.5)", Max(s, c, SlsQuantity.WqpFin, 2.0), 3.0 * (0.04 + 0.4 * 2.24), 1e-9);
             // Conservative: (G + Q)(1 + kdef)
             var cases = new Dictionary<int, SlsLoadCase> { { 1, G() }, { 2, Q(0.4, 0.5, 0.4) } };
             SlsCombination cons = TimberSlsMath.ApplyCreepModel(c, CreepModel.Conservative, 1, -1, cases);

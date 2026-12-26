@@ -61,6 +61,8 @@ namespace Nextra.Results
         public string Type = "", Material = "", Section = "", Support = "";
         /// <summary>m; 0 when it has none.</summary>
         public double Thickness;
+        /// <summary>Timber members: the creep factor AxisVM divides the stiffness with (1 + kdef). 0 when it has none.</summary>
+        public double Kdef;
         /// <summary>The Rhino objects it stands for; empty for what was drawn in AxisVM. One curve can be several lines, and one line several curves.</summary>
         public List<string> Rhino = new List<string>();
         /// <summary>One point, the points along a line, or the corners of a surface.</summary>
@@ -154,6 +156,8 @@ namespace Nextra.Results
         List<ResultKind> Kinds { get; }
         /// <summary>Members and domains, to show the values on.</summary>
         List<ResultElement> Model { get; }
+        /// <summary>The sections and materials of the model with all their values.</summary>
+        List<PropertySet> Properties { get; }
         ResultTable Table(ResultKind kind, ResultCase c);
     }
 

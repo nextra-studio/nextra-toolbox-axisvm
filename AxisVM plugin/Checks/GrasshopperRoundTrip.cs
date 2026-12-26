@@ -30,7 +30,7 @@ internal static class GrasshopperRoundTrip
             m.SelectAll(ELongBoolean.lbFalse); m.Domains.set_Selected(1, ELongBoolean.lbTrue); Array a, b, c; m.Domains.GenerateMeshOnSelectedDomains_V171(ref mesh, out a, out b, out c);
             Check(m.Calculation.LinearAnalysis(ECalculationUserInteraction.cuiNoUserInteractionWithAutoCorrectNoShow) == ELongBoolean.lbTrue, "linear analysis");
             LiveResults live = new LiveResults(m); Console.WriteLine("      cases with results: " + string.Join(", ", live.Cases.Select(x => x.Title)));
-            int rows = ResultFile.Write(ResultFile.PathFor(file), live.Name, "AxisVM", live.Model, live.Kinds.SelectMany(k => live.Cases.Select(x => live.Table(k, x)))); Check(rows > 50, "results written: " + rows + " rows");
+            int rows = ResultFile.Write(ResultFile.PathFor(file), live.Name, "AxisVM", live.Model, live.Properties, live.Kinds.SelectMany(k => live.Cases.Select(x => live.Table(k, x)))); Check(rows > 50, "results written: " + rows + " rows");
             m.SaveToFile(Path.Combine(Path.GetDirectoryName(file), "Canvas.axs"), ELongBoolean.lbTrue);
         }
         catch (Exception ex) { Check(false, ex.ToString()); }

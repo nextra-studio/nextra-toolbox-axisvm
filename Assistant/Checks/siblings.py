@@ -38,12 +38,12 @@ with RhinoBench(bench) as b:
 
     print('== nextra.axisvm, and back', flush=True); p, pid = stage_run(link, os.path.dirname(link)); p.stdin.write('close-start\n'); p.stdin.flush(); p.stdout.readline()   # an undo by nextra.axisvm fails in AxisVM while its start window is open
     try:
-        os.environ['NEXTRA_AXISVM'] = pid; n = Node(['node', AXISVM], {'NEXTRA_AXISVM_PID': pid})
+        os.environ['NEXTRA_AXISVM'] = pid; os.environ['NEXTRA_OUTSIDE'] = '1'; n = Node(['node', AXISVM], {'NEXTRA_AXISVM_PID': pid})
         try:
             tool = lambda t, **a: n.call('run', lib=LIB['axisvm_toolbox'], args={'call': 'run', 'tool': t, 'args': a, 'axisvm': pid})
             check('nextra.axisvm is on this AxisVM', n.call('query', filter='type:beam'), 'IPE')
             check('status by script', n.call('run', lib=LIB['axisvm_toolbox'], args={'call': 'status', 'axisvm': pid}), 'Live'); check('help by script', n.call('run', lib=LIB['axisvm_toolbox'], args={'call': 'help', 'tool': 'results'}), 'kind')
-            check('a tool as a call is explained', n.call('run', lib=LIB['axisvm_toolbox'], args={'call': 'results'}), 'call:"run"'); check('results: qL2/8', tool('results', kind='line_forces', case='Live'), '22.5')
+            check('a tool as a call works too', n.call('run', lib=LIB['axisvm_toolbox'], args={'call': 'results', 'kind': 'line_forces', 'case': 'Live', 'axisvm': pid}), '22.5'); check('and so does one line', n.call('run', lib=LIB['axisvm_toolbox'], args={'call': 'run', 'tool': 'results kind=line_forces case=Live', 'axisvm': pid}), '22.5'); check('results: qL2/8', tool('results', kind='line_forces', case='Live'), '22.5')
             check('both agree on My', n.call('query', scope='results', case='Live', kind='forces', filter='type:beam'), '22.5')
             check('an edit by nextra.axisvm', n.call('edit', ops='set l1 sec=IPE 400'), 'ok'); check('is seen by the toolbox', tool('find'), 'IPE 400'); c = re.search(r'(c\d+) Nextra edit', n.call('undo', list=True)); check('its undo back to the edit, past the reading since', n.call('undo', checkpoint=c.group(1)) if c else 'no edit in the list', never=['no edit', 'ERROR']); check('and undone', tool('find'), 'IPE 300')
             check('hinges by the toolbox', tool('end_pins', lines=[1]), never=['ERROR']); check('are seen by nextra.axisvm', n.call('query', filter='l1', level='detail'), 'release'); check('and undone by the toolbox', tool('undo'), never=['ERROR'])

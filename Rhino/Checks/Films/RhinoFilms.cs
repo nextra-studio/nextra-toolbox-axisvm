@@ -342,7 +342,7 @@ public static class RhinoFilms
                     mx.Rows.Add(new ResultRow { Element = x, At = "centre", Values = new double[] { 0, 0, 0, 40 * u * (1 - u) * v * (1 - v) * 4, 0, 0, 0, 0 } });
                 }
             }
-            string file = Path.Combine(folder, "Building" + (mm ? " mm" : "") + ResultFile.Extension); ResultFile.Write(file, "Building", "AxisVM", model, new[] { my, my2, rz, mx });
+            string file = Path.Combine(folder, "Building" + (mm ? " mm" : "") + ResultFile.Extension); ResultFile.Write(file, "Building", "AxisVM", model, null, new[] { my, my2, rz, mx });
             if (mm) { doc.AdjustModelUnitSystem(UnitSystem.Millimeters, true); view.ActiveViewport.ZoomExtents(); }
             doc.Strings.SetString("AxisBridge.ResultsPath", file);
             Command(new AxResultsCommand(), null);

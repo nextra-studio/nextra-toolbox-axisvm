@@ -88,8 +88,7 @@ namespace AxisVM_plugin.Core
             if (creep != null) return creep; creep = "";
             foreach (ResultElement e in Geometry().Where(x => x.What == "line").GroupBy(x => x.Material + "|" + x.Section).Select(g => g.First()))
             {
-                double k = 0; try { k = model.Lines.Item[e.Id].Timber_kdef; } catch { }
-                if (k <= 0 || k > 100) continue;
+                double k = e.Kdef; if (k <= 0) continue;
                 string one = (1 + k).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
                 return creep = "Timber: these displacements include creep. AxisVM divides the stiffness of timber by 1 + kdef (line " + e.Id + ": " + one + "), for every load. A timber beam that stands alone moves " + one + " times less at first. For the limits of Eurocode 5 use the tool Timber SLS.";
             }
@@ -474,6 +473,19 @@ namespace AxisVM_plugin.Core
             if (any) t.Rows.Add(new ResultRow { Element = e, At = at, Point = point, Values = values });
         }
 
+        /// <summary>The Rhino ids of an element. Which elements have any is asked once per kind: a mesh has thousands of nodes without.</summary>
+        private readonly Dictionary<string, HashSet<int>> marked = new Dictionary<string, HashSet<int>>();
+        private List<string> Linked(Func<AxisVMAttachments> all, int id, [System.Runtime.CompilerServices.CallerMemberName] string kind = "")
+        {
+            HashSet<int> with;
+            if (!marked.TryGetValue(kind, out with))
+            {
+                try { Array ids; all().GetIndexesByName(LinkState.Guid, out ids); with = ids == null ? new HashSet<int>() : new HashSet<int>(LinkState.IntList(ids)); } catch { with = null; }
+                marked[kind] = with;
+            }
+            return with == null || with.Contains(id) ? LinkState.Guids(Get(all), id) : new List<string>();
+        }
+
         private ResultElement Node(int id)
         {
             return Element("node", id, e =>
@@ -481,7 +493,7 @@ namespace AxisVM_plugin.Core
                 double[] p = LinkState.NodeXyz(model, id);
                 if (p != null) e.Points.Add(p);
                 e.Type = "Node";
-                e.Rhino = LinkState.Guids(Get(() => model.Nodes.Attachments), id);
+                e.Rhino = Linked(() => model.Nodes.Attachments, id);
             });
         }
 
@@ -489,7 +501,7 @@ namespace AxisVM_plugin.Core
         {
             return Element("line", id, e =>
             {
-                RLineAttr a;
+                RLineAttr a = new RLineAttr();
                 if (LinkState.TryLineAttr(model, id, out a))
                 {
                     e.Type = LinkState.LineTypeName(a.LineType);
@@ -501,10 +513,20 @@ namespace AxisVM_plugin.Core
                 if (e.Type.Length == 0) e.Type = "Line";
                 int n = LinkState.IsArc(model, id) ? 12 : 1;
                 for (int i = 0; i <= n; i++) { double[] p = OnLine(id, i / (double)n); if (p != null) e.Points.Add(p); }
-                if (e.Type != "Line") e.LocalZ = LocalZ(id, e.Points);
-                e.Rhino = LinkState.Guids(Get(() => model.Lines.Attachments), id);
+                if (e.Type != "Line") { e.LocalZ = LocalZ(id, e.Points); if (IsTimber(a.MaterialIndex)) e.Kdef = Kdef(id); }
+                e.Rhino = Linked(() => model.Lines.Attachments, id);
             });
         }
+
+        private readonly Dictionary<int, bool> timber = new Dictionary<int, bool>();
+        /// <summary>AxisVM gives a kdef for members of every material; it only uses it for timber.</summary>
+        private bool IsTimber(int material)
+        {
+            bool yes; if (material <= 0) return false;
+            if (!timber.TryGetValue(material, out yes)) { try { yes = model.Materials.Item[material].MaterialType == EMaterialType.mtTimber; } catch { } timber[material] = yes; }
+            return yes;
+        }
+        private double Kdef(int line) { try { double k = model.Lines.Item[line].Timber_kdef; return k > 0 && k <= 100 ? k : 0; } catch { return 0; } }
 
         /// <summary>
         /// Local z of a member in global axes, from its member's matrix. Whether the axes are the rows or the columns is

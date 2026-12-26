@@ -7,7 +7,7 @@
     <AssemblyName>NextraAxisVM.Grasshopper</AssemblyName>
     <RootNamespace>AxisGrasshopper</RootNamespace>
     <TargetExt>.gha</TargetExt>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
@@ -21,6 +21,6 @@
     <Compile Include="*.cs" />
     <EmbeddedResource Include="Example\Toolbox-example.gh" LogicalName="Toolbox-example.gh" />
     <Compile Include="..\AxisBridge\Attributes\*.cs;..\AxisBridge\Commands\AxLayerTidyUpCommand.cs;..\AxisBridge\Loads\*.cs;..\AxisBridge\Library\*.cs;..\AxisBridge\Export\*.cs;..\AxisBridge\Layers\*.cs;..\AxisBridge\Link\*.cs" LinkBase="AxisBridge" />
-    <Compile Include="..\..\Shared\Results\ResultData.cs;..\..\Shared\Results\ResultFile.cs;..\..\AxisVM plugin\AxisVM plugin\Core\Json.cs;..\..\AxisVM plugin\AxisVM plugin\Core\AttributeParser.cs" LinkBase="Shared" />
+    <Compile Include="..\..\Shared\Results\ResultData.cs;..\..\Shared\Results\ModelProperties.cs;..\..\Shared\Results\ResultFile.cs;..\..\AxisVM plugin\AxisVM plugin\Core\Json.cs;..\..\AxisVM plugin\AxisVM plugin\Core\AttributeParser.cs" LinkBase="Shared" />
   </ItemGroup>
 </Project>

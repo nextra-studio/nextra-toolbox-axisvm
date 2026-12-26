@@ -53,3 +53,11 @@ After the analysis: `results_to_rhino {"path": "C:\\Projects\\Hall.axlink.json"}
 ```
 
 The first says which kinds and cases the file has. Each row names the Rhino object it belongs to. The file does not follow AxisVM: after a new analysis write it again.
+
+To write results and properties on the objects as attributes (`AxRes_...`, `AxProp_...`):
+
+```json
+{"call": "result_attributes", "select": "Beam", "kinds": ["line_forces"]}
+```
+
+Left out: `kinds` and `cases` take all; the largest and smallest are written with the case they come from; `"each_case": true` writes a value for each case. `"properties": false` leaves out section, material and stiffness.

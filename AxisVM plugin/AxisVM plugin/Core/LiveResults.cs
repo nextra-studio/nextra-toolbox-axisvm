@@ -44,6 +44,9 @@ namespace AxisVM_plugin.Core
             }
         }
 
+        private List<PropertySet> properties;
+        public List<PropertySet> Properties { get { return properties ?? (properties = PropertyReader.Read(Source)); } }
+
         public ResultTable Table(ResultKind kind, ResultCase c)
         {
             string key = kind.Key + "|" + c.Id + c.Combination + c.Nonlinear; ResultTable t;

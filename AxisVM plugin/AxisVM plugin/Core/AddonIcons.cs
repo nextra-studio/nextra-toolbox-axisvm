@@ -21,6 +21,12 @@ namespace AxisVM_plugin.Core
         public static byte[] LoadPanelTools() { return ToBmp(Preview("LoadPanelTools")); }
         public static byte[] EndPinAssign() { return ToBmp(Preview("EndPinAssign")); }
         public static byte[] ReactionTransfer() { return ToBmp(Preview("ReactionTransfer")); }
+        public static byte[] JoistSection() { return ToBmp(Preview("JoistSection")); }
+        public static byte[] PanelFastener() { return ToBmp(Preview("PanelFastener")); }
+        public static byte[] WallBrace() { return ToBmp(Preview("WallBrace")); }
+        public static byte[] JoistCheck() { return ToBmp(Preview("JoistCheck")); }
+        public static byte[] ConnectionCheck() { return ToBmp(Preview("ConnectionCheck")); }
+        public static byte[] FloorVibration() { return ToBmp(Preview("FloorVibration")); }
         public static byte[] SectionModifier() { return ToBmp(Preview("SectionModifier")); }
         public static byte[] ConnectionLoadExtractor() { return ToBmp(Preview("ConnectionLoadExtractor")); }
         /// <summary>The same drawing scaled to <paramref name="size"/> px (nearest neighbour), for toolbars with larger buttons.</summary>
@@ -86,6 +92,36 @@ namespace AxisVM_plugin.Core
                         g.DrawLine(grey, 13, 5, 15, 8);
                         g.DrawLines(orange, new[] { new Point(2, 6), new Point(5, 10), new Point(8, 12), new Point(10, 11), new Point(13, 6) });
                         g.DrawLine(orange, 8, 12, 8, 14);
+                        break;
+                    case "FloorVibration":
+                        // a floor between two walls and the wave of a step on it
+                        g.FillRectangle(Brushes.Gray, 0, 9, 2, 7); g.FillRectangle(Brushes.Gray, 14, 9, 2, 7); g.FillRectangle(Brushes.Peru, 0, 8, 16, 2);
+                        g.DrawCurve(new Pen(Color.FromArgb(0x1F, 0x55, 0xD6), 1.6f), new[] { new Point(1, 5), new Point(4, 1), new Point(8, 6), new Point(11, 3), new Point(15, 5) });
+                        break;
+                    case "ConnectionCheck":
+                        // a beam on a post, held by two inclined screws
+                        g.FillRectangle(Brushes.SaddleBrown, 1, 0, 4, 16); g.FillRectangle(Brushes.Peru, 5, 4, 11, 8);
+                        g.DrawLine(new Pen(Color.FromArgb(0x1F, 0x55, 0xD6), 1.6f), 10, 13, 2, 5); g.DrawLine(new Pen(Color.FromArgb(0x1F, 0x55, 0xD6), 1.6f), 10, 3, 2, 11);
+                        break;
+                    case "JoistCheck":
+                        // an I-section and a tick
+                        g.FillRectangle(Brushes.Peru, 1, 1, 9, 3); g.FillRectangle(Brushes.Peru, 1, 12, 9, 3); g.FillRectangle(Brushes.Peru, 4, 3, 3, 10);
+                        g.DrawLines(new Pen(Color.FromArgb(0x1B, 0x70, 0x40), 2), new[] { new Point(8, 8), new Point(11, 11), new Point(15, 4) });
+                        break;
+                    case "WallBrace":
+                        // studs and rails, and the diagonal that stands for the sheet
+                        foreach (int x in new[] { 1, 7, 13 }) g.FillRectangle(Brushes.Peru, x, 1, 2, 14); g.FillRectangle(Brushes.Peru, 1, 1, 14, 2); g.FillRectangle(Brushes.Peru, 1, 13, 14, 2);
+                        g.DrawLine(new Pen(Blue, 2), 2, 14, 14, 2);
+                        break;
+                    case "PanelFastener":
+                        // a sheet on two studs, with a row of fasteners
+                        g.FillRectangle(Brushes.Peru, 2, 6, 3, 9); g.FillRectangle(Brushes.Peru, 11, 6, 3, 9); g.FillRectangle(new SolidBrush(Blue), 0, 3, 16, 3);
+                        g.DrawLine(orange, 3, 0, 3, 9); g.DrawLine(orange, 12, 0, 12, 9);
+                        break;
+                    case "JoistSection":
+                        // I-joist: two broad flanges, a thin web, and the rectangle that stands for it.
+                        g.FillRectangle(Brushes.Peru, 1, 1, 8, 3); g.FillRectangle(Brushes.Peru, 1, 12, 8, 3); g.DrawLine(orange, 5, 4, 5, 11);
+                        g.DrawRectangle(new Pen(Blue, 1), 11, 1, 4, 13);
                         break;
                     case "SectionModifier":
                         // I section with a double-headed depth dimension beside it.

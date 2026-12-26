@@ -13,6 +13,8 @@ namespace AxisBridge.Attributes
     public static class AxKeys
     {
         public const string Prefix = "Ax_";
+        /// <summary>Results and properties read back from AxisVM (Shared\Results\ModelProperties.cs). Never sent: they do not begin with Ax_.</summary>
+        public static bool IsResult(string key) { return key.StartsWith("AxRes_", StringComparison.OrdinalIgnoreCase) || key.StartsWith("AxProp_", StringComparison.OrdinalIgnoreCase); }
 
         // Identification
         public const string Guid = "Ax_Guid";

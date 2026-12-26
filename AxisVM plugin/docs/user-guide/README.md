@@ -16,7 +16,15 @@ Choose a tool by the task you want to perform. Select objects in AxisVM before o
 | ![Connection loads](../images/icons/ConnectionLoadExtractor@4x.png) | [Connection loads](connection-loads.md) | Extract concurrent forces and moments for governing combinations. |
 | ![Timber SLS check](../images/icons/TimberSls@4x.png) | [Timber SLS check (WIP)](timber-sls.md) | Timber deflection (EC5, NL NA / Harff) and floor vibration (EC5:2004 or 2025) for floor and roof members. |
 | ![Results](../images/icons/Results@4x.png) | [Results (WIP)](results.md) | Every result in one table and on the 3D model: displacements, forces, stresses, reactions, hinges; send them back to Rhino. |
+| ![I-joist section](../images/icons/JoistSection@4x.png) | [I-joist section (WIP)](joist-section.md) | Sections with the real stiffness of FJI and other I-joists: EA, EI, GA and torsion set one by one. |
+| ![Panel fasteners](../images/icons/PanelFastener@4x.png) | [Panel fasteners (WIP)](panel-fasteners.md) | The slip of screws and nails between sheets and joists or studs, as edge hinges and links; makes the joists too. |
+| ![Stud wall brace](../images/icons/WallBrace@4x.png) | [Stud wall brace (WIP)](stud-wall-brace.md) | A sheathed stud wall as diagonals with the same sway stiffness, from its sheet, screws or nails, and hold-downs. |
+| ![I-joist check](../images/icons/JoistCheck@4x.png) | [I-joist check (WIP)](joist-check.md) | Checks I-joists in bending, shear, bearing and deflection, by their approval or by the 2026 Eurocode 5. |
+| ![Connection check](../images/icons/ConnectionCheck@4x.png) | [Connection check (WIP)](connection-check.md) | Designs 15 kinds of timber joint with the forces of the model: screws, bolts, nails, steel plates, hangers, tenons, notches, splices and hold-downs, with a 3D view. |
+| ![Floor vibration](../images/icons/FloorVibration@4x.png) | [Floor vibration (WIP)](floor-vibration.md) | Shows what people feel when somebody walks on a floor, from the model's own modes, by the 2026 Eurocode 5, with the level at every point in 3D. |
 | ![Assistant link](../images/icons/Assistant@4x.png) | [Assistant link (WIP)](assistant.md) | Let Claude, ChatGPT and other assistants use the toolbox on the open model, also together with nextra.axisvm and nextra.rhinogh. |
 <!-- /gen:tools-guide -->
+
+The seven timber tools also write their calculation as a PDF, web page or LaTeX file: [Calculation reports](reports.md).
 
 A menu entry marked **(WIP)** is a tool still in development. Released tools carry no label.

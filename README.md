@@ -24,6 +24,12 @@ AxisVM X8 and AxisVM 2027 add-ons for model preparation and result extraction, p
 | ![Connection loads](AxisVM%20plugin/docs/images/icons/ConnectionLoadExtractor@4x.png) | [Connection loads](AxisVM%20plugin/docs/user-guide/connection-loads.md) | Extract concurrent forces and moments for governing combinations. | Released |
 | ![Timber SLS check](AxisVM%20plugin/docs/images/icons/TimberSls@4x.png) | [Timber SLS check](AxisVM%20plugin/docs/user-guide/timber-sls.md) | Timber deflection (EC5, NL NA / Harff) and floor vibration (EC5:2004 or 2025) for floor and roof members. | **WIP** |
 | ![Results](AxisVM%20plugin/docs/images/icons/Results@4x.png) | [Results](AxisVM%20plugin/docs/user-guide/results.md) | Every result in one table and on the 3D model: displacements, forces, stresses, reactions, hinges; send them back to Rhino. | **WIP** |
+| ![I-joist section](AxisVM%20plugin/docs/images/icons/JoistSection@4x.png) | [I-joist section](AxisVM%20plugin/docs/user-guide/joist-section.md) | Sections with the real stiffness of FJI and other I-joists: EA, EI, GA and torsion set one by one. | **WIP** |
+| ![Panel fasteners](AxisVM%20plugin/docs/images/icons/PanelFastener@4x.png) | [Panel fasteners](AxisVM%20plugin/docs/user-guide/panel-fasteners.md) | The slip of screws and nails between sheets and joists or studs, as edge hinges and links; makes the joists too. | **WIP** |
+| ![Stud wall brace](AxisVM%20plugin/docs/images/icons/WallBrace@4x.png) | [Stud wall brace](AxisVM%20plugin/docs/user-guide/stud-wall-brace.md) | A sheathed stud wall as diagonals with the same sway stiffness, from its sheet, screws or nails, and hold-downs. | **WIP** |
+| ![I-joist check](AxisVM%20plugin/docs/images/icons/JoistCheck@4x.png) | [I-joist check](AxisVM%20plugin/docs/user-guide/joist-check.md) | Checks I-joists in bending, shear, bearing and deflection, by their approval or by the 2026 Eurocode 5. | **WIP** |
+| ![Connection check](AxisVM%20plugin/docs/images/icons/ConnectionCheck@4x.png) | [Connection check](AxisVM%20plugin/docs/user-guide/connection-check.md) | Designs 15 kinds of timber joint with the forces of the model: screws, bolts, nails, steel plates, hangers, tenons, notches, splices and hold-downs, with a 3D view. | **WIP** |
+| ![Floor vibration](AxisVM%20plugin/docs/images/icons/FloorVibration@4x.png) | [Floor vibration](AxisVM%20plugin/docs/user-guide/floor-vibration.md) | Shows what people feel when somebody walks on a floor, from the model's own modes, by the 2026 Eurocode 5, with the level at every point in 3D. | **WIP** |
 | ![Assistant link](AxisVM%20plugin/docs/images/icons/Assistant@4x.png) | [Assistant link](AxisVM%20plugin/docs/user-guide/assistant.md) | Let Claude, ChatGPT and other assistants use the toolbox on the open model, also together with nextra.axisvm and nextra.rhinogh. | **WIP** |
 <!-- /gen:tools-root -->
 
@@ -95,6 +101,12 @@ If PowerShell refuses to run it, use `powershell -ExecutionPolicy Bypass -File .
 - `ConnectionLoadExtractorAddon.dll`
 - `TimberSlsAddon.dll`
 - `ResultsAddon.dll`
+- `JoistSectionAddon.dll`
+- `PanelFastenerAddon.dll`
+- `WallBraceAddon.dll`
+- `JoistCheckAddon.dll`
+- `ConnectionCheckAddon.dll`
+- `FloorVibrationAddon.dll`
 - `AssistantAddon.dll`
 <!-- /gen:dll-list -->
 

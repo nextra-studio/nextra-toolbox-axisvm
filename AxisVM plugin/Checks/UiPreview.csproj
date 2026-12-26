@@ -7,8 +7,9 @@
     <NoWarn>CS0618;CS0649;CS0169;CS0414;NU1701;MSB3270</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\AxisVM plugin\Data\joists-fji.csv"><LogicalName>joists-fji.csv</LogicalName></EmbeddedResource>
     <Compile Include="..\AxisVM plugin\**\*.cs" Exclude="..\AxisVM plugin\obj\**;..\AxisVM plugin\bin\**;..\AxisVM plugin\dev doc\**;..\AxisVM plugin\Properties\**" />
-    <Compile Include="..\..\Shared\Ui\*.cs;..\..\Shared\Results\*.cs" />
+    <Compile Include="..\..\Shared\Ui\*.cs;..\..\Shared\Results\*.cs;..\..\Shared\Report\*.cs" />
     <Compile Include="..\..\Assistant\*.cs;..\..\Assistant\Tools\*.cs" Exclude="..\..\Assistant\Program.cs" />
     <Compile Include="UiPreview.cs;UiPreviewWindows.cs" />
     <Reference Include="AxisVMDotNetAddonPluginInterface_v1.0.FW4"><HintPath>$(AxisVMDir)\AxisVMDotNetAddonPluginInterface_v1.0.FW4.dll</HintPath></Reference>
