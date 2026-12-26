@@ -176,7 +176,7 @@ namespace AxisVM_plugin.Core
         {
             return s =>
             {
-                JointMember a = q.A; double kz = s("k_z = h_t/h_e*(1 + 2*(1 - h_t/h_e)^2)*(2 - h_e/h)", "", "(11.109), as DIN NA.164", Open, "h_t", q.TenonH, "h_e", he, "h", a.H), kvn = NotchSteps(s, "k_v.n", kn, a.H, he, x); if (kvn >= 1) s("k_v.n = 1", "", "", 1); if (!a.Lvl) s("k_v = min(1, k_h*" + (a.Glulam ? "2.75" : "2.3") + "/f_v.k)", "", "", kv, "k_h", kh, "f_v.k", a.Fv);
+                JointMember a = q.A; double kz = s(r.New && q.TenonH / he < 0.5 ? "k_z = h_t/h_e*(1 + 2*(h_t/h_e)^2)*(2 - h_e/h)" : "k_z = h_t/h_e*(1 + 2*(1 - h_t/h_e)^2)*(2 - h_e/h)", "", r.New ? "(11.109), the lower of the printed form and DIN NA.164" : "DIN NA.164", Open, "h_t", q.TenonH, "h_e", he, "h", a.H), kvn = NotchSteps(s, "k_v.n", kn, a.H, he, x); if (kvn >= 1) s("k_v.n = 1", "", "", 1); if (!a.Lvl && !r.New) s("k_v = 0.67", "", "k_cr, 6.1.7(2)", kv); else if (!a.Lvl) s("k_v = min(1, k_h*" + (a.Glulam ? "2.75" : "2.3") + "/f_v.k)", "", "", kv, "k_h", kh, "f_v.k", a.Fv);
                 s("F_t.Rd = 2/3*b_t*h_e*k_v.n*k_z*k_v*f_v.k*k_mod/(gamma_M*1000)", "kN", "(11.108)", was, "b_t", q.TenonB, "h_e", he, "k_v.n", kvn, "k_z", kz, "k_v", kv, "f_v.k", a.Fv, "k_mod", r.Kmod, "gamma_M", r.GammaM);
             };
         }
