@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import imageio_ffmpeg
 
 HERE = os.path.dirname(os.path.abspath(__file__)); FF = imageio_ffmpeg.get_ffmpeg_exe(); END = 3.5     # the end card with its fade, see Film.end
-ORDER = ["Rhino and AxisVM", "Grasshopper", "Load panels", "Members", "Timber joints", "Results", "AI assistants"]
+ORDER = ["Rhino and AxisVM", "Grasshopper", "Load panels", "Members", "Timber", "Timber joints", "Results", "AI assistants"]
 def run(*a): subprocess.run([FF, "-y", "-loglevel", "error", *a], check=True)
 def length(f): h, m, s = re.search(r"Duration: (\d+):(\d+):([\d.]+)", subprocess.run([FF, "-i", f], capture_output=True, text=True).stderr).groups(); return int(h) * 3600 + int(m) * 60 + float(s)
 def seconds(t): h, m, s = t.replace(",", ".").split(":"); return int(h) * 3600 + int(m) * 60 + float(s)

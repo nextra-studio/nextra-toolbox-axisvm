@@ -42,7 +42,7 @@ namespace AxisVM_plugin.UI
             own.Put(new Field("Flanges", flangeOf, null, null, 150, 200)); own.Put(new Field("Web", webOf, null, null, 150, 200));
             foreach (TimberMaterial m in materials.Where(m => !m.Board)) flangeOf.Items.Add(m); foreach (TimberMaterial m in materials.Where(m => m.Board).Concat(materials.Where(m => !m.Board))) webOf.Items.Add(m);
             flangeOf.SelectedItem = TimberMaterials.Find(materials, "Kerto-S") ?? TimberMaterials.Find(materials, "C24"); webOf.SelectedItem = materials.FirstOrDefault(m => m.Board);
-            if (webOf.SelectedItem == null) own.Put(Words.Note("AxisVM's library has no OSB or plywood. Put a materials.csv in " + TimberMaterials.File + ", or type GA below."));
+            own.Put(Words.Note("Plywood or another board: add it to materials.csv in " + (Environment.GetEnvironmentVariable("NEXTRA_TOOLBOX_DATA") == null ? "%APPDATA%\\NextraToolbox\\data." : "the data folder.")));
             flangeOf.SelectedIndexChanged += delegate { if (!filling) Changed(); }; webOf.SelectedIndexChanged += delegate { if (!filling) Changed(); };
             declared = Step("Declared values, if you have them", "From the approval. They win over the calculated ones; leave the others empty.");
             for (int n = 0; n < Inputs.Length; n++) { string[] i = Inputs[n]; TextBox t = new TextBox(); box[i[0]] = t; (n < Sizes ? own : declared).Put(new Field(i[1], t, i[2], null, 150, 110)); t.TextChanged += delegate { if (!filling) Changed(); }; }

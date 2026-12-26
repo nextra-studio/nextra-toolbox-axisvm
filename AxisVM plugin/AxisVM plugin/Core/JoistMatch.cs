@@ -37,7 +37,8 @@ namespace AxisVM_plugin.Core
                 TimberMaterial f = TimberMaterials.Find(wood, flange), w = TimberMaterials.Find(wood, web); Joist like = sized.Count > 0 && sized.All(j => near(j.Hf, sized[0].Hf) && near(j.Bw, sized[0].Bw)) ? sized[0] : null; double t = double.IsNaN(hf) && like != null ? like.Hf : hf, s = double.IsNaN(bw) && like != null ? like.Bw : bw;
                 if (f != null && w != null && t > 0 && s > 0 && h > 2 * t) { m.Joist = TimberMaterials.Joist(JoistTables.Base(section), bf, t, h, s, f, w); m.Offer.Insert(0, m.Joist); return m.Say("from the sizes and materials in its name"); }
             }
-            if (form && flange.Length == 0 && sized.Count == 1) { m.Joist = sized[0]; return m.Say("by the sizes in its name"); }
+            if (form && flange.Length > 0) { m.How = "not known"; return m; }   // it names materials that are not known here: another joist of this size would be a guess
+            if (form && sized.Count == 1) { m.Joist = sized[0]; return m.Say("by the sizes in its name"); }
             if (alike.Count == 1) { m.Joist = alike[0]; return m.Say("by its size and stiffness"); }
             m.How = "not known"; return m;
         }

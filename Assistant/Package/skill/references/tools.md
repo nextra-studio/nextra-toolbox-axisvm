@@ -257,7 +257,8 @@ Run the vibration analysis and rate the floor:
 Design check of timber I-joists for all combinations: bending, shear, bearing, lateral buckling and deflection, by their approval (ETA) or EN 1995-1-1:2025.
 
 - `lines`: The joists. AxisVM lines: numbers [1,2,5], "1-4, 8", "all" or "selected". Default: `selected`.
-- `method`: approval: the resistances of the ETA. eurocode: from flange and web by EN 1995-1-1:2025. Values: `approval`, `eurocode`. Default: `approval`.
+- `method`: approval: the resistances of the ETA. eurocode: from flange and web by EN 1995-1-1:2025. Values: `approval`, `eurocode`. Default: `eurocode`.
+- `joist`: The joist to check with, by name, for all lines. Left out: found from the name of each section, or its size and stiffness.
 - `restraint_mm`: Distance of the points that hold the compression flange sideways. Default: `300`.
 - `end_bearing_mm`: Support length at an end. Default: `45`.
 - `inner_bearing_mm`: Support length at an inner support. Default: `89`.
@@ -270,7 +271,7 @@ Design check of timber I-joists for all combinations: bending, shear, bearing, l
 - `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
 - `report_all`: true: every span in full in the report; else the worst one, with all of them in the summary. Default: `false`.
 
-Needs linear results and joists given by joist_section or the window I-joist section.
+Needs linear results. Names such as FJI58x300_LVL_OSB or I58x300-39-10_KertoS_OSB3 (width x depth - flange - web _ materials) are read; for a section that is not known give joist, after asking the person which joist it is.
 Not checked: web holes, notches, fire, vibration, loads hung from the lower flange.
 
 Check joists 3 to 8:
@@ -279,10 +280,10 @@ Check joists 3 to 8:
 {"tool": "joist_check", "args": {"lines": "3-8"}}
 ```
 
-The same by Eurocode, all checks:
+With the resistances of the approval, all checks:
 
 ```json
-{"tool": "joist_check", "args": {"lines": "3-8", "method": "eurocode", "detail": true}}
+{"tool": "joist_check", "args": {"lines": "3-8", "method": "approval", "detail": true}}
 ```
 
 ### results

@@ -142,7 +142,8 @@ namespace AxisVM_plugin.Functions
                 double[] b, q, a0, a1, slope = { 0, 0 };
                 if (s.FreeEnd || s.FreeStart)
                 {
-                    JoistSpan next = s.FreeEnd ? before : after; if (next != null) { JoistSectionValues nv = JoistSectionValues.Of(next.Joist ?? s.Joist); JoistDesign.Deflection(next.X, next.M[c], nv["EIy"], nv["GAz"], false, null, out b, out q, out a0, out a1); slope = s.FreeEnd ? a1 : new[] { -a0[0], -a0[1] }; }
+                    JoistSpan next = s.FreeEnd ? before : after; if (next != null) { JoistSectionValues nv = next.Joist == null ? null : JoistSectionValues.Of(next.Joist); JoistMatch raw = nv != null ? null : j.Matches.FirstOrDefault(z => z.Section == next.Section && z.EI > 0);   // a neighbour that is not checked: its stiffness in the model
+                        JoistDesign.Deflection(next.X, next.M[c], nv != null ? nv["EIy"] : raw != null ? raw.EI : EI, nv != null ? nv["GAz"] : GA, false, null, out b, out q, out a0, out a1); slope = s.FreeEnd ? a1 : new[] { -a0[0], -a0[1] }; }
                     double[] x = s.FreeEnd ? s.X : s.X.Reverse().Select(t => s.Length - t).ToArray(), M = s.FreeEnd ? s.M[c] : s.M[c].Reverse().ToArray(); JoistDesign.Deflection(x, M, EI, GA, true, slope, out b, out q, out a0, out a1); if (!s.FreeEnd) { b = b.Reverse().ToArray(); q = q.Reverse().ToArray(); }
                 }
                 else JoistDesign.Deflection(s.X, s.M[c], EI, GA, false, null, out b, out q, out a0, out a1);

@@ -70,7 +70,7 @@ internal static partial class Films
         }
         Rig.Check(ok, "linear analysis"); return ok;
     }
-    private static string Temp(string file) { System.Threading.Thread.Sleep(1500); string d = @"C:\Temp\Toolbox demo"; Directory.CreateDirectory(d); string p = Path.Combine(d, file); if (File.Exists(p)) File.Delete(p); return p; }
+    private static string Temp(string file) { System.Threading.Thread.Sleep(1500); string d = @"C:\Temp\Toolbox demo"; Directory.CreateDirectory(d); string p = Path.Combine(d, file); foreach (string x in new[] { ".axs", ".axe", ".cfd" }) { string old = Path.ChangeExtension(p, x); if (p.EndsWith(".axs") && File.Exists(old)) File.Delete(old); } if (File.Exists(p)) File.Delete(p); return p; }   // results of an earlier run beside the model make AxisVM fail
     private static RNodalSupportForceValues Reaction(int support, int lc)
     {
         IAxisVMForces f = rig.Model.Results.Forces; f.AnalysisType = EAnalysisType.atLinearStatic; f.LoadCaseId = lc; f.LoadLevelOrTimeStep = 1;

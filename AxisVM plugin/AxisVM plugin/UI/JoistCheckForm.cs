@@ -74,7 +74,8 @@ namespace AxisVM_plugin.UI
 
         private static Color Tint(double eta) { return double.IsNaN(eta) ? Kit.Edge : eta > 1 ? Kit.Bad : eta > 0.9 ? Kit.Warn : Kit.Ok; }
         private static string Percent(double eta) { return double.IsNaN(eta) ? "open" : (eta * 100).ToString("0") + " %"; }
-        private JoistResult Current { get { return spans.CurrentRow == null || spans.CurrentRow.Index >= results.Count ? results.FirstOrDefault() : results[spans.CurrentRow.Index]; } }
+        /// <summary>The selected row; CurrentRow is still the one before while SelectionChanged runs.</summary>
+        private JoistResult Current { get { DataGridViewRow r = spans.SelectedRows.Count > 0 ? spans.SelectedRows[0] : spans.CurrentRow; return r == null || r.Index >= results.Count ? results.FirstOrDefault() : results[r.Index]; } }
 
         private void Changed()
         {
