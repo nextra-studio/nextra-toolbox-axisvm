@@ -2050,8 +2050,12 @@
     "say": "Three load panels. Each has its own span direction."
    },
    "load": {
-    "cap": "Put a load on them",
-    "say": "Add the floor load as usual."
+    "cap": "Put an area load on them",
+    "say": "Put the floor load on the panels: 3 kN per square metre. Green is the area load."
+   },
+   "share": {
+    "cap": "What the beams get",
+    "say": "AxisVM shares it out. Blue is what each beam gets from it, not an extra load."
    },
    "moment": {
     "cap": "Run the analysis",
@@ -2082,7 +2086,11 @@
   "steps": {
    "model": {
     "cap": "A sloped roof with load panels",
-    "say": "Three roof panels with snow. AxisVM gives the load to all four edges."
+    "say": "Three roof panels with snow. Green is the area load."
+   },
+   "share": {
+    "cap": "Without the tool: all four edges",
+    "say": "AxisVM shares it out over all four edges. Blue is what each beam gets."
    },
    "select": {
     "cap": "Select the panels",
@@ -2116,7 +2124,7 @@
    },
    "result": {
     "cap": "Only eaves and ridge carry the snow",
-    "say": "The rafters carry no snow now. The total load is the same."
+    "say": "The rafters get no snow now. The area load is the same."
    }
   },
   "can": [
@@ -2143,7 +2151,7 @@
   "steps": {
    "model": {
     "cap": "Two load panels",
-    "say": "Two load panels on a steel frame."
+    "say": "Two load panels with an area load, on a steel frame."
    },
    "select": {
     "cap": "Select them",
@@ -2219,7 +2227,7 @@
   "steps": {
    "model": {
     "cap": "One panel, two lines across it",
-    "say": "One large load panel, with two lines drawn across it."
+    "say": "One large load panel with an area load, and two lines drawn across it."
    },
    "select": {
     "cap": "Select the panel and the lines",
