@@ -29,6 +29,9 @@ def join(out, pieces, target, crf="20"):
         for n, (a, b, t) in enumerate(lines, 1): f.write(f"{n}\n{stamp(a)} --> {stamp(b)}\n{t}\n\n")
     return f"{target}: {at:.0f} s, {len(pieces)} pieces"
 
+# films without a short one: their title and the picture at this subtitle go into toolbox.mp4, before the results
+NEW = {"joist-section": "The name tells what is inside", "joist-check": "The worst span in full", "floor-vibration": "Look at one mode", "panel-fasteners": "Where the screws are", "stud-wall-brace": "The wall is now studs", "connection-kinds": "or with timber on both sides", "connection-plates": "The plate follows the slope", "reports": "You can follow and check"}
+
 def words(file): return json.load(open(os.path.join(HERE, file), encoding="utf-8"))
 def by_group(films): return [(g, [n for n in films if films[n]["group"] == g]) for g in ORDER if any(f["group"] == g for f in films.values())]
 
@@ -38,10 +41,12 @@ if __name__ == "__main__":
     for g, names in by_group(films):
         if len(names) > 1: jobs.append(lambda names=names, g=g: join(out, [(n, 0, long[n] - (END if n != names[-1] else 0)) for n in names], "group-" + g.lower().replace(" ", "-"), "27"))
     cards = words("cards.json"); small = {n: length(os.path.join(short, n + ".mp4")) for n in cards}; every = [n for _, names in by_group(cards) for n in names]; last = every[-1]
-    parts = [p for n in every for p in ((n, 0, 1.9), (n, small[n] - END - 1.9, small[n] - END - .05))]; jobs.append(lambda: join(short, parts + [(last, small[last] - 3.3, small[last])], os.path.join("..", "toolbox")))
+    begin = lambda n: next(a for a, _, s in subs(os.path.join(out, n + ".srt")) if s.startswith(NEW[n])) + 1.; late = [p for n in NEW for p in ((os.path.join("..", n), 0, 1.9), (os.path.join("..", n), begin(n), begin(n) + 1.9))]
+    parts = [p for n in every for p in ((late if n == last else []) + [(n, 0, 1.9), (n, small[n] - END - 1.9, small[n] - END - .05)])]; first = len(jobs); jobs.append(lambda: join(short, parts + [(last, small[last] - 3.3, small[last])], os.path.join("..", "toolbox")))
     def card(n):
         run("-t", f"{small[n] - END:.3f}", "-i", os.path.join(short, n + ".mp4"), "-vf", "scale=960:-2,fps=15", "-c:v", "libx264", "-preset", "slow", "-crf", "29", "-threads", "3", "-pix_fmt", "yuv420p", "-movflags", "+faststart", os.path.join(out, "cards", n + ".mp4"))
         run("-i", os.path.join(short, n + ".jpg"), "-vf", "scale=960:-2", "-q:v", "4", os.path.join(out, "cards", n + ".jpg")); return f"card {n}"
     jobs += [lambda n=n: card(n) for n in cards]
+    if "toolbox" in sys.argv[2:]: jobs = jobs[first:first + 1]    # only this film
     with ThreadPoolExecutor(3) as pool:
         for r in pool.map(lambda j: j(), jobs): print(r, flush=True)
