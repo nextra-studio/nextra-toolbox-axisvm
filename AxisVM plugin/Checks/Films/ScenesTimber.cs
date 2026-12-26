@@ -153,6 +153,35 @@ internal static partial class Films
         if (F(x, "v").Visible) foreach (string v in new[] { "5", "3", "2" }) { F(x, "v").Text = v; if (ok()) return; }
     }
 
+    // ---- connection check: ridge, post base, examples --------------------------------------------------------------------------
+    private static void ConnectionAngles()
+    {
+        IAxisVMModel m = rig.Model; int mat = m.Materials.AddFromCatalog(ENationalDesignCode.ndcEuroCode, "GL 24h"), post = m.CrossSections.AddRectangular("160x240", .16, .24, ECrossSectionProcess.cspOther), rafter = m.CrossSections.AddRectangular("160x280", .16, .28, ECrossSectionProcess.cspOther); int ridge = 0, foot = 0;
+        int g = Case("Dead load", ELoadGroupType.lgtPermanent), w = Case("Snow", ELoadGroupType.lgtIncidental, 0.5, 0.2, 0); m.LoadCases.set_LoadDurationClass(w, ELoadDurationClass.ldcShort); Func<int, int, int, int> timber = (a, b, sec) => { RPoint3d e = new RPoint3d(); int id = rig.Line(a, b); m.Lines.Item[id].DefineAsTimberBeam(mat, 1, 0.6, sec, sec, ref e, ref e); return id; };
+        foreach (double y in new[] { 0.0, 3.0, 6.0 })
+        {
+            int a0 = rig.Node(0, y, 0), a1 = rig.Node(0, y, 2.6), b0 = rig.Node(5, y, 0), b1 = rig.Node(5, y, 2.6), top = rig.Node(2.5, y, 2.6 + 2.5 * Math.Tan(Math.PI / 6)); foreach (int n in new[] { a0, b0 }) rig.Fix(n, true); if (y == 0) { ridge = top; foot = a0; }
+            timber(a0, a1, post); timber(b0, b1, post); int r1 = timber(a1, top, rafter), r2 = timber(b1, top, rafter); RReleases free = Hinge(); m.Lines.Item[r1].SetEndReleases(ref free); foreach (int r in new[] { r1, r2 }) { LineLoad(g, r, -.8); LineLoad(w, r, -1.2); }
+        }
+        m.SaveToFile(Temp("Timber frame with a ridge.axs"), No); if (!Solve()) return; rig.View(EView.vPerspective, EDisplay.dRendered); Clean(); rig.Shot("model"); m.SelectAll(No); m.Nodes.set_Selected(ridge, Yes); rig.Shot("select");
+        rig.Run("ConnectionCheck", "ConnectionCheckFunction", x =>
+        {
+            x.Top = 0; Control kind = F(x, "kind"); Pick(kind, "Angled butt"); Console.WriteLine("      ridge: " + OutcomeOf(x)); rig.FormShot(x, "ridge", kind); At(x, "stand", F(x, "layout")); At(x, "upright", F(x, "plumb")); Rig.Check(!OutcomeOf(x).StartsWith("Nothing") && !OutcomeOf(x).StartsWith("Too weak"), "the ridge: " + OutcomeOf(x)); rig.FormShot(x, "ridge result"); ((Button)F(x, "Ok")).PerformClick();
+        });
+        m.SelectAll(No); m.Nodes.set_Selected(foot, Yes); rig.Shot("select foot");
+        rig.Run("ConnectionCheck", "ConnectionCheckFunction", x =>
+        {
+            x.Top = 0; Control kind = F(x, "kind"); Pick(kind, "Post base"); rig.FormShot(x, "base", kind); At(x, "stands", F(x, "stands2")); F(x, "declaredSide").Text = "12"; Fit(x); At(x, "level", F(x, "declaredSide")); Console.WriteLine("      foot: " + OutcomeOf(x)); Rig.Check(OutcomeOf(x).StartsWith("Strong enough") && !OutcomeOf(x).Contains("open"), "the foot: " + OutcomeOf(x)); rig.FormShot(x, "base result");
+            CheckBox both = F(x, "outside") as CheckBox; if (both != null) { both.Checked = true; Fit(x); At(x, "both sides", both); } Paper(x, "file", 1); ((Button)F(x, "Ok")).PerformClick();
+        });
+        m.SelectAll(No);
+        rig.Run("ConnectionCheck", "ConnectionCheckFunction", x =>
+        {
+            x.Top = 0; Pick(F(x, "kind"), "Steel plates, any"); rig.FormShot(x, "start", F(x, "start")); foreach (string k in new[] { "Beams on both sides", "Brace on a post", "Node of a truss", "Ridge, plates" }) { Pick(F(x, "start"), k); rig.FormShot(x, k); Console.WriteLine("      " + k + ": " + OutcomeOf(x)); }
+            Pick(F(x, "kind"), "Angled butt"); Pick(F(x, "start"), "Knee"); rig.FormShot(x, "Knee"); ((Button)F(x, "Ok")).PerformClick();
+        });
+    }
+
     // ---- connection check: the other kinds -----------------------------------------------------------------------------------
     private static void ConnectionKinds()
     {

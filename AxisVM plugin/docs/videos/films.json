@@ -4220,7 +4220,7 @@
     "cmd": "menu: Add-ons > N. Connection Check (WIP)"
    },
    "kind": {
-    "cap": "Sixteen kinds of joint",
+    "cap": "Eighteen kinds of joint",
     "beats": [
      [
       "Kind",
@@ -4452,7 +4452,7 @@
    }
   },
   "can": [
-   "16 kinds of joint in one window",
+   "18 kinds of joint in one window",
    "Forces of all combinations, or your own",
    "Wood, steel, splitting and all distances",
    "Eurocode 5, second generation or 2004"
@@ -4593,6 +4593,208 @@
    "Read the notes: they tell what is not checked",
    "Combine it with your own report as an appendix",
    "Changed the model? Make the report again"
+  ]
+ },
+ "connection-angles": {
+  "group": "Timber joints",
+  "title": "Ridge, post base and ready examples",
+  "sub": "Connection check",
+  "icon": "ConnectionCheck",
+  "scenes": [
+   "connection-angles"
+  ],
+  "hook": "ridge result",
+  "steps": {
+   "model": {
+    "cap": "A frame with a ridge",
+    "say": "Two joints of this frame need a design: the ridge, and the foot of the post."
+   },
+   "select": {
+    "cap": "Select the ridge",
+    "say": "Calculate the model, then select the node at the ridge."
+   },
+   "ridge": {
+    "cap": "Angled butt joint",
+    "beats": [
+     [
+      "Kind",
+      "Choose Angled butt joint. Angles, sizes and forces come from the model."
+     ]
+    ],
+    "cmd": "menu: Add-ons > N. Connection Check (WIP)"
+   },
+   "stand": {
+    "cap": "How the screws stand",
+    "beats": [
+     [
+      "They stand",
+      "Straight across, at an angle, or crossed in pairs. The tool proposes what fits."
+     ]
+    ]
+   },
+   "upright": {
+    "cap": "The cut",
+    "beats": [
+     [
+      "Upright cut",
+      "The cut halves the angle. Tick this for an upright cut."
+     ]
+    ]
+   },
+   "ridge result": {
+    "cap": "Wood presses on wood",
+    "beats": [
+     [
+      "#picture",
+      "The cut takes the pressure, and the screws take the rest."
+     ],
+     [
+      "column Use",
+      "Every check with its rule."
+     ]
+    ]
+   },
+   "select foot": {
+    "cap": "Now the foot",
+    "say": "Now select the node at the foot of the post."
+   },
+   "base": {
+    "cap": "Post base",
+    "beats": [
+     [
+      "Kind",
+      "Choose Post base."
+     ]
+    ]
+   },
+   "stands": {
+    "cap": "Does the post stand on steel?",
+    "beats": [
+     [
+      "Stands on the base plate",
+      "Ticked: the end of the post carries the pressure. Not ticked: the fasteners do."
+     ]
+    ]
+   },
+   "level": {
+    "cap": "What the foot takes",
+    "beats": [
+     [
+      "Foot: level force",
+      "Type what the foot and its anchors take. The maker gives this value."
+     ]
+    ]
+   },
+   "base result": {
+    "cap": "The foot is checked",
+    "beats": [
+     [
+      "#picture",
+      "The dowels take pull and level force. Each one shows how much is used."
+     ]
+    ]
+   },
+   "both sides": {
+    "cap": "Plates on both sides",
+    "beats": [
+     [
+      "Plates on both sides",
+      "Or take two plates outside, with bolts."
+     ]
+    ]
+   },
+   "paper": {
+    "cap": "Save it as a report",
+    "beats": [
+     [
+      "Report...",
+      "Press Report."
+     ]
+    ]
+   },
+   "file": {
+    "cap": "PDF, LaTeX or web page",
+    "beats": [
+     [
+      "File",
+      "Choose PDF, LaTeX for Overleaf, or a web page."
+     ]
+    ]
+   },
+   "page 1": {
+    "cap": "The report",
+    "beats": [
+     [
+      "#part .08 .22 .86 .44",
+      "The joint, its force, and every check."
+     ]
+    ]
+   },
+   "start": {
+    "cap": "No model yet?",
+    "beats": [
+     [
+      "Start with",
+      "No model? Select nothing, and start with an example."
+     ]
+    ]
+   },
+   "Beams on both sides": {
+    "cap": "Beams on both sides",
+    "beats": [
+     [
+      "#picture",
+      "Two beams on one post,"
+     ]
+    ]
+   },
+   "Brace on a post": {
+    "cap": "A brace",
+    "beats": [
+     [
+      "#picture",
+      "a brace on a post,"
+     ]
+    ]
+   },
+   "Node of a truss": {
+    "cap": "Node of a truss",
+    "beats": [
+     [
+      "#picture",
+      "the node of a truss,"
+     ]
+    ]
+   },
+   "Ridge, plates": {
+    "cap": "A ridge with plates",
+    "beats": [
+     [
+      "#picture",
+      "or a ridge with steel plates."
+     ]
+    ]
+   },
+   "Knee": {
+    "cap": "A knee with screws",
+    "beats": [
+     [
+      "#picture",
+      "Butt joints have examples too. Then change sizes and forces to yours."
+     ]
+    ]
+   }
+  },
+  "can": [
+   "Ridge, knee and other joints end to end",
+   "Post base with a plate inside or two outside",
+   "Examples to start from, without a model",
+   "Every check with its rule, also as a report"
+  ],
+  "tips": [
+   "A moment on a butt joint? Better take steel plates",
+   "The anchors and the concrete need their own check",
+   "An open check is not a pass: a value is missing"
   ]
  }
 }
