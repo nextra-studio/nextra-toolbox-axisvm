@@ -28,7 +28,7 @@
     { "id": "JoistCheck", "menu": "N. I-Joist Check   (WIP)", "title": "I-joist check", "dll": "JoistCheckAddon.dll", "guide": "joist-check.md", "status": "wip",
       "summary": "Checks I-joists in bending, shear, bearing and deflection, by their approval or by the 2026 Eurocode 5." },
     { "id": "ConnectionCheck", "menu": "N. Connection Check   (WIP)", "title": "Connection check", "dll": "ConnectionCheckAddon.dll", "guide": "connection-check.md", "status": "wip",
-      "summary": "Designs 16 kinds of timber joint with the forces of the model: screws, bolts, nails, steel plates, hangers, tenons, notches, splices and hold-downs, with a 3D view." },
+      "summary": "Designs 18 kinds of timber joint with the forces of the model: screws, bolts, nails, steel plates, hangers, tenons, notches, splices, butt joints, post bases and hold-downs, with a 3D view." },
     { "id": "FloorVibration", "menu": "N. Floor Vibration   (WIP)", "title": "Floor vibration", "dll": "FloorVibrationAddon.dll", "guide": "floor-vibration.md", "status": "wip",
       "summary": "Shows what people feel when somebody walks on a floor, from the model's own modes, by the 2026 Eurocode 5, with the level at every point in 3D." },
     { "id": "Assistant", "menu": "N. Assistant link   (WIP)", "title": "Assistant link", "dll": "AssistantAddon.dll", "guide": "assistant.md", "status": "wip",

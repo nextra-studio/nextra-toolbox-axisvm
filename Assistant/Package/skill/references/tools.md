@@ -80,7 +80,7 @@ Look first:
 
 Design check of a timber joint by Eurocode 5, second generation or 2004: screws, bolts, nails, steel plates, hangers, tenons, notches, bearing, splices and hold-downs, with forces of the model or own values.
 
-- `kind` (needed): inclined_screws: beam hung on another one. end_grain: nails or screws straight into the end. hanger, angles, plate_inside: steel. on_top: resting, bearing and notch. tenon. step: strut in a notch, with screws or a bolt that hold it. side_by_side: crossing members. bolts: 2 to 4 members or more of a node on through bolts. plates: members of a node at any angle on flat steel plates, with moment: beam to post, knee, gusset, truss node. butt: two members of a node end to end at an angle (ridge, knee, mitre), pressure in the cut and screws through it. along: two members joined along their length. splice, splice_plates, splice_boards: in line. hold_down: strap on a stud. Values: `inclined_screws`, `end_grain`, `hanger`, `angles`, `plate_inside`, `on_top`, `tenon`, `step`, `side_by_side`, `bolts`, `plates`, `butt`, `along`, `splice`, `splice_plates`, `splice_boards`, `hold_down`.
+- `kind` (needed): inclined_screws: beam hung on another one. end_grain: nails or screws straight into the end. hanger, angles, plate_inside: steel. on_top: resting, bearing and notch. tenon. step: strut in a notch, with screws or a bolt that hold it. side_by_side: crossing members. bolts: 2 to 4 members or more of a node on through bolts. plates: members of a node at any angle on flat steel plates, with moment: beam to post, knee, gusset, truss node. butt: two members of a node end to end at an angle (ridge, knee, mitre), pressure in the cut and screws through it. along: two members joined along their length. splice, splice_plates, splice_boards: in line. hold_down: strap on a stud. base: a post on a steel foot. Values: `inclined_screws`, `end_grain`, `hanger`, `angles`, `plate_inside`, `on_top`, `tenon`, `step`, `side_by_side`, `bolts`, `plates`, `butt`, `along`, `splice`, `splice_plates`, `splice_boards`, `hold_down`, `base`.
 - `node`: Node of the joint: sizes, materials, angles and forces come from the model. Left out: give sizes and forces yourself.
 - `line1`: The member that brings the load, if the choice of the tool is wrong.
 - `line2`: The member that receives it.
@@ -131,7 +131,12 @@ Design check of a timber joint by Eurocode 5, second generation or 2004: screws,
 - `plate_e2_mm`: The same across the member.
 - `gap_mm`: Gap between the members.
 - `declared_kN`: Design load of hanger, bracket or anchor by its approval.
-- `declared_side_kN`: Steel parts: design load sideways by the approval.
+- `declared_side_kN`: Steel parts: design load sideways by the approval; base: level force of foot and anchors.
+- `stands_on_plate`: base: the post stands on the base plate. true if left out; false: a gap, and the fasteners take the pressure.
+- `plates_outside`: base: plates on both sides instead of one in a slot (bolts only).
+- `base_width_mm`: base: plate under the post. All of the post if left out.
+- `base_depth_mm`: base: the same along the depth.
+- `declared_pressure_kN`: base with a gap: pressure the steel foot takes.
 - `square_to_lower`: step: the screws or bolts stand square to the lower member, not to the strut.
 - `fastener2`: Steel parts: fastener in the receiving member.
 - `rows2`: 
