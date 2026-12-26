@@ -254,11 +254,12 @@ namespace AxisVM_plugin.UI
             {
                 case SlsQuantity.Winst: return "w_inst, instantaneous: the elastic deflection under the characteristic combination with E_mean, measured from the unloaded (cambered) beam.";
                 case SlsQuantity.Wcreep: return "w_creep, creep: what is added over the service life, kdef × (G + ψ2·Q). Only the permanent load and the quasi-permanent share of Q creep.";
-                case SlsQuantity.Wfin: return "w_fin, final: w_inst + w_creep, measured from the unloaded (cambered) beam (EC5 2.2.3(5)).";
-                case SlsQuantity.WnetFin: return "w_net,fin = w_eind, net final: w_fin minus the precamber w_c, measured from the straight line between the supports. NL default ≤ l/250.";
-                case SlsQuantity.Wbij: return "w_bij = w2 + w3, additional deflection: what happens after the finishes and partitions are in place: creep (w2) plus the rest of the variable load (w3). Protects finishes, partitions and glazing. NL default ≤ 3/1000·l (l/333), brittle partitions l/500. Precamber does not help.";
+                case SlsQuantity.Wfin: return "w_fin, final: w_inst + w_creep, measured from the unloaded (cambered) beam: w_tot of EN 1995-1-1:2025, (9.2).";
+                case SlsQuantity.WnetFin: return "w_max = w_net,fin = w_eind, net final, (9.1): w_fin minus the precamber w_c, measured from the straight line between the supports. NL default ≤ l/250.";
+                case SlsQuantity.Wbij: return "w_bij = w2 + w3, additional deflection: what happens after the finishes and partitions are in place: creep (w2) plus the rest of the variable load (w3). Protects finishes, partitions and glazing. EN 1990:2023 Table A.1.10: l/250 to l/500. NL: 3/1000·l (l/333), brittle partitions l/500. Precamber does not help.";
                 case SlsQuantity.WbijFreq: return "w_bij, NA frequent reading: kdef·(G + ψ2·Q) + ψ1·Q (w1 read as G only). Larger than Harff's reading for categories C, D and E; tick it to check both.";
-                default: return "w_max, appearance: the quasi-permanent final deflection (G + ψ2·Q)(1 + kdef) minus the precamber, measured from the line between the supports. NL default ≤ l/250.";
+                case SlsQuantity.W23Freq: return "w2 + w3 under the frequent combination, comfort of users: creep kdef·(G + ψ2·Q) plus (ψ1 − ψ2)·Q of the leading load, (9.6) and (9.10). EN 1990:2023 Table A.1.10: l/300.";
+                default: return "w1 + w2 − w_c, appearance: the quasi-permanent final deflection (G + ψ2·Q)(1 + kdef) minus the precamber, measured from the line between the supports. EN 1990:2023 Table A.1.10 and NL: l/250.";
             }
         }
 
@@ -289,9 +290,10 @@ namespace AxisVM_plugin.UI
             new TermRow(SlsQuantity.Wcreep, "w_{creep}", "creep over the service life", "k_{def}·(w_{G} + Σ ψ_{2,i}·w_{Q,i})", "-"),
             new TermRow(SlsQuantity.Wfin, "w_{fin}", "final = instantaneous + creep", "w_{inst} + w_{creep}", "EC5: l/150 – l/300"),
             new TermRow(SlsQuantity.WnetFin, "w_{net,fin} = w_{eind}", "net final, from the support line", "w_{fin} − w_{c}", "NL: l/250"),
-            new TermRow(SlsQuantity.Wbij, "w_{bij} = w_{2} + w_{3}", "additional, after finishes (Harff)", "k_{def}·w_{G} + w_{Q}·(1 + ψ_{2}k_{def} − ψ_{2})", "NL: 3l/1000; l/500 brittle"),
+            new TermRow(SlsQuantity.Wbij, "w_{bij} = w_{2} + w_{3}", "additional, after finishes", "k_{def}·w_{G} + w_{Q}·(1 + ψ_{2}k_{def} − ψ_{2})", "l/250 – l/500; NL: 3l/1000"),
             new TermRow(SlsQuantity.WbijFreq, "w_{bij} (NA frequent)", "additional, NA reading (w_{1} = G)", "k_{def}·(w_{G} + ψ_{2}w_{Q}) + ψ_{1}w_{Q}", "NL: 3l/1000"),
-            new TermRow(SlsQuantity.WqpFin, "w_{max}", "appearance: quasi-permanent sag", "(w_{G} + ψ_{2}w_{Q})·(1 + k_{def}) − w_{c}", "NL: l/250")
+            new TermRow(SlsQuantity.W23Freq, "w_{2} + w_{3} (frequent)", "comfort of users", "k_{def}·(w_{G} + ψ_{2}w_{Q}) + (ψ_{1} − ψ_{2})·w_{Q}", "l/300"),
+            new TermRow(SlsQuantity.WqpFin, "w_{1} + w_{2} − w_{c}", "appearance: quasi-permanent sag", "(w_{G} + ψ_{2}w_{Q})·(1 + k_{def}) − w_{c}", "l/250")
         };
 
         /// <summary>
@@ -396,7 +398,7 @@ namespace AxisVM_plugin.UI
             Dim(g, f, x2, top, At(w1), "w_{1}", null);
             Dim(g, f, x2, At(w1), At(w2), "w_{2}", null);
             Dim(g, f, x2, At(w2), At(wFin), "w_{3}", null);
-            Dim(g, f, x2 + col, At(w1), At(wFin), "w_{bij}", SlsQuantity.Wbij, SlsQuantity.WbijFreq);
+            Dim(g, f, x2 + col, At(w1), At(wFin), "w_{2} + w_{3}", SlsQuantity.Wbij, SlsQuantity.WbijFreq, SlsQuantity.W23Freq);
             Dim(g, f, x2 + 2 * col, chordY, At(wFin), "w_{max}", SlsQuantity.WqpFin, SlsQuantity.WnetFin);
             TextRenderer.DrawText(g, "EC5", b, new Point(x1, area.Bottom - 16), Ink);
             TextRenderer.DrawText(g, "NL NA", b, new Point(x2, area.Bottom - 16), Ink);
@@ -437,9 +439,9 @@ namespace AxisVM_plugin.UI
             TextRenderer.DrawText(g, "…", f, new Point((int)(x + width - 12), (int)y), col);
         }
 
-        private void Dim(Graphics g, Font f, int x, float y1, float y2, string label, SlsQuantity? q, SlsQuantity? q2 = null)
+        private void Dim(Graphics g, Font f, int x, float y1, float y2, string label, SlsQuantity? q, SlsQuantity? q2 = null, SlsQuantity? q3 = null)
         {
-            bool hot = highlight.HasValue && (q == highlight || q2 == highlight);
+            bool hot = highlight.HasValue && (q == highlight || q2 == highlight || q3 == highlight);
             using (Pen p = new Pen(hot ? Hot : Ink, hot ? 3 : 1.2f))
             {
                 g.DrawLine(p, x, y1, x, y2);

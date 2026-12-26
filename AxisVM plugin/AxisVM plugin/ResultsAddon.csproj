@@ -60,12 +60,14 @@
     <Compile Include="..\..\Shared\Ui\View3D.cs"><Link>UI\View3D.cs</Link></Compile>
     <Compile Include="Addons\ResultsAddon.cs" />
     <Compile Include="..\..\Shared\Results\ResultData.cs"><Link>Results\ResultData.cs</Link></Compile>
+    <Compile Include="..\..\Shared\Results\ModelProperties.cs"><Link>Results\ModelProperties.cs</Link></Compile>
     <Compile Include="..\..\Shared\Results\ResultFile.cs"><Link>Results\ResultFile.cs</Link></Compile>
     <Compile Include="..\..\Shared\Results\ResultsForm.cs"><Link>Results\ResultsForm.cs</Link><SubType>Form</SubType></Compile>
     <Compile Include="Functions\ResultsFunction.cs" />
     <Compile Include="UI\ResultsToRhinoForm.cs"><SubType>Form</SubType></Compile>
     <Compile Include="Core\ModelResults.cs" />
     <Compile Include="Core\ResultLevels.cs" />
+    <Compile Include="Core\PropertyReader.cs" />
     <Compile Include="Core\LiveResults.cs" />
     <Compile Include="Core\LinkFile.cs" />
     <Compile Include="Core\LinkState.cs" />

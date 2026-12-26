@@ -13,7 +13,7 @@ namespace Nextra.Assistant
     public sealed class Problem : Exception { public Problem(string message) : base(message) { } }
 
     /// <summary>The one place of the toolbox version; the add-on and the server compare it.</summary>
-    public static class Toolbox { public const string Version = "1.1.0"; }
+    public static class Toolbox { public const string Version = "1.2.0"; }
 
     public enum Kind { Text, Number, Whole, Flag, Choice, Ids, Texts, Numbers, File }
 
@@ -33,6 +33,13 @@ namespace Nextra.Assistant
         {
             return new Arg(name, Kind.Ids, (line == null ? "" : line + " ") + "AxisVM " + of + ": numbers [1,2,5], \"1-4, 8\", \"all\" or \"selected\".") { Of = of, Default = "selected" };
         }
+        /// <summary>The calculation as a document; the same two arguments for every tool that checks something. each: what there can be several of.</summary>
+        public static Arg[] Report(string each)
+        {
+            Arg file = new Arg("report", Kind.File, "Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html."); return each == null ? new[] { file } : new[] { file, new Arg("report_all", Kind.Flag, "true: every " + each + " in full in the report; else the worst one, with all of them in the summary.").Or("false") };
+        }
+        /// <summary>The loads that vibrate with a floor; the same for every tool that needs them.</summary>
+        public static Arg MassLoads() { return new Arg("mass_loads", Kind.Texts, "Vibration: the load cases that lie on the floor, as \"name\" or \"name: percent\", such as [\"G\", \"Q homes: 10\"]. Without a percent: dead load 100, every other load 10 (EN 1995-1-1:2025, 9.3.1.2). No roof load, snow or wind. Left out: as ticked in the window, else dead load 100 and live load on floors 10; the answer says which."); }
         public static Arg DryRun(string line = "true: only say what would happen; the model stays as it is.") { return new Arg("dry_run", Kind.Flag, line) { Default = "false" }; }
         public Arg Called(string also) { Also = also; return this; }
         public Arg Need() { Required = true; Default = ""; return this; }
@@ -101,10 +108,48 @@ namespace Nextra.Assistant
             throw new Problem("There is no tool \"" + name + "\"." + Suggest(n, All.Select(x => x.Name)) + " Tools: " + string.Join(", ", All.Select(x => x.Name)) + ".");
         }
 
-        private static string Suggest(string given, IEnumerable<string> names)
+        private static string Nearest(string given, IEnumerable<string> names)
         {
             string best = names.OrderBy(x => Distance(given, x)).FirstOrDefault();
-            return best != null && Distance(given, best) <= Math.Max(2, given.Length / 2) ? " Did you mean \"" + best + "\"?" : "";
+            return best != null && Distance(given, best) <= Math.Max(2, given.Length / 2) ? best : null;
+        }
+        private static string Suggest(string given, IEnumerable<string> names) { string best = Nearest(given, names); return best == null ? "" : " Did you mean \"" + best + "\"?"; }
+
+        // ---- one way to write a call, at every entrance
+
+        /// <summary>How the caller reached this program: "mcp", "lib" (the script axisvm_toolbox of nextra.rhinogh and nextra.axisvm) or "line" (a terminal). Examples are written so that they can be copied there.</summary>
+        public static string Entrance = Environment.GetEnvironmentVariable("NEXTRA_ENTRANCE") == "lib" ? "lib" : "line";
+
+        public static string Written(Tool t, string args)
+        {
+            return Entrance == "mcp" ? "axt_run {\"tool\": \"" + t.Name + "\", \"args\": " + args + "}" : Entrance == "lib" ? "run {\"lib\": \"axisvm_toolbox\", \"args\": {\"call\": \"run\", \"tool\": \"" + t.Name + "\", \"args\": " + args + "}}" : t.Name + " " + args;
+        }
+        private static string HelpOn(string tool) { return Entrance == "mcp" ? "axt_help {\"tool\": \"" + tool + "\"}" : Entrance == "lib" ? "run {\"lib\": \"axisvm_toolbox\", \"args\": {\"call\": \"help\", \"tool\": \"" + tool + "\"}}" : "help " + tool; }
+
+        /// <summary>A call may be one line: "joist_check lines=3-8 method=eurocode", with "..." around a value with spaces, or "joist_check {json}". The rest of the line joins the arguments that came beside it.</summary>
+        public static string Line(string call, ref JsonValue args)
+        {
+            string s = (call ?? "").Trim(); int at = s.IndexOfAny(new[] { ' ', '\t', '\n', '{' }); if (args != null && args.Type == JsonValue.JsonType.String) args = Words(args.StringValue); if (at < 0) return s;
+            JsonValue rest = Words(s.Substring(at)); if (args != null && !args.IsNull) { if (args.Type != JsonValue.JsonType.Object) throw new Problem("args must be an object."); foreach (KeyValuePair<string, JsonValue> kv in args.ObjectValue) rest.Set(kv.Key, kv.Value); } args = rest; return s.Substring(0, at);
+        }
+        /// <summary>name=value name="a value" flag, or JSON.</summary>
+        public static JsonValue Words(string s)
+        {
+            s = (s ?? "").Trim(); if (s.Length == 0) return JsonValue.Obj(); if (s.StartsWith("{")) try { return JsonValue.Parse(s); } catch (Exception ex) { throw new Problem("The arguments are not valid JSON: " + ex.Message); }
+            List<string> words = new List<string>(); StringBuilder w = new StringBuilder(); bool quoted = false; int deep = 0;
+            foreach (char c in s) { if (c == '"') quoted = !quoted; if (!quoted) deep += c == '[' || c == '{' ? 1 : c == ']' || c == '}' ? -1 : 0; if (char.IsWhiteSpace(c) && !quoted && deep <= 0) { if (w.Length > 0) words.Add(w.ToString()); w.Clear(); } else w.Append(c); }
+            if (quoted) throw new Problem("A quotation mark is missing in: " + s); if (w.Length > 0) words.Add(w.ToString()); return Words(words);
+        }
+        public static JsonValue Words(IEnumerable<string> words)
+        {
+            JsonValue o = JsonValue.Obj();
+            foreach (string word in words)
+            {
+                string x = word.StartsWith("--") ? word.Substring(2) : word; int i = x.IndexOf('='); if (i == 0 || i < 0 && !x.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '-')) throw new Problem("\"" + word + "\" is not name=value. Write for example lines=3-8 case=\"Live load\", or JSON.");
+                if (i < 0) { o.Set(x, JsonValue.Bool(true)); continue; } string v = x.Substring(i + 1); JsonValue read = null; if (v.StartsWith("[") || v.StartsWith("{")) try { read = JsonValue.Parse(v); } catch { }
+                o.Set(x.Substring(0, i), read ?? JsonValue.Str(v.Length > 1 && v.StartsWith("\"") && v.EndsWith("\"") ? v.Substring(1, v.Length - 2) : v));
+            }
+            return o;
         }
 
         internal static int Distance(string a, string b)
@@ -119,22 +164,46 @@ namespace Nextra.Assistant
             return row[b.Length];
         }
 
-        /// <summary>The arguments as the tool declares them: spelling, types, limits. A wrong one is answered with the right one.</summary>
+        /// <summary>Other words for the same thing, taken when the tool has that argument and none of the given name.</summary>
+        private static readonly Dictionary<string, string> Same = new Dictionary<string, string> { { "members", "lines" }, { "beams", "lines" }, { "joists", "lines" }, { "ribs", "lines" }, { "line", "lines" }, { "sheets", "domains" }, { "slabs", "domains" }, { "surfaces", "domains" }, { "walls", "domains" }, { "domain", "domains" }, { "pdf", "report" }, { "report_file", "report" }, { "report_path", "report" } };
+
+        /// <summary>The arguments as the tool declares them: spelling, types, limits. All that is wrong is said at once, with the whole call put right.</summary>
         public static Dictionary<string, JsonValue> Check(Tool t, JsonValue given)
         {
             Dictionary<string, JsonValue> r = new Dictionary<string, JsonValue>();
             if (given == null || given.IsNull) given = JsonValue.Obj();
             if (given.Type == JsonValue.JsonType.String) try { given = JsonValue.Parse(given.StringValue); } catch { }   // arguments sent as text
-            if (given.Type != JsonValue.JsonType.Object) throw new Problem("args must be an object, for example " + (t.Examples.Length > 0 ? t.Examples[0].Args : "{}") + ".");
+            if (given.Type != JsonValue.JsonType.Object) throw new Problem("args must be an object, for example " + Written(t, t.Examples.Length > 0 ? t.Examples[0].Args : "{}"));
+            List<string> wrong = new List<string>(); JsonValue right = JsonValue.Obj(); bool unknown = false;
             foreach (KeyValuePair<string, JsonValue> kv in given.ObjectValue)
             {
-                Arg a = t.Args.FirstOrDefault(x => Plain(x.Name) == Plain(kv.Key)) ?? t.Args.FirstOrDefault(x => x.Also != null && Plain(x.Also) == Plain(kv.Key));
-                if (a == null) throw new Problem(t.Name + " has no argument \"" + kv.Key + "\"." + Suggest(Plain(kv.Key), t.Args.Select(x => x.Name)) + " Arguments: " + (t.Args.Length == 0 ? "none" : string.Join(", ", t.Args.Select(x => x.Name))) + ".");
+                Arg a = t.Args.FirstOrDefault(x => Plain(x.Name) == Plain(kv.Key)) ?? t.Args.FirstOrDefault(x => x.Also != null && Plain(x.Also) == Plain(kv.Key)); string same;
+                if (a == null && Same.TryGetValue(Plain(kv.Key), out same)) a = t.Args.FirstOrDefault(x => x.Name == same && !given.ObjectValue.Keys.Any(k => Plain(k) == same));
+                if (a == null)
+                {
+                    unknown = true; string best = Nearest(Plain(kv.Key), t.Args.Select(x => x.Name).Where(x => !given.ObjectValue.Keys.Any(k => Plain(k) == x))); wrong.Add(t.Name + " has no argument \"" + kv.Key + "\"." + (best == null ? "" : " Did you mean \"" + best + "\"?")); if (best == null || kv.Value == null || kv.Value.IsNull) continue;
+                    a = t.Args.First(x => x.Name == best); try { right.Set(best, Fit(a, kv.Value)); } catch (Problem) { right.Set(best, JsonValue.Str(Gap(a))); } continue;
+                }
                 if (kv.Value == null || kv.Value.IsNull) continue;
-                r[a.Name] = Fit(a, kv.Value);
+                try { r[a.Name] = Fit(a, kv.Value); right.Set(a.Name, r[a.Name]); }
+                catch (Problem ex) { wrong.Add(ex.Message); string near = a.Kind == Kind.Choice ? Nearest(Plain(kv.Value.AsString("")), a.Choices) : null; right.Set(a.Name, JsonValue.Str(near ?? Gap(a))); }
             }
-            foreach (Arg a in t.Args) if (a.Required && !r.ContainsKey(a.Name)) throw new Problem(t.Name + " needs \"" + a.Name + "\": " + a.Line);
-            return r;
+            foreach (Arg a in t.Args)
+                if (a.Required && !r.ContainsKey(a.Name))
+                {
+                    if (right[a.Name] != null) continue; wrong.Add(t.Name + " needs \"" + a.Name + "\": " + a.Line); right.Set(a.Name, JsonValue.Str(Gap(a)));
+                }
+            if (wrong.Count == 0) return r; string fix = right.ToLine();
+            throw new Problem(string.Join(" ", wrong) + (unknown ? " Arguments: " + (t.Args.Length == 0 ? "none" : string.Join(", ", t.Args.Select(x => x.Name))) + "." : "") + "\nCorrected call: " + Written(t, fix) + (fix.Contains("<") ? "\nPut a value where < > stands." : ""));
+        }
+        /// <summary>What stands in a corrected call where only the caller knows the value.</summary>
+        private static string Gap(Arg a)
+        {
+            switch (a.Kind)
+            {
+                case Kind.Number: case Kind.Whole: return "<" + (a.Kind == Kind.Whole ? "whole number" : "number") + (double.IsInfinity(a.Min) || double.IsInfinity(a.Max) ? "" : " " + F(a.Min) + " to " + F(a.Max)) + ">";
+                case Kind.Flag: return "<true or false>"; case Kind.Choice: return "<" + string.Join(" | ", a.Choices) + ">"; case Kind.Ids: return "<numbers>"; case Kind.File: return "<whole path>"; default: return "<" + a.Name + ">";
+            }
         }
 
         private static JsonValue Fit(Arg a, JsonValue v)
@@ -154,7 +223,7 @@ namespace Nextra.Assistant
                     if (s == "false" || s == "no" || s == "0") return JsonValue.Bool(false);
                     throw new Problem(a.Name + " must be true or false.");
                 case Kind.Choice:
-                    string c = Plain(v.AsString("")), hit = a.Choices.FirstOrDefault(x => Plain(x) == c);
+                    string c = Plain(v.AsString("")), hit = a.Choices.FirstOrDefault(x => Plain(x) == c); double is1, is2; if (hit == null && double.TryParse(v.AsString("").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out is1)) hit = a.Choices.FirstOrDefault(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out is2) && Math.Abs(is1 - is2) < 1e-9);   // 2 for "2.0"
                     if (hit == null && c.Length > 3 && !c.StartsWith("no"))   // "load_panels" for panels: when it can only mean one of them ("not linear" cannot be read so)
                     {
                         List<string> fit = a.Choices.Where(x => c.Contains(Plain(x)) || Plain(x).Contains(c)).ToList(); if (fit.Count == 1) hit = fit[0];
@@ -190,7 +259,7 @@ namespace Nextra.Assistant
             string[] w = (words ?? "").ToLowerInvariant().Split(new[] { ' ', ',', '.', '?', '_', '-', '/' }, StringSplitOptions.RemoveEmptyEntries).Where(x => x.Length > 1 && !Small.Contains(x)).ToArray();
             var hits = All.Select(t => new { Tool = t, Score = w.Sum(x => Score(t, x)) }).Where(x => x.Score > 0).OrderByDescending(x => x.Score).Take(5).ToList();
             if (w.Length == 0 || hits.Count == 0) return (w.Length == 0 ? "" : "Nothing fits \"" + words + "\". ") + "All tools:\n" + List();
-            return string.Join("\n", hits.Select(h => h.Tool.Name + "(" + Signature(h.Tool) + ")\n    " + h.Tool.Line)) + "\naxt_help {\"tool\": \"" + hits[0].Tool.Name + "\"} shows arguments and examples.";
+            return string.Join("\n", hits.Select(h => h.Tool.Name + "(" + Signature(h.Tool) + ")\n    " + h.Tool.Line)) + "\n" + HelpOn(hits[0].Tool.Name) + " shows arguments and examples.";
         }
         private static readonly HashSet<string> Small = new HashSet<string> { "the", "of", "to", "in", "on", "for", "and", "or", "with", "an", "is", "are", "all", "my", "how", "do", "what", "from", "model", "axisvm" };
         private static int Score(Tool t, string w)
@@ -214,7 +283,7 @@ namespace Nextra.Assistant
             foreach (Arg a in t.Args)
                 b.Append("  ").Append(a.Name).Append(a.Required ? " (needed)" : "").Append(": ").Append(a.Line).Append(a.Choices != null ? " Values: " + string.Join(", ", a.Choices) + "." : "").Append(a.Default.Length > 0 ? " Default: " + a.Default + "." : "").Append('\n');
             foreach (string n in t.Notes) b.Append("Note: ").Append(n).Append('\n');
-            foreach (Example e in t.Examples) b.Append(e.Line).Append(":\n  axt_run {\"tool\": \"").Append(t.Name).Append("\", \"args\": ").Append(e.Args).Append("}\n");
+            foreach (Example e in t.Examples) b.Append(e.Line).Append(":\n  ").Append(Written(t, e.Args)).Append('\n');
             return b.ToString().TrimEnd();
         }
 
@@ -258,6 +327,31 @@ namespace Nextra.Assistant
         public List<double> Numbers(string name)
         {
             return Texts(name).Select(x => { double d; if (!double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out d)) throw new Problem(name + ": \"" + x + "\" is not a number."); return d; }).ToList();
+        }
+
+        /// <summary>Writes the report when the call asks for one. Without the argument nothing happens.</summary>
+        internal void Report(Func<bool, Nextra.Report.ReportPaper> make)
+        {
+            if (!Has("report")) { if (Has("report_all")) throw new Problem("report_all needs report: the file to write."); return; }
+            string file = ReportFile(), remark, made = make(Has("report_all") && Flag("report_all")).Save(file, out remark); Say("Report written: " + made + "." + (remark.Length > 0 ? " " + remark : ""));
+        }
+        /// <summary>The file of the report, checked. Call it before a long calculation, so that a wrong name does not waste it.</summary>
+        internal string ReportFile()
+        {
+            if (!Has("report")) return null; string file = File("report", true), end = System.IO.Path.GetExtension(file).ToLowerInvariant(); if (end != ".pdf" && end != ".tex" && end != ".html") throw new Problem("report must end in .pdf, .tex or .html."); if (System.IO.File.Exists(file)) throw new Problem("There is already a file " + file + ". Give another name."); return file;
+        }
+
+        /// <summary>Puts the percents of mass_loads on the load cases; the cases that are not named do not count. False: the argument was not given.</summary>
+        internal bool Shares(string name, List<SlsLoadCase> cases)
+        {
+            if (!Has(name)) return false; Dictionary<SlsLoadCase, double> want = new Dictionary<SlsLoadCase, double>();
+            foreach (string text in Texts(name))
+            {
+                SlsLoadCase c = cases.FirstOrDefault(x => string.Equals(x.Name, text.Trim(), StringComparison.OrdinalIgnoreCase)); double share = double.NaN;
+                if (c == null) { int at = text.LastIndexOfAny(new[] { ':', '=' }); if (at > 0 && double.TryParse(text.Substring(at + 1).Replace("%", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out share)) c = cases.FirstOrDefault(x => string.Equals(x.Name, text.Substring(0, at).Trim(), StringComparison.OrdinalIgnoreCase)); }
+                if (c == null) throw new Problem("\"" + text + "\" is no load case with a percent. The model has: " + string.Join(", ", cases.Select(x => x.Name)) + ". Write for example \"" + cases.Select(x => x.Name).FirstOrDefault() + ": 100\"."); if (share < 0 || share > 100) throw new Problem("The percent of " + c.Name + " must be from 0 to 100."); want[c] = double.IsNaN(share) ? MassShare.Ticked(c) : share;
+            }
+            foreach (SlsLoadCase c in cases) { double x; c.Mass = want.TryGetValue(c, out x) ? x : 0; } return true;
         }
 
         /// <summary>A file name that must be a whole path; made ready to write to when <paramref name="write"/>.</summary>

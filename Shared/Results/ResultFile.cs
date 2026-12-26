@@ -32,6 +32,9 @@ namespace Nextra.Results
             }
         }
         public List<ResultElement> Model { get { return model; } }
+        private readonly List<PropertySet> properties = new List<PropertySet>();
+        /// <summary>The sections and materials with all their values; empty in files written before toolbox 1.2.</summary>
+        public List<PropertySet> Properties { get { return properties; } }
         public List<ResultCase> Cases { get { return Tables.Select(t => t.Case).Distinct().ToList(); } }
         public List<ResultKind> Kinds { get { return ResultKind.All.Where(k => Tables.Any(t => t.Kind == k && t.Rows.Count > 0)).ToList(); } }
         public ResultTable Table(ResultKind kind, ResultCase c)
@@ -51,7 +54,7 @@ namespace Nextra.Results
         // ------------------------------------------------------------------ writing
 
         /// <summary>Writes the chosen tables. The old file stays as it is until the new one is complete.</summary>
-        public static int Write(string path, string modelName, string program, IEnumerable<ResultElement> geometry, IEnumerable<ResultTable> tables)
+        public static int Write(string path, string modelName, string program, IEnumerable<ResultElement> geometry, IEnumerable<PropertySet> properties, IEnumerable<ResultTable> tables)
         {
             List<ResultTable> list = tables.Where(t => t.Rows.Count > 0 || t.Notes.Count > 0).ToList();
             Dictionary<ResultElement, int> index = new Dictionary<ResultElement, int>();
@@ -75,9 +78,12 @@ namespace Nextra.Results
                         if (!string.IsNullOrEmpty(kv.Value)) w.Write(",\"" + kv.Key + "\":" + S(kv.Value));
                     if (e.Thickness > 0) w.Write(",\"thickness\":" + N(e.Thickness));
                     if (e.Rhino.Count > 0) w.Write(",\"rhino\":[" + string.Join(",", e.Rhino.Select(S)) + "]");
+                    if (e.Kdef > 0) w.Write(",\"kdef\":" + N(e.Kdef));
                     if (e.LocalZ != null) w.Write(",\"z\":" + X(e.LocalZ));
                     w.Write(",\"points\":[" + string.Join(",", e.Points.Select(X)) + "]}");
                 }
+                w.Write("],\n\"properties\":[" + string.Join(",", (properties ?? new PropertySet[0]).Select(p => "\n{\"what\":" + S(p.What) + ",\"name\":" + S(p.Name) + ",\"values\":[" +
+                        string.Join(",", p.Items.Select(i => "[" + S(i.Key) + "," + S(i.Name) + "," + S(i.Unit) + "," + (i.IsText ? S(i.Text) : N(i.Value)) + "]")) + "]}")));
                 w.Write("],\n\"tables\":[");
                 for (int i = 0; i < list.Count; i++)
                 {
@@ -126,11 +132,20 @@ namespace Nextra.Results
                 if (j["domain"] != null) e.Domain = j["domain"].AsInt(0);
                 if (j["thickness"] != null) e.Thickness = j["thickness"].AsDouble(0);
                 if (j["rhino"] != null) foreach (JsonValue g in j["rhino"].ArrayValue) e.Rhino.Add(g.AsString(""));
+                if (j["kdef"] != null) e.Kdef = j["kdef"].AsDouble(0);
                 if (j["z"] != null) e.LocalZ = Point(j["z"]);
                 foreach (JsonValue p in j["points"].ArrayValue) e.Points.Add(Point(p));
                 elements.Add(e);
             }
             file.model.AddRange(elements.Take(root["shown"] == null ? 0 : root["shown"].AsInt(0)));
+
+            if (root["properties"] != null) foreach (JsonValue j in root["properties"].ArrayValue)
+            {
+                PropertySet p = new PropertySet { What = Text(j, "what"), Name = Text(j, "name") };
+                foreach (JsonValue i in j["values"].ArrayValue)
+                    p.Items.Add(i.At(3).Type == JsonValue.JsonType.Number ? new PropertyValue(i.At(0).AsString(""), i.At(1).AsString(""), i.At(2).AsString(""), i.At(3).NumberValue) : new PropertyValue(i.At(0).AsString(""), i.At(1).AsString(""), i.At(3).AsString("")));
+                file.properties.Add(p);
+            }
 
             Dictionary<string, ResultCase> cases = new Dictionary<string, ResultCase>();
             foreach (JsonValue j in root["tables"].ArrayValue)

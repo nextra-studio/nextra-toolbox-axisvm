@@ -51,6 +51,8 @@ Node, Member, Surface, From Rhino  >  Model  >  Send  >  AxisVM  >  Results
 5. Change something and send again: AxisVM rebuilds only what changed.
 6. After the analysis choose **Send to Rhino** in **N. Results** (or ask an assistant for `results_to_rhino`). **Results** gives the values in one branch per element, in the order of your elements.
 
+**Properties** reads what AxisVM has for every member: EA, EI and GA, the section (A, Iy, W, ...) and the material (E, G, strengths). Name a value at the input `Value`, or take them all; the output `Names` lists them. **Section Data** does the same for one section or material. Both read the file of **Results** and need no analysis, only **Send to Rhino** in AxisVM.
+
 **From Rhino** takes objects that were tagged with AxPoint, AxLine or AxDomain into the model. **Bake** puts the model into Rhino with all its attributes.
 
 ## Example

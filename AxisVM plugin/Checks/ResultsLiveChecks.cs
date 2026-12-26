@@ -19,7 +19,8 @@ internal static class ResultsLiveChecks
 
     /// <summary>AxisVM 2027 leaves an analysis unfinished now and then (about 1 run in 5, December 2026; cause unknown): one second try, never a silent one.</summary>
     private static void Again(string kind, string why) { Console.WriteLine("      SECOND TRY: the " + kind + " analysis came back unfinished [" + (why ?? "").Trim() + "]"); System.Threading.Thread.Sleep(1500); }
-    private static void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS  " : "FAIL  ") + name); if (!ok) failures++; }
+    private static void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS  " : "FAIL  ") + name + "  (" + clock.Elapsed.TotalSeconds.ToString("0") + " s)"); if (!ok) failures++; }
+    private static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
     private static void Near(double got, double want, double share, string name)
     {
         Check(Math.Abs(got - want) <= Math.Max(1e-6, Math.Abs(want) * share), name + ": " + got.ToString("0.#####") + ", by hand " + want.ToString("0.#####"));
@@ -80,7 +81,7 @@ internal static class ResultsLiveChecks
             int steel = m.Materials.AddFromCatalog(ENationalDesignCode.ndcEuroCode, "S 235"), concrete = m.Materials.AddFromCatalog(ENationalDesignCode.ndcEuroCode, "C30/37");
             int sec = m.CrossSections.AddRectangular("100x200", 0.1, 0.2, ECrossSectionProcess.cspOther);
             double E = m.Materials.Item[steel].ex, I = 0.1 * 0.2 * 0.2 * 0.2 / 12, W = 0.1 * 0.2 * 0.2 / 6;
-            RPoint3d e0 = new RPoint3d();
+            RPoint3d e0 = new RPoint3d(); int ipe = m.CrossSections.AddFromCatalog(ECrossSectionShape.cssI, "IPE 300"), c24 = m.Materials.AddFromCatalog(ENationalDesignCode.ndcEuroCode, "C24"); Check(ipe > 0 && c24 > 0, "IPE 300 and C24 from the catalogue (" + ipe + ", " + c24 + ")");
 
             // 1. Simple beam in two lines, 6 m, 5 kN/m down; its two lines stand for one Rhino curve.
             int a = m.Nodes.Add(0, 0, 0), b = m.Nodes.Add(3, 0, 0), c = m.Nodes.Add(6, 0, 0), l1 = Line(a, b), l2 = Line(b, c);
@@ -202,7 +203,7 @@ internal static class ResultsLiveChecks
 
             // ---- the file
             string path = Path.Combine(folder, "Results check" + ResultFile.Extension); System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew();
-            List<ResultTable> all = live.Kinds.SelectMany(k => live.Cases.Select(x => live.Table(k, x))).ToList(); int rows = ResultFile.Write(path, live.Name, "AxisVM", live.Model, all);
+            List<ResultTable> all = live.Kinds.SelectMany(k => live.Cases.Select(x => live.Table(k, x))).ToList(); int rows = ResultFile.Write(path, live.Name, "AxisVM", live.Model, live.Properties, all);
             Console.WriteLine("      " + rows + " rows, " + new FileInfo(path).Length / 1024 + " kB, " + w.ElapsedMilliseconds + " ms");
             ResultFile back = ResultFile.Read(path);
             Check(back.Tables.Sum(t => t.Rows.Count) == rows && back.Model.Count == live.Model.Count && back.Cases.Count == live.Cases.Count, "file: read back complete (" + back.Tables.Count + " tables, " + back.Model.Count + " elements)");
@@ -210,6 +211,24 @@ internal static class ResultsLiveChecks
             foreach (ResultTable t in all) { ResultTable u = back.Table(t.Kind, back.Cases.First(x => x.Name == t.Case.Name && x.Nonlinear == t.Case.Nonlinear)); for (int i = 0; i < t.Rows.Count; i++) for (int k = 0; k < t.Rows[i].Values.Length; k++) { double g = t.Rows[i].Values[k], h = u.Rows[i].Values[k]; if (double.IsNaN(g) != double.IsNaN(h) || Math.Abs(g - h) > 1e-6 * Math.Max(1, Math.Abs(g)) || t.Rows[i].Element.Id != u.Rows[i].Element.Id) same = false; } }
             Check(same, "file: every value and element is the same");
             Check(back.Model.Count(x => x.What == "domain") == 5 && back.Model.Where(x => x.What == "domain").All(x => x.Points.Count == 4), "file: the domains keep their outlines");
+            // ---- sections and materials (EN 10365, EN 338, EN 1993-1-1), and the attributes made of it all
+            PropertySet i300 = ModelProperties.Find(back.Properties, "section", "IPE 300"), wood = ModelProperties.Find(back.Properties, "material", "C24"), c30 = ModelProperties.Find(back.Properties, "material", "C30/37"), s235 = ModelProperties.Find(back.Properties, "material", "S 235");
+            foreach (PropertySet p in new[] { i300, wood, c30, s235 }) Console.WriteLine("      " + (p == null ? "missing" : p.Name + ": " + string.Join(", ", p.Items)));
+            if (i300 != null) { Near(i300.Get("A"), 5381, 0.005, "IPE 300: A [mm²]"); Near(i300.Get("Iy"), 83.56e6, 0.005, "IPE 300: Iy [mm⁴]"); Near(i300.Get("Iz"), 6.038e6, 0.005, "IPE 300: Iz [mm⁴]"); Near(i300.Get("It"), 20.12e4, 0.05, "IPE 300: It [mm⁴]"); Near(i300.Get("Iw"), 125.9e9, 0.02, "IPE 300: Iw [mm⁶]"); Near(i300.Get("W1t"), 557.1e3, 0.005, "IPE 300: Wel,y [mm³]"); Near(i300.Get("W1pl"), 628.4e3, 0.005, "IPE 300: Wpl,y [mm³]"); Near(i300.Get("h"), 300, 0, "IPE 300: h [mm]"); }
+            if (wood != null) { Near(wood.Get("E"), 11000, 0, "C24: E [N/mm²]"); Near(wood.Get("G"), 690, 0, "C24: G [N/mm²]"); Near(wood.Get("fmk"), 24, 0, "C24: fmk [N/mm²]"); Near(wood.Get("E005"), 7400, 0.01, "C24: E005 [N/mm²]"); }
+            if (c30 != null) Near(c30.Get("fck"), 30, 0, "C30/37: fck [N/mm²]"); if (s235 != null) { Near(s235.Get("fy"), 235, 0, "S 235: fy [N/mm²]"); Near(s235.Get("rho"), 7850, 0, "S 235: density [kg/m³]"); }
+            Check(i300 != null && wood != null && c30 != null && s235 != null, "file: sections and materials are in it");
+            Dictionary<string, List<KeyValuePair<string, string>>> attrs = ResultAttributes.Build(back, new AttributeChoice { EachCase = true }, null, "check"); Func<string, string> of1 = k => attrs.ContainsKey("rhino-beam") ? attrs["rhino-beam"].Where(x => x.Key == k).Select(x => x.Value).FirstOrDefault() ?? "" : ""; Func<string, double> num = k => { double v; return double.TryParse(of1(k), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : double.NaN; };
+            Check(attrs.Count == 1, "attributes: only for the Rhino object there is"); foreach (var kv in attrs["rhino-beam"].Where((x, i) => i < 30 || x.Key.Contains("My"))) Console.WriteLine("      " + kv.Key + " = " + kv.Value);
+            Near(num("AxRes_Force_My_min_kNm"), -22.5, 0.02, "attributes: smallest My (AxisVM: sagging is negative) over both lines and all cases [kNm]"); Near(num("AxRes_Force_My_min_kNm [Q (nonlinear)]"), -22.5, 0.001, "attributes: My of case Q by itself [kNm]"); Check(of1("AxRes_Force_My_min_from").Contains("Q") && of1("AxRes_Force_My_min_from").Contains("x = 3"), "attributes: where it comes from: " + of1("AxRes_Force_My_min_from"));
+            Check(of1("AxProp_kdef") == "" && !live.Table(ResultKind.Find("displacements"), live.Cases[0]).Notes.Any(x => x.Contains("kdef")), "steel members have no creep factor and no note about it");
+            Near(num("AxProp_EIy_kNm2"), E * I, 0.001, "attributes: EIy = E I [kNm²]"); Near(num("AxProp_EA_kN"), E * 0.02, 0.001, "attributes: EA [kN]"); Near(num("AxProp_mass_kg/m"), 157, 0.001, "attributes: mass [kg/m]"); Check(attrs["rhino-beam"].Select(x => x.Key).Distinct().Count() == attrs["rhino-beam"].Count && attrs["rhino-beam"].All(x => x.Key.All(ch => ch < 128)), "attributes: every name once, in plain letters");
+            // one Rhino curve that is two members with other sections, and a tapered member
+            back.Model.Add(new ResultElement { What = "line", Id = 901, Type = "Beam", Section = "IPE 300", Material = "S 235", Rhino = { "mixed" } }); back.Model.Add(new ResultElement { What = "line", Id = 902, Type = "Beam", Section = "100x200", Material = "S 235", Rhino = { "mixed" } });
+            back.Model.Add(new ResultElement { What = "line", Id = 903, Type = "Beam", Section = "100x200 to IPE 300", Material = "S 235", Rhino = { "taper" } }); attrs = ResultAttributes.Build(back, new AttributeChoice(), null, "check");
+            Func<string, string, string> of2 = (id, k) => attrs[id].Where(x => x.Key == k).Select(x => x.Value).FirstOrDefault() ?? "";
+            Check(of2("mixed", "AxProp_Section") == "IPE 300 | 100x200" && of2("mixed", "AxProp_EIy_kNm2").Split('|').Length == 2, "an object of two members shows both values: " + of2("mixed", "AxProp_EIy_kNm2"));
+            Check(of2("taper", "AxProp_EIy_kNm2").StartsWith("140") && of2("taper", "AxProp_EIy_end_kNm2").StartsWith("175") && of2("taper", "AxProp_secEnd_h_mm") == "300", "a tapered member shows start and end: " + of2("taper", "AxProp_EIy_kNm2") + ", " + of2("taper", "AxProp_EIy_end_kNm2"));
             ResultCase env = live.Cases[0]; ResultTable one = live.Table(ResultKind.Find("line_forces"), env);
             Check(ResultMath.Envelope(new[] { one }, 4, true).Count == one.Rows.Count, "envelope of one case is that case");
             m.SaveToFile(file, Yes);

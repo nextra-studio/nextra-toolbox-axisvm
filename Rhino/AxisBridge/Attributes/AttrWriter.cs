@@ -137,7 +137,7 @@ namespace AxisBridge.Attributes
 
                 ObjectAttributes a = obj.Attributes.Duplicate();
                 foreach (string key in KeysOf(a))
-                    if (key.StartsWith(AxKeys.Prefix, StringComparison.OrdinalIgnoreCase))
+                    if (key.StartsWith(AxKeys.Prefix, StringComparison.OrdinalIgnoreCase) || AxKeys.IsResult(key))
                         a.DeleteUserString(key);
 
                 doc.Objects.ModifyAttributes(obj, a, true);

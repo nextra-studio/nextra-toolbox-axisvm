@@ -10,8 +10,8 @@ $bin = Join-Path $OutputDir 'bin'
 New-Item -Force -ItemType Directory $bin | Out-Null
 $interop = Join-Path $plugin 'lib\Interop.AxisVM.FW4.dll'
 Copy-Item $interop $bin   # a few interop types (struct arrays) cannot be embedded
-$sources = @('Core\ModelResults.cs', 'Core\ResultLevels.cs', 'Core\LiveResults.cs', 'Core\LinkState.cs', 'Core\LinkLibrary.cs', 'Core\LinkFile.cs', 'Core\Json.cs') | ForEach-Object { Join-Path $plugin "AxisVM plugin\$_" }
-$sources += @('ResultData.cs', 'ResultFile.cs') | ForEach-Object { Join-Path $repo "Shared\Results\$_" }
+$sources = @('Core\ModelResults.cs', 'Core\ResultLevels.cs', 'Core\LiveResults.cs', 'Core\PropertyReader.cs', 'Core\LinkState.cs', 'Core\LinkLibrary.cs', 'Core\LinkFile.cs', 'Core\Json.cs') | ForEach-Object { Join-Path $plugin "AxisVM plugin\$_" }
+$sources += @('ResultData.cs', 'ModelProperties.cs', 'ResultFile.cs') | ForEach-Object { Join-Path $repo "Shared\Results\$_" }
 $sources += @('ResultsLiveChecks.cs', 'AxisVmDialogGuard.cs') | ForEach-Object { Join-Path $plugin "Checks\$_" }
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $csc /nologo /codepage:65001 /target:exe /platform:x64 /r:System.Core.dll "/r:$bin\Interop.AxisVM.FW4.dll" "/out:$bin\ResultsLiveChecks.exe" @sources

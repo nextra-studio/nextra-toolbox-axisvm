@@ -35,7 +35,8 @@ namespace AxisVM_plugin.Core
         WnetFin,    // final minus precamber (= w_eind, NL)
         Wbij,       // additional deflection w2 + w3 (Harff, quasi-permanent)
         WbijFreq,   // additional deflection, NA frequent reading (w1 = G)
-        WqpFin      // quasi-permanent final minus precamber (w_max, appearance)
+        WqpFin,     // quasi-permanent final minus precamber (w1 + w2 - wc, appearance)
+        W23Freq     // w2 + w3 of the frequent combination, 2nd generation: k_def w1 + (psi1 - psi2) Q1, (9.6) and (9.10)
     }
 
     public enum CreepModel
@@ -54,7 +55,9 @@ namespace AxisVM_plugin.Core
         public string Group;          // variable cases of one group are additive or exclusive
         public bool Exclusive;
         public double Psi0, Psi1, Psi2;
-        public bool Imposed;          // counted in the 2025 floor mass (10 %)
+        public bool Imposed;          // live load of people and goods, not snow or wind
+        public double Mass = double.NaN;   // percent of the load that counts as mass for vibration (MassShare)
+        public SlsLoadCase Copy() { return (SlsLoadCase)MemberwiseClone(); }
     }
 
     /// <summary>One load case inside a combination.</summary>
@@ -62,6 +65,7 @@ namespace AxisVM_plugin.Core
     {
         public int CaseId;
         public double Inst, Creep, W1, Freq;
+        public bool Variable;
     }
 
     public class SlsCombination
@@ -125,13 +129,16 @@ namespace AxisVM_plugin.Core
         // Presets (doc §3, §5)
         // ------------------------------------------------------------------
 
-        /// <summary>kdef, Table 3.2, for solid timber / glulam / LVL by service class 1..3.</summary>
+        /// <summary>kdef, EN 1995-1-1:2025 Table 5.5 (the same values as Table 3.2 of 2004), for solid timber / glulam / LVL by service class 1..3.</summary>
         public static double KdefSolid(int serviceClass)
         {
             switch (serviceClass) { case 1: return 0.60; case 2: return 0.80; default: return 2.00; }
         }
 
-        /// <summary>Mixed materials, formula (2.13): kdef = 2·sqrt(kdef1·kdef2).</summary>
+        /// <summary>kdef of CLT, Table 5.5; NaN in service class 3, where the table has no value.</summary>
+        public static double KdefClt(int serviceClass) { return serviceClass == 1 ? 0.80 : serviceClass == 2 ? 1.00 : double.NaN; }
+
+        /// <summary>Mixed materials, formula (5.2): kdef = 2·sqrt(kdef1·kdef2).</summary>
         public static double KdefJoint(double k1, double k2) { return 2.0 * Math.Sqrt(k1 * k2); }
 
         public static string QuantityName(SlsQuantity q)
@@ -139,12 +146,13 @@ namespace AxisVM_plugin.Core
             switch (q)
             {
                 case SlsQuantity.Winst: return "w_inst";
-                case SlsQuantity.Wcreep: return "w_creep";
-                case SlsQuantity.Wfin: return "w_fin";
-                case SlsQuantity.WnetFin: return "w_net,fin (w_eind)";
-                case SlsQuantity.Wbij: return "w_bij (Harff)";
+                case SlsQuantity.Wcreep: return "w_creep (w2)";
+                case SlsQuantity.Wfin: return "w_fin (w_tot)";
+                case SlsQuantity.WnetFin: return "w_max (w_net,fin, w_eind)";
+                case SlsQuantity.Wbij: return "w2 + w3 (w_bij)";
                 case SlsQuantity.WbijFreq: return "w_bij (NA frequent)";
-                default: return "w_max (quasi-perm.)";
+                case SlsQuantity.W23Freq: return "w2 + w3 (frequent)";
+                default: return "w1 + w2 − w_c (quasi-perm.)";
             }
         }
 
@@ -169,6 +177,7 @@ namespace AxisVM_plugin.Core
             return new SlsTerm
             {
                 CaseId = c.Id,
+                Variable = true,
                 Inst = factor,
                 Creep = sign * c.Psi2,
                 W1 = sign * c.Psi2,
@@ -184,7 +193,7 @@ namespace AxisVM_plugin.Core
             SlsCombination r = new SlsCombination { Name = c.Name };
             foreach (SlsTerm t in c.Terms)
             {
-                SlsTerm n = new SlsTerm { CaseId = t.CaseId, Inst = t.Inst, Creep = t.Creep, W1 = t.W1, Freq = t.Freq };
+                SlsTerm n = new SlsTerm { CaseId = t.CaseId, Inst = t.Inst, Creep = t.Creep, W1 = t.W1, Freq = t.Freq, Variable = t.Variable };
                 SlsLoadCase lc;
                 bool permanent = cases.TryGetValue(t.CaseId, out lc) && lc.Role == LoadRole.Permanent;
                 if (model == CreepModel.Conservative) n.Creep = t.Inst;
@@ -329,7 +338,7 @@ namespace AxisVM_plugin.Core
         public static double[] Evaluate(SpanDeflections s, SlsCombination c, SlsQuantity q, double kdef, double wcMm)
         {
             int n = s.X.Length;
-            double[] inst = new double[n], creep = new double[n], w1 = new double[n], freq = new double[n];
+            double[] inst = new double[n], creep = new double[n], w1 = new double[n], freq = new double[n], w3 = new double[n];
             foreach (SlsTerm t in c.Terms)
             {
                 double[] w;
@@ -340,6 +349,7 @@ namespace AxisVM_plugin.Core
                     creep[i] += kdef * t.Creep * w[i];
                     w1[i] += t.W1 * w[i];
                     freq[i] += t.Freq * w[i];
+                    if (t.Variable) w3[i] += (t.Freq - t.W1) * w[i];
                 }
             }
             double sign = Sign(inst, creep);
@@ -356,6 +366,7 @@ namespace AxisVM_plugin.Core
                     case SlsQuantity.Wfin: v = sign * fin; break;
                     case SlsQuantity.WnetFin: v = sign * fin - wc; break;
                     case SlsQuantity.Wbij: v = sign * (fin - w1[i]); break;
+                    case SlsQuantity.W23Freq: v = sign * (creep[i] + w3[i]); break;
                     case SlsQuantity.WbijFreq: v = sign * (kdef * w1[i] + freq[i]); break;
                     default: v = sign * (1 + kdef) * w1[i] - wc; break;
                 }
@@ -365,7 +376,7 @@ namespace AxisVM_plugin.Core
         }
 
         /// <summary>+1 / -1 so that the largest |inst + creep| comes out positive.</summary>
-        private static double Sign(double[] inst, double[] creep)
+        internal static double Sign(double[] inst, double[] creep)
         {
             double best = 0;
             for (int i = 0; i < inst.Length; i++)

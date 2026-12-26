@@ -27,6 +27,7 @@ namespace AxisVM_plugin.UI
             all.Click += delegate { for (int i = 0; i < cases.Items.Count; i++) cases.SetItemChecked(i, true); };
             none.Click += delegate { for (int i = 0; i < cases.Items.Count; i++) cases.SetItemChecked(i, false); };
             b.Put(new ButtonRow(all, none));
+            bool any = source.Cases.Count > 0; Stack.Show(a, any); Stack.Show(b, any);   // no analysis: only members, sections and materials
             Card f = Step("File", "Keep it beside the Rhino file, with the same name: AxResults then finds it by itself.");
             path = new TextBox { Text = file }; KitButton browse = new KitButton("Browse...", Look.Quiet);
             pathField = f.Put(new Field("Results file", path, null, null, 100, 300, browse));
@@ -38,7 +39,7 @@ namespace AxisVM_plugin.UI
                     if (d.ShowDialog(this) == DialogResult.OK) path.Text = d.FileName;
                 }
             };
-            Ok.Text = "Write results"; Outcome = "An older results file of this name is replaced.";
+            Ok.Text = "Write results"; Outcome = (any ? "" : "There are no results yet: the file gets the members with their sections and materials. ") + "An older results file of this name is replaced.";
             Ok.Click += delegate { Check(); };
         }
 
@@ -52,8 +53,8 @@ namespace AxisVM_plugin.UI
         {
             pathField.Error = null; string folder = "";
             try { folder = Path.GetDirectoryName(FilePath) ?? ""; } catch (ArgumentException) { }
-            if (kinds.CheckedItems.Count == 0) { Fail(kinds, "Tick at least one result."); return; }
-            if (cases.CheckedItems.Count == 0) { Fail(cases, "Tick at least one load case."); return; }
+            if (source.Cases.Count > 0 && kinds.CheckedItems.Count == 0) { Fail(kinds, "Tick at least one result."); return; }
+            if (source.Cases.Count > 0 && cases.CheckedItems.Count == 0) { Fail(cases, "Tick at least one load case."); return; }
             if (!Directory.Exists(folder)) { Fail(path, "This folder does not exist."); return; }
             if (!FilePath.EndsWith(ResultFile.Extension, StringComparison.OrdinalIgnoreCase)) path.Text = Path.Combine(folder, Path.GetFileNameWithoutExtension(FilePath) + ResultFile.Extension);
             DialogResult = DialogResult.OK;

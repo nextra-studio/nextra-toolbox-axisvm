@@ -92,6 +92,7 @@ namespace AxisVM_plugin.Functions
                     IAxisVMCrossSection section = model.CrossSections.Item[start];
                     n.Name = section.Name; n.Width = section.Hy * 1000; n.Depth = section.Hz * 1000;
                     if (section.CrossSectionShape != ECrossSectionShape.cssRectangular) n.Problem = "\"" + section.Name + "\" is not a rectangular section";
+                    else if (LineSection.IsEquivalent(section)) n.Problem = LineSection.EquivalentWords(section.Name);
                 }
                 catch (Exception ex) { n.Problem = ex.Message; }
             }
@@ -120,78 +121,13 @@ namespace AxisVM_plugin.Functions
             return r;
         }
 
-        /// <summary>
-        /// Gives one line its new section(s). Returns null when done, otherwise why not.
-        /// AxisVM has no "set section": the line is defined again, so everything the definition does not carry is read first and put back.
-        /// </summary>
+        /// <summary>Gives one line its new section(s). Returns null when done, otherwise why not.</summary>
         private static string Resize(IAxisVMModel model, int lineId, SectionChange form)
         {
-            try
-            {
-                IAxisVMLine line = model.Lines.Item[lineId];
-                ELineType type = line.LineType;
-                int material, start, end;
-                RPoint3d startExc = new RPoint3d(), endExc = new RPoint3d();
-                ELineNonLinearity trussType = ELineNonLinearity.lnlTensionAndCompression;
-                double resistance = 0, kx = 0;
-                EAutoExcentricityType auto = EAutoExcentricityType.aetCustom;
-                int domain1 = 0, domain2 = 0;
-
-                if (type == ELineType.ltBeam) line.GetBeamData(out material, out start, out end, ref startExc, ref endExc);
-                else if (type == ELineType.ltTruss) { line.GetTrussData(out material, out start, out trussType, out resistance); end = start; }
-                else if (type == ELineType.ltRib)
-                {
-                    line.GetRibData(out material, out start, out end, ref startExc, ref endExc);
-                    int m, s, e;
-                    if (line.GetRibDataWithAutoExcentricity(out m, out s, out e, out auto, out kx, out domain1, out domain2) <= 0) auto = EAutoExcentricityType.aetCustom;
-                }
-                else return "not a beam, rib or truss";
-                if (start <= 0) return "has no section";
-                if (end <= 0) end = start;
-
-                string reason;
-                int newStart = NewSection(model, start, form, out reason);
-                if (newStart <= 0) return reason;
-                int newEnd = end == start ? newStart : NewSection(model, end, form, out reason);
-                if (newEnd <= 0) return reason;
-
-                int serviceClass = 0, reference = line.Reference;
-                double kdef = 0;
-                bool timber = type == ELineType.ltBeam ? line.GetTimberBeamData(out material, out serviceClass, out kdef, out start, out end, ref startExc, ref endExc) > 0
-                    : type == ELineType.ltTruss ? line.GetTimberTrussData(out material, out serviceClass, out kdef, out start, out trussType, out resistance) > 0
-                    : line.GetTimberRibData(out material, out serviceClass, out kdef, out start, out end, ref startExc, ref endExc) > 0;
-                RReleases startReleases = new RReleases(), endReleases = new RReleases();
-                bool hasReleases = type != ELineType.ltTruss && line.GetStartReleases(ref startReleases) > 0 && line.GetEndReleases(ref endReleases) > 0;
-                double[] reductions = new double[Reductions.Length];
-                for (int i = 0; i < reductions.Length; i++) reductions[i] = line.get_StiffnessReduction(Reductions[i]);
-
-                int rc;
-                if (type == ELineType.ltBeam)
-                    rc = timber ? line.DefineAsTimberBeam(material, serviceClass, kdef, newStart, newEnd, ref startExc, ref endExc)
-                                : line.DefineAsBeam(material, newStart, newEnd, ref startExc, ref endExc);
-                else if (type == ELineType.ltTruss)
-                    rc = timber ? line.DefineAsTimberTruss(material, serviceClass, kdef, newStart, trussType, resistance)
-                                : line.DefineAsTruss(material, newStart, trussType, resistance);
-                else if (auto != EAutoExcentricityType.aetCustom)
-                    rc = timber ? line.DefineAsTimberRibWithAutoExcentricity(material, serviceClass, kdef, newStart, newEnd, auto, kx, domain1, domain2)
-                                : line.DefineAsRibWithAutoExcentricity(material, newStart, newEnd, auto, kx, domain1, domain2);
-                else
-                    rc = timber ? line.DefineAsTimberRib(material, serviceClass, kdef, newStart, newEnd, ref startExc, ref endExc)
-                                : line.DefineAsRib(material, newStart, newEnd, ref startExc, ref endExc);
-                if (rc <= 0) return "AxisVM refused the new section (error " + rc + ")";
-
-                line = model.Lines.Item[lineId];
-                if (line.Reference != reference) line.Reference = reference;
-                for (int i = 0; i < reductions.Length; i++)
-                    if (line.get_StiffnessReduction(Reductions[i]) != reductions[i]) line.set_StiffnessReduction(Reductions[i], reductions[i]);
-                if (hasReleases && (line.SetStartReleases(ref startReleases) <= 0 || line.SetEndReleases(ref endReleases) <= 0))
-                    return "section changed, but the end releases could not be put back; check them";
-                return null;
-            }
-            catch (Exception ex) { return ex.Message; }
+            string reason = null;
+            string problem = LineSection.Change(model, lineId, delegate(int section) { return NewSection(model, section, form, out reason); });
+            return problem == LineSection.NoSection ? reason : problem;
         }
-
-        private static readonly ELineStiffnessReduction[] Reductions = (ELineStiffnessReduction[])Enum.GetValues(typeof(ELineStiffnessReduction));
 
         /// <summary>The rectangular section with the ticked dimensions replaced; the other dimension is the real one of the section, not read from its name.</summary>
         private static int NewSection(IAxisVMModel model, int sectionId, SectionChange form, out string reason)
@@ -203,6 +139,7 @@ namespace AxisVM_plugin.Functions
                 reason = "\"" + current.Name + "\" is not a rectangular section";
                 return 0;
             }
+            if (LineSection.IsEquivalent(current)) { reason = LineSection.EquivalentWords(current.Name); return 0; }
             double width = form.Width.HasValue ? form.Width.Value / 1000.0 : current.Hy;
             double depth = form.Depth.HasValue ? form.Depth.Value / 1000.0 : current.Hz;
             string name = string.Format(CultureInfo.InvariantCulture, "{0:0.##}x{1:0.##}", width * 1000, depth * 1000), free = name;

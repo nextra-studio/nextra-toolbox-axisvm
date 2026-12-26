@@ -14,7 +14,7 @@ namespace Nextra.Assistant
     /// </summary>
     internal static class Program
     {
-        private const string Usage = "nextra-axisvm-toolbox mcp | status | list | search <words> | help <tool> | run <tool> [<json> | @file | - | name=value ...] [--axisvm <process or file>] | reference <folder> | setup [skill] [remove] [dry]";
+        private const string Usage = "nextra-axisvm-toolbox mcp | status | list | search <words> | help <tool> | run <tool> [name=value ... | <json> | @file | -] [--axisvm <process or file>] | reference <folder> | setup [skill] [remove] [dry]";
 
         private static int Main(string[] a)
         {
@@ -29,7 +29,7 @@ namespace Nextra.Assistant
             {
                 switch (a.Length == 0 ? "" : a[0])
                 {
-                    case "mcp": new Mcp(host, answer).Serve(new StreamReader(Console.OpenStandardInput(), utf8)); return 0;
+                    case "mcp": Registry.Entrance = "mcp"; new Mcp(host, answer).Serve(new StreamReader(Console.OpenStandardInput(), utf8)); return 0;
                     case "status": answer.WriteLine(Run(host, "status", null, which)); return 0;
                     case "setup":
                         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), home = Environment.GetEnvironmentVariable("NEXTRA_SETUP_HOME");   // another home: for the checks
@@ -47,7 +47,7 @@ namespace Nextra.Assistant
 
         internal static string Run(Host host, string tool, JsonValue args, string which)
         {
-            Tool t = Registry.Find(tool);
+            Tool t = Registry.Find(Registry.Line(tool, ref args));
             return host.Do(t.Name, t.Seconds, () => host.Run(t, args, which));
         }
 
@@ -58,9 +58,7 @@ namespace Nextra.Assistant
             if (first == "-") { using (StreamReader r = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false))) return Parse(r.ReadToEnd()); }
             if (first.StartsWith("@")) return Parse(File.ReadAllText(first.Substring(1)));
             if (first.StartsWith("{")) return Parse(string.Join(" ", a));
-            JsonValue o = JsonValue.Obj();
-            foreach (string s in a) { int i = s.IndexOf('='); if (i <= 0) throw new Problem("\"" + s + "\" is not name=value. " + Usage); o.Set(s.Substring(0, i), JsonValue.Str(s.Substring(i + 1))); }
-            return o;
+            return Registry.Words(a);
         }
         private static JsonValue Parse(string s) { try { return JsonValue.Parse(s.TrimStart('\uFEFF')); } catch (Exception ex) { throw new Problem("The arguments are not valid JSON: " + ex.Message); } }
     }
@@ -73,7 +71,7 @@ namespace Nextra.Assistant
 
         internal const string Instructions =
             "Nextra Toolbox for AxisVM: the toolbox functions on the model that is open in AxisVM, and the link with Rhino and Grasshopper. " +
-            "Start with axt_status. Find a tool with axt_search, read its arguments with axt_help, call it with axt_run. " +
+            "Start with axt_status. Find a tool with axt_search, read its arguments with axt_help, call it with axt_run. A wrong call is answered with the corrected one: copy that. " +
             "Tools that change something take dry_run: true first; undo takes the last change back. Numbers of lines, nodes and panels change after meshing, splitting or merging: ask for them again with find. " +
             "Results are read, never calculated here: the analysis is run in AxisVM.";
 
@@ -159,7 +157,7 @@ namespace Nextra.Assistant
                 .Add(One("axt_status", "What is open in AxisVM: file, size, load cases, selection, whether there are results. Call it first; it answers also while AxisVM is busy.", true, JsonValue.Obj().Set("axisvm", which)))
                 .Add(One("axt_search", "Find a toolbox function by words, for example \"hinge at beam ends\" or \"results to Rhino\".", true, JsonValue.Obj().Set("words", text("What you want to do.")), "words"))
                 .Add(One("axt_help", "Arguments, notes and examples of one tool. Read it before the first use of a tool.", true, JsonValue.Obj().Set("tool", text("Its name; empty for the list."))))
-                .Add(One("axt_run", "Run a toolbox function on the open model. Tools: " + string.Join(", ", Registry.All.Select(t => t.Name)) + ".", Registry.ReadOnly, JsonValue.Obj().Set("tool", text("The tool's name.")).Set("args", args).Set("axisvm", which), "tool"));
+                .Add(One("axt_run", "Run a toolbox function on the open model. Tools: " + string.Join(", ", Registry.All.Select(t => t.Name)) + ".", Registry.ReadOnly, JsonValue.Obj().Set("tool", text("The tool's name; or the whole call as one line: joist_check lines=3-8 method=eurocode.")).Set("args", args).Set("axisvm", which), "tool"));
         }
         private static JsonValue One(string name, string line, bool reads, JsonValue properties, params string[] need)
         {

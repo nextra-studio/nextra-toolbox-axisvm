@@ -25,6 +25,7 @@ namespace Nextra.Ui
         public double[] Values;                          // one per point: coloured by the scale instead of Colour
         public string Tip;                               // shown when the pointer is on it
         public bool Context;                             // the rest of the model: thin and grey, not used to fit the view
+        public bool Round;                               // a bolt or screw: Width is its diameter
         public Bar3() { }
         public Bar3(int id, Point3D a, Point3D b) { Id = id; Path.Add(a); Path.Add(b); }
     }
@@ -93,7 +94,7 @@ namespace Nextra.Ui
             lights.Content = g;
             viewport.Camera = camera; viewport.Children.Add(lights); viewport.Children.Add(solid);
             tip = new Border { Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromRgb(0x6B, 0x7A, 0x8E)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 5, 8, 5), Child = tipText, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
-            root.Children.Add(under); root.Children.Add(viewport); root.Children.Add(over); root.Children.Add(Views()); root.Children.Add(tip);
+            root.Children.Add(under); root.Children.Add(viewport); root.Children.Add(over); root.Children.Add(buttons = Views()); root.Children.Add(tip);
             System.Windows.Documents.TextElement.SetFontFamily(root, new FontFamily("Segoe UI"));
             root.MouseDown += OnDown; root.MouseMove += OnMove; root.MouseUp += OnUp; root.MouseWheel += OnWheel;
             root.MouseLeave += delegate { tip.Visibility = Visibility.Collapsed; };
@@ -117,6 +118,18 @@ namespace Nextra.Ui
             {
                 enc.Save(m); m.Position = 0;
                 using (System.Drawing.Bitmap b = new System.Drawing.Bitmap(m)) e.Graphics.DrawImage(b, new System.Drawing.Rectangle(0, 0, Width, Height));
+            }
+        }
+
+        private readonly FrameworkElement buttons;
+        /// <summary>The scene for a report, turned as it is now, without the buttons; also when the window was never shown. Pixels are twice width and height.</summary>
+        public System.Drawing.Bitmap Picture(int width = 860, int height = 430)
+        {
+            using (View3D v = new View3D(height))
+            {
+                v.Width = width; v.Height = height; v.yaw = yaw; v.pitch = pitch; v.buttons.Visibility = Visibility.Collapsed; FrameworkElement root = (FrameworkElement)v.Child; Size size = new Size(width, height); root.Measure(size); root.Arrange(new Rect(size)); root.UpdateLayout(); v.Show(scene, false); root.UpdateLayout(); v.Fit(); root.UpdateLayout();
+                System.Windows.Media.Imaging.RenderTargetBitmap shot = new System.Windows.Media.Imaging.RenderTargetBitmap(2 * width, 2 * height, 192, 192, PixelFormats.Pbgra32); shot.Render(root); System.Windows.Media.Imaging.BmpBitmapEncoder enc = new System.Windows.Media.Imaging.BmpBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(shot));
+                using (System.IO.MemoryStream m = new System.IO.MemoryStream()) { enc.Save(m); m.Position = 0; using (System.Drawing.Bitmap b = new System.Drawing.Bitmap(m)) return new System.Drawing.Bitmap(b); }
             }
         }
 
@@ -159,24 +172,28 @@ namespace Nextra.Ui
         {
             double w = viewport.ActualWidth, h = viewport.ActualHeight;
             if (w < 20 || h < 20) { w = Math.Max(20, Width / Kit.Scale); h = Math.Max(20, Height / Kit.Scale); }
-            bounds = Rect3D.Empty;
+            bounds = Rect3D.Empty; List<Point3D> seen = new List<Point3D>();
             for (int pass = 0; pass < 2 && bounds.IsEmpty; pass++)
             {
-                foreach (Bar3 b in scene.Bars) if (pass == 1 || !b.Context) foreach (Point3D p in b.Path) bounds.Union(p);
-                foreach (Plate3 b in scene.Plates) if (pass == 1 || !b.Context) foreach (Point3D p in b.Outline) bounds.Union(p);
+                foreach (Bar3 b in scene.Bars) if (pass == 1 || !b.Context) foreach (Point3D p in b.Path) { bounds.Union(p); seen.Add(p); }
+                foreach (Plate3 b in scene.Plates) if (pass == 1 || !b.Context) foreach (Point3D p in b.Outline) { bounds.Union(p); seen.Add(p); }
             }
-            foreach (Face3 f in scene.Faces) foreach (Point3D p in f.Corners) bounds.Union(p);
+            foreach (Face3 f in scene.Faces) foreach (Point3D p in f.Corners) { bounds.Union(p); seen.Add(p); }
             double longest = 0; foreach (Arrow3 a in scene.Arrows) longest = Math.Max(longest, Math.Abs(a.Length));
-            foreach (Arrow3 a in scene.Arrows) { Point3D tail, head; Ends(a, longest, out tail, out head); bounds.Union(tail); bounds.Union(head); }
+            foreach (Arrow3 a in scene.Arrows) { Point3D tail, head; Ends(a, longest, out tail, out head); bounds.Union(tail); bounds.Union(head); seen.Add(tail); seen.Add(head); }
             if (bounds.IsEmpty) bounds = new Rect3D(0, 0, 0, 1, 1, 1);
             Moved = false;
             target = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
-            // the smallest distance at which every corner of the box lies inside the window, with room for labels
-            Vector3D back = Back(), right, up; Axes(back, out right, out up);
+            // the middle of what is seen from here, then the smallest distance at which every point lies inside the window, with room for labels
+            Vector3D back = Back(), right, up; Axes(back, out right, out up); if (seen.Count == 0) seen.Add(target);
+            double r0 = double.MaxValue, r1 = double.MinValue, u0 = double.MaxValue, u1 = double.MinValue;
+            foreach (Point3D p in seen) { Vector3D c = p - target; double r = Vector3D.DotProduct(c, right), u = Vector3D.DotProduct(c, up); r0 = Math.Min(r0, r); r1 = Math.Max(r1, r); u0 = Math.Min(u0, u); u1 = Math.Max(u1, u); }
+            u1 += 0.12 * (u1 - u0);   // the buttons lie at the top
+            target += right * ((r0 + r1) / 2) + up * ((u0 + u1) / 2);
             double tx = Math.Tan(camera.FieldOfView * Math.PI / 360) * 0.80, ty = tx * h / w; distance = 0.5;
-            for (int i = 0; i < 8; i++)
+            foreach (Point3D p in seen)
             {
-                Vector3D c = new Vector3D((i & 1) == 0 ? -bounds.SizeX / 2 : bounds.SizeX / 2, (i & 2) == 0 ? -bounds.SizeY / 2 : bounds.SizeY / 2, (i & 4) == 0 ? -bounds.SizeZ / 2 : bounds.SizeZ / 2);
+                Vector3D c = p - target;
                 double z = Vector3D.DotProduct(c, back);
                 distance = Math.Max(distance, z + Math.Max(Math.Abs(Vector3D.DotProduct(c, right)) / tx, Math.Abs(Vector3D.DotProduct(c, up)) / ty));
             }
@@ -360,6 +377,7 @@ namespace Nextra.Ui
 
         private void AddBar(MeshGeometry3D m, Bar3 b, double w, double d, bool valued)
         {
+            if (b.Round) { Cone(m, b.Path[0], b.Path[1], w / 2, w / 2); Cone(m, b.Path[1], b.Path[0], w / 2, w / 2); return; }
             int n = b.Path.Count; Point3D[][] ring = new Point3D[n][];
             for (int i = 0; i < n; i++)
             {

@@ -59,6 +59,9 @@ internal static class TimberSlsLiveChecks
             st.FloorLines.Add(ss);
             st.FloorLines.AddRange(two);
             st.RoofLines.Add(cant);
+            Check(st.Vibration.Method == VibrationMethod.En1995_2025 && st.Vibration.MassFrom == MassSource.LoadCases && st.Floor.Rows.Count == 3 && st.Floor.Rows[0].Ratio == 350, "a new model starts with the 2nd generation: vibration, EN 1990:2023 limits, mass from the load cases");
+            Check(g.Default.Mass == 100 && q.Default.Mass == 10, "mass shares: dead load 100 %, live load of floors 10 %");
+            st.Floor.Rows.AddRange(TimberSlsPresets.Rows(TimberSlsPresets.NlFloor)); st.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.NlOtherRoof);
             st.Floor.KdefSource = KdefSource.Custom; st.Floor.KdefCustom = 0.6;
             st.Roof.KdefSource = KdefSource.Custom; st.Roof.KdefCustom = 0.6;
             st.Vibration.Method = VibrationMethod.En1995_2025;
@@ -95,6 +98,10 @@ internal static class TimberSlsLiveChecks
             Check(c2[0].Vib25 != null && c2[0].Vib25.Ke1 > 1.0 - 1e-9, "C: double span floor k_e,1 = " + (c2[0].Vib25 == null ? "-" : TimberSlsMath.Sig(c2[0].Vib25.Ke1)));
             Check(b.Vib25 == null, "B: roof cantilever has no vibration check");
 
+            // The floor mass from the load cases: 1 kN/m dead and 2 kN/m live on joists each 0.6 m, whatever the supports do
+            double want = (1 + 0.1 * 2) * 1000 / 9.81 / 0.6; Near(a.Vib25In.Mass, want, 1e-3, "A: mass from the load cases [kg/m²]"); foreach (SpanResult r in c2) Near(r.Vib25In.Mass, want, 1e-3, "C, " + r.Span.Label + ": the same mass on a continuous beam");
+            CaseOverride half = new CaseOverride { Name = q.Name, Role = LoadRole.Variable, Group = q.Default.Group, Psi0 = q.Default.Psi0, Psi1 = q.Default.Psi1, Psi2 = q.Default.Psi2, Imposed = true, Mass = 50 }; st.Cases.Add(half); Near(backend.Run(st, cases).Spans.First(r => r.Span.Lines.Contains(ss)).Vib25In.Mass, (1 + 0.5 * 2) * 1000 / 9.81 / 0.6, 1e-3, "50 % of the live load by hand"); st.Cases.Clear();
+
             // Each-line mode: the two-span beam is still two spans; a forced 'span' type on the cantilever
             st.General.SpanMode = SpanMode.EachLine;
             st.LineTypes[cant] = SpanType.Span;
@@ -116,7 +123,14 @@ internal static class TimberSlsLiveChecks
             backend.HideOverlay();
             Check(LayerCount(model) == 0, "overlay layer removed");
 
+            // Boards on the joists: deflections go down in the ratio of EI, the vibration takes the higher EI; the roof stays as it is
+            st.Deck.On = true; st.Deck.Top = new DeckLayer { On = true, Material = "OSB3", E = 3000, Rho = 600, T = 18, FastenerId = "Screw 4.5x60", D = 4.5, Spacing = 150 }; st.Deck.Bottom = new DeckLayer { On = true, Material = "OSB3", E = 3000, Rho = 600, T = 12, FastenerId = "Nail 2.8x65", FastenerType = "Nail", D = 2.8, Spacing = 150 };
+            SlsRun run3 = backend.Run(st, cases); foreach (string n in run3.Notes) Console.WriteLine("note: " + n); SpanResult a3 = run3.Spans.First(r => r.Span.Lines.Contains(ss)), b3 = run3.Spans.First(r => r.Span.Lines.Contains(cant)); double gain = a3.Deck == null ? 0 : a3.Deck.Ratio;
+            Check(gain > 1.1, "boards: EI x " + gain.ToString("0.000")); Near(a3.Governing.W, a.Governing.W / gain, 1e-6, "boards: the deflection goes down in the same ratio"); Near(a3.Vib25.F1, a.Vib25.F1 * Math.Sqrt(gain), 1e-6, "boards: f1 with the higher EI"); Check(a3.Vib25.W1kN < a.Vib25.W1kN, "boards: 1 kN pushes the floor down less"); Check(b3.Deck == null && Math.Abs(b3.Governing.W - b.Governing.W) < 1e-9, "boards: the roof is not touched");
+            DeckJoist seen = backend.Joists(st).First(j => Math.Abs(j.Length - 4) < 1e-6); Check(Math.Abs(seen.B - 100) < 0.1 && Math.Abs(seen.H - 200) < 0.1 && Math.Abs(seen.A - 20000) < 1, "boards: the window sees a joist of " + seen.B + " x " + seen.H + " mm"); st.Save(backend.ModelPath); DeckSettings back = TimberSlsSettings.Load(backend.ModelPath).Deck; Check(back.On && back.Top.D == 4.5 && back.Bottom.FastenerType == "Nail" && double.IsNaN(back.Top.Width) && back.Bottom.T == 12, "boards: saved and read again"); st.Deck.On = false;
+
             // The window: every tab as a PNG, then a run from the button
+            st.Roof.PrecamberMm = 3; st.Vibration.Width = 6;
             st.Save(backend.ModelPath);
             Screens(backend, root);
         }
@@ -127,7 +141,7 @@ internal static class TimberSlsLiveChecks
         }
         finally
         {
-            if (app != null) { try { app.Quit(); } catch { } AxisVmDialogGuard.WaitClosed(60); }
+            if (app != null && !AxisVmDialogGuard.Kept) { try { app.Quit(); } catch { } AxisVmDialogGuard.WaitClosed(60); }
         }
         Console.WriteLine();
         Console.WriteLine(failures == 0 ? "ALL LIVE CHECKS PASSED" : failures + " LIVE CHECK(S) FAILED");
@@ -166,6 +180,12 @@ internal static class TimberSlsLiveChecks
         {
             form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
             bmp.Save(Path.Combine(root, "TimberSlsForm-tab5-details.png"));
+        }
+        // The report: every printed formula has to give the value of the check, or it refuses to be saved
+        foreach (bool every in new[] { false, true }) foreach (string end in new[] { "pdf", "tex", "html" })
+        {
+            object p = typeof(TimberSlsForm).GetMethod("Paper", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(form, new object[] { every }); object[] a = { Path.Combine(root, "report-" + (every ? "all." : "worst.") + end), null };
+            try { string made = (string)p.GetType().GetMethod("Save").Invoke(p, a); Check(made == (string)a[0] && new FileInfo(made).Length > 5000, "report " + Path.GetFileName((string)a[0]) + ": " + p.GetType().GetProperty("Formulas").GetValue(p, null) + " formulas give the values of the check" + a[1]); } catch (TargetInvocationException ex) { Check(false, "report: " + ex.InnerException.Message); }
         }
         form.Close();
         Check(true, "window screenshots saved to " + root);

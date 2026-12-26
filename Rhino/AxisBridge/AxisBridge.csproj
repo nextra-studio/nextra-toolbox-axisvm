@@ -131,6 +131,8 @@
     <Compile Include="Results\ResultConduit.cs" />
     <Compile Include="Results\ResultsWindow.cs" />
     <Compile Include="Commands\AxResultsCommand.cs" />
+    <Compile Include="Commands\AxResultAttributesCommand.cs" />
+    <Compile Include="Results\ResultAttributesForm.cs"><SubType>Form</SubType></Compile>
     <Compile Include="Api\AxApi.cs" />
     <Compile Include="..\..\AxisVM plugin\AxisVM plugin\Core\AttributeParser.cs"><Link>Shared\AttributeParser.cs</Link></Compile>
     <Compile Include="..\..\Shared\Ui\*.cs"><Link>Shared\Ui\%(Filename)%(Extension)</Link></Compile>

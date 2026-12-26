@@ -435,6 +435,9 @@ namespace Nextra.Ui
             set { value = value ?? ""; if (error.Text == value) return; error.Text = value; if (frame != null) { frame.Wrong = value.Length > 0; frame.Invalidate(); } }
         }
         public Control Input { get { return input; } }
+        public string Unit { get { return unit; } }
+        /// <summary>The label at the left; a window may change it with its choices.</summary>
+        public override string Text { get { return label == null ? "" : label.Text; } set { if (label != null && label.Text != value) { label.Text = value ?? ""; input.AccessibleName = value; } } }
 
         private const int RowHeight = 32;
         private int Run(int width, bool place)
@@ -715,6 +718,8 @@ namespace Nextra.Ui
             MinimumSize = new Size(mainWidth + Kit.S(320), Kit.S(420));
         }
         protected void AddFooterButton(KitButton b) { foot.Add(b); }
+        /// <summary>A drawing of the window as a picture for a report, twice as sharp.</summary>
+        internal static Bitmap Picture(int width, int height, Action<Graphics, RectangleF> draw) { Bitmap b = new Bitmap(2 * width, 2 * height); using (Graphics g = Graphics.FromImage(b)) { g.Clear(Color.White); g.ScaleTransform(2, 2); g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias; draw(g, new RectangleF(0, 0, width, height)); } return b; }
 
         /// <summary>Shows a message at the input it is about, opens and scrolls to it, and keeps the window open.</summary>
         protected void Fail(Control input, string message)

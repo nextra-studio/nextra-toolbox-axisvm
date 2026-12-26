@@ -1,5 +1,5 @@
 """Checks of the assistant server over its real standard input and output. Usage: check.py <server.exe> <folder> [<Stage.exe>]"""
-import csv, json, os, re, subprocess, sys, threading, queue, time
+import csv, json, os, re, shutil, subprocess, sys, threading, queue, time
 sys.stdout.reconfigure(encoding='utf-8')
 EXE, OUT = sys.argv[1], sys.argv[2]
 if os.path.exists(os.path.join(OUT, 'calls.jsonl')): os.remove(os.path.join(OUT, 'calls.jsonl'))   # only this run
@@ -91,6 +91,20 @@ def offline():
     for args, part in [(dict(tool='section_siz'), 'Did you mean "section_size"'), (dict(tool='section_size', args={'width': 100}), 'Did you mean "width_mm"'), (dict(tool='section_size', args={'width_mm': '30 cm'}), 'the unit is in its name'),
                        (dict(tool='results', args={'kind': 'line forces'}), 'No open AxisVM fits'), (dict(tool='results', args={'kind': 'moments'}), 'Values: displacements'), (dict(tool='find', args='{"section": "IPE"}'), 'No open AxisVM fits')]:
         err, h = s.call('axt_run', **args); check(err and (part in h or 'AxisVM is not open' in h and part.startswith('No open')), 'wrong call answered: ' + part, h)
+    # everything wrong is said at once, and the corrected call can be copied: it is taken as it is
+    err, h = s.call('axt_run', tool='joist_check', args={'line': '3-8', 'methd': 'eurocod', 'detail': 'yes'}); fix = re.search(r'Corrected call: axt_run (\{.*\})', h); check(err and fix and json.loads(fix.group(1)) == {'tool': 'joist_check', 'args': {'lines': '3-8', 'method': 'eurocode', 'detail': True}}, 'a wrong call comes back put right', h)
+    if fix: err, h = s.call('axt_run', **json.loads(fix.group(1))); check('No open AxisVM fits' in h or 'not open' in h, 'the corrected call is taken', h)
+    err, h = s.call('axt_run', tool='joist_check', args={'method': 'etaa', 'end_bearing_mm': '45 mm'}); check('is not a value of method' in h and 'without the unit' in h and '<approval | eurocode>' in h and '<number 20 to 1000>' in h, 'two mistakes are both said, and a value nobody can guess stays open', h)
+    for line in ('results kind=line_forces case="Live load"', 'joist_check {"lines": "3-8"}', 'floor_vibration mass_loads=["G","Q: 10"] wanted_level=V'):
+        err, h = s.call('axt_run', tool=line); check('No open AxisVM fits' in h or 'not open' in h, 'a call as one line: ' + line, h)
+    err, h = s.call('axt_run', tool='results kind="line_forces'); check('quotation mark' in h, 'a line with an open quotation mark is refused', h)
+    lib = os.path.join(HERE, '..', 'Package', 'scripts', 'axisvm_toolbox.py'); code = 'import sys, json; args = json.loads(sys.argv[2]); exec(compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec"))'
+    by = lambda **a: subprocess.run([sys.executable, '-c', code, lib, json.dumps(a)], capture_output=True, text=True, encoding='utf-8', env={**os.environ, 'NEXTRA_TOOLBOX_EXE': EXE, 'NEXTRA_AXISVM': '1', 'PYTHONIOENCODING': 'utf-8'}).stdout
+    for a in (dict(call='run', tool='results', args={'kind': 'line_forces'}), dict(call='run', tool='results kind=line_forces'), dict(call='results', kind='line_forces'), dict(call='run', tool='results', kind='line_forces'), dict(call='run', tool='results', args='kind=line_forces'), dict(call='run', tool='results', args='{"kind": "line_forces"}')):
+        h = by(**a); check('No open AxisVM fits' in h or 'not open' in h, 'by the script of nextra.rhinogh: ' + json.dumps(a), h)
+    h = by(call='joist_check', methd='approval'); check('Corrected call: run {"lib": "axisvm_toolbox"' in h, 'its corrected call is written for that entrance', h); h = by(call='help', tool='joist_check'); check('run {"lib": "axisvm_toolbox"' in h and 'axt_run' not in h, 'so are the examples of the help', h)
+    line = lambda *w: subprocess.run([EXE, 'run', *w], capture_output=True, text=True, encoding='utf-8', env={**os.environ, 'NEXTRA_AXISVM': '1'}).stdout
+    for w in (['results', 'kind=line_forces', 'case=Live load'], ['results', '{"kind": "line_forces"}'], ['results kind=line_forces']): h = line(*w); check('No open AxisVM fits' in h or 'not open' in h, 'in a terminal: ' + ' '.join(w), h)
     err, h = s.call('axt_search', query='uplift of supports'); check(not err and 'All tools' not in h, 'search takes "query" as well', h[:200])
     err, h = s.call('axt_help', name='find'); check(not err and 'z_m' in h, 'help takes "name" as well', h[:200])
     err, h = s.call('axt_help', topic='find'); check(err and 'It takes: tool' in h, 'an unknown argument of a front tool is not passed over', h[:200])
@@ -106,7 +120,7 @@ def offline():
 def setup():
     """The scripts and the skill for nextra.axisvm and nextra.rhinogh, in a made-up home."""
     import shutil
-    home = os.path.join(OUT, 'home-%d' % os.getpid());  # a new one each run: Windows may still be deleting an old one
+    home = os.path.join(OUT, 'home-%d-%d' % (os.getpid(), time.time()));  # a new one each run: Windows may still be deleting an old one
     [shutil.rmtree(os.path.join(OUT, d), ignore_errors=True) for d in os.listdir(OUT) if d.startswith('home')]; prog = os.path.join(home, 'program'); pack = os.path.join(HERE, '..', 'Package'); j = os.path.join
     os.makedirs(prog); [shutil.copy(j(os.path.dirname(EXE), f), prog) for f in os.listdir(os.path.dirname(EXE)) if f.startswith('nextra-axisvm-toolbox.')]
     for part in ('scripts', 'workflows'): shutil.copytree(j(pack, part), j(prog, part))
@@ -140,16 +154,18 @@ class Stage:
     def close(self): self.p.stdin.close(); self.p.wait(90)
 
 
-def live(names, exe):
+def live(names, exe, part=''):
     import live as steps
     stage = Stage(exe)
     try:
-        s = Server(NEXTRA_AXISVM=stage.pid); steps.run(s, stage, check, OUT); s.close()
+        data = os.path.join(OUT, 'data'); os.makedirs(data, exist_ok=True)   # a joist of nobody's making, so that no product table is needed
+        open(os.path.join(data, 'joists.csv'), 'w').write('name,family,b_f_mm,h_f_mm,h_mm,b_w_mm,weight_kg_m,E_mean_MPa,E_05_MPa,f_m_MPa,f_t_MPa,f_c_MPa,f_v_MPa,E_w_MPa,G_w_MPa,M_k_kNm,EI_kNm2,V_k_kN,GA_kN,R_end_45\nTEST 45x240,Test,45,39,240,10,3,13000,11000,40,30,35,5,3800,1080,15,500,12,2000,10\n')
+        kept = os.path.join(OUT, 'settings'); shutil.rmtree(kept, ignore_errors=True); s = Server(NEXTRA_AXISVM=stage.pid, NEXTRA_TOOLBOX_DATA=data, NEXTRA_TIMBERSLS_DIR=kept, NEXTRA_OUTSIDE='1'); [f(s, stage, check, OUT) for f in ([steps.timber] if part == 'timber' else [steps.run] if part == 'model' else [steps.timber, steps.run])]; s.close()
         check(not s.bad, 'live: nothing but messages on standard output', s.bad)
-        missing = names - steps.USED; check(not missing, 'every tool was called on a live model', missing)
+        missing = names - steps.USED; part or check(not missing, 'every tool was called on a live model', missing)
     finally: stage.close()
 
 
 t0 = time.time(); names = offline()
-if len(sys.argv) > 3: live(names, sys.argv[3])
+if len(sys.argv) > 3: live(names, sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else '')
 print('RESULT passed %d failed %d in %d s' % (passed, failed, time.time() - t0)); sys.exit(1 if failed else 0)

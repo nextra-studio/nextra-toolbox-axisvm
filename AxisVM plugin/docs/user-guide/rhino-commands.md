@@ -116,11 +116,27 @@ Objects inside a block are not sent; AxLink and AxExport name such a block, and 
 
 The link works for elements that came from Rhino. What was drawn in AxisVM is shown too, but has no Rhino object to select. The file holds the results of the moment you sent them: after a new analysis, send them again.
 
+## Results and properties as attributes
+
+`AxResultAttributes` (or **Write on objects** in the window of `AxResults`) writes values from AxisVM on the Rhino objects themselves. Every tool that reads attributes can use them: the Properties panel, Grasshopper, schedules, a CSV export.
+
+| Key | Example | What |
+|---|---|---|
+| `AxRes_...` | `AxRes_Force_My_max_kNm = 45.2` | a result, with its unit in the name |
+| `AxRes_..._from` | `AxRes_Force_My_max_from = ULS 3, x = 2.5 m` | the load case or combination it comes from, and where |
+| `AxProp_...` | `AxProp_EIy_kNm2 = 17548` | section, material and stiffness AxisVM has for the member |
+
+- Choose the results, the load cases and combinations, and **the largest and smallest** or **a value for each case**.
+- With objects selected, only these get attributes. Undo takes it back; **Remove** in the window clears them.
+- `-AxResultAttributes` writes the largest and smallest of everything, and the properties, without asking.
+- They are a copy of one moment. Change the model or its results, send again and write again.
+
 ## Notes
 
 - **Undo** (`Ctrl+Z`) takes back what AxPoint, AxLine, AxDomain, AxClear and AxUpdateGuid changed on the objects.
 - The pictures are rendered offline from the real dialogs with example data (`scripts/Preview-RhinoUI.ps1`). They show no real model.
 - Load values entered in these dialogs are in kN-based units (kN, kNm, kN/m).
 - Attribute keys (`Ax_Type`, `Ax_Section`, ...) are plain Rhino user strings, so they also survive copy, paste and file exchange.
+- Attributes that begin with `AxRes_` and `AxProp_` come from AxisVM. They are never sent back to it.
 
 [All tools](README.md) | [Rhino import](rhino-import.md) | [Installation](../INSTALLATION.md)

@@ -209,7 +209,7 @@ namespace AxisVM_plugin.Functions
             public readonly List<string> Checks = new List<string>();
         }
 
-        private static HashSet<int> SelectedNodes(IAxisVMModel model)
+        internal static HashSet<int> SelectedNodes(IAxisVMModel model)
         {
             HashSet<int> nodes = new HashSet<int>();
             try
@@ -224,6 +224,21 @@ namespace AxisVM_plugin.Functions
 
         /// <summary>Reads the beams and ribs among the lines, their local axes and the ends at the given nodes (no nodes: every end). No windows.</summary>
         internal static Scope Prepare(IAxisVMModel model, List<int> lineIds, HashSet<int> nodes)
+        {
+            Scope s = Members(model, lineIds, nodes);
+            int count = model.LoadCombinations.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                string name;
+                try { name = model.LoadCombinations.get_Name(i); } catch { name = "Combination " + i; }
+                s.Combinations.Add(name);
+            }
+            if (count <= 0) throw new Stopped("The model has no load combinations", "Make the combinations in AxisVM first; this tool searches them for the governing loads.");
+            return s;
+        }
+
+        /// <summary>The same without the combinations.</summary>
+        internal static Scope Members(IAxisVMModel model, List<int> lineIds, HashSet<int> nodes)
         {
             Scope s = new Scope();
             if (lineIds.Count == 0)
@@ -243,15 +258,6 @@ namespace AxisVM_plugin.Functions
             ResolveFrames(lines, s.Checks);   // rows or columns: decided from the data
             s.Ends = BuildTargetEnds(lines, nodes, s.Checks);
             if (s.Ends.Count == 0) throw new Stopped("No member ends at the selected nodes", "Select nodes where the selected beams or ribs start or end.");
-
-            int count = model.LoadCombinations.Count;
-            for (int i = 1; i <= count; i++)
-            {
-                string name;
-                try { name = model.LoadCombinations.get_Name(i); } catch { name = "Combination " + i; }
-                s.Combinations.Add(name);
-            }
-            if (count <= 0) throw new Stopped("The model has no load combinations", "Make the combinations in AxisVM first; this tool searches them for the governing loads.");
             return s;
         }
 
@@ -523,7 +529,7 @@ namespace AxisVM_plugin.Functions
         }
 
         /// <summary>AxisVM record -> (N, Vy, Vz, Tx, My, Mz).</summary>
-        private static double[] ToVector(RLineForceValues v)
+        internal static double[] ToVector(RLineForceValues v)
         {
             return new[] { v.lfvNx, v.lfvVy, v.lfvVz, v.lfvTx, v.lfvMy, v.lfvMz };
         }

@@ -40,6 +40,30 @@ The supports with their nodes:
 {"tool": "find", "args": {"what": "supports"}}
 ```
 
+### properties
+
+Read the values AxisVM has for sections and materials (A, Iy, E, G, strengths) and the stiffness of members (EA, EI, GA, GIt).
+
+- `lines`: AxisVM lines: numbers [1,2,5], "1-4, 8", "all" or "selected". Default: `selected`.
+- `names`: Sections or materials by name, instead of lines. "all": every one of the model.
+- `values`: Only these, for example EIy, A, fmk. Leave out for all.
+- `file`: Read this .axresults.json (from results_to_rhino) and not AxisVM; then give names, or lines.
+
+Stiffness is without creep; for timber AxisVM divides by 1 + kdef for displacements, and kdef is in the list.
+Units stand with every value. It needs no analysis.
+
+Bending stiffness of beams 1 to 4:
+
+```json
+{"tool": "properties", "args": {"lines": "1-4", "values": ["EIy", "EIz"]}}
+```
+
+Everything about one section:
+
+```json
+{"tool": "properties", "args": {"names": ["IPE 300"]}}
+```
+
 ### status
 
 What is open in AxisVM: file, size, load cases, selection and which results there are.
@@ -51,6 +75,109 @@ Look first:
 ```
 
 ## 2. Results
+
+### connection_check
+
+Design check of a timber joint by Eurocode 5, second generation or 2004: screws, bolts, nails, steel plates, hangers, tenons, notches, bearing, splices and hold-downs, with forces of the model or own values.
+
+- `kind` (needed): inclined_screws: beam hung on another one. end_grain: nails or screws straight into the end. hanger, angles, plate_inside: steel. on_top: resting, bearing and notch. tenon. step: strut in a notch, with screws or a bolt that hold it. side_by_side: crossing members. bolts: 2 to 4 members or more of a node on through bolts. along: two members joined along their length. splice, splice_plates, splice_boards: in line. hold_down: strap on a stud. Values: `inclined_screws`, `end_grain`, `hanger`, `angles`, `plate_inside`, `on_top`, `tenon`, `step`, `side_by_side`, `bolts`, `along`, `splice`, `splice_plates`, `splice_boards`, `hold_down`.
+- `node`: Node of the joint: sizes, materials, angles and forces come from the model. Left out: give sizes and forces yourself.
+- `line1`: The member that brings the load, if the choice of the tool is wrong.
+- `line2`: The member that receives it.
+- `member1`: Without a node: what brings the load. Values: `beam`, `post`. Default: `beam`.
+- `member2`: Without a node: what receives it. Values: `beam`, `post`. Default: `beam`.
+- `V_kN`: Own shear force, above 0: the first member presses down on the other.
+- `N_kN`: Own axial force, above 0: tension.
+- `side_kN`: Own force sideways, out of the upright plane through the first member; along: per metre.
+- `edition`: Of EN 1995-1-1. 2025 is the second generation. Values: `2025`, `2004`. Default: `2025`.
+- `duration`: Of own forces. Values: `permanent`, `long_term`, `medium_term`, `short_term`, `instantaneous`.
+- `width1_mm`: First member.
+- `depth1_mm`: First member.
+- `material1`: Such as GL24h.
+- `width2_mm`: Receiving member: its thickness along the axis of the first one; step, along: its width.
+- `depth2_mm`: Receiving member: depth of a beam, width of a post.
+- `material2`: Such as C24.
+- `end2_mm`: Receiving member: from the joint to its end, if nearer than its depth.
+- `next_joint_mm`: Receiving member: to the next joint of the same kind, such as the spacing of joists. Lowers its splitting strength.
+- `joints_in_row`: With next_joint_mm: how many such joints. 2 if left out.
+- `slope_deg`: The first member rises away from the joint.
+- `skew_deg`: Turned in plan; 0: square.
+- `slope2_deg`: Slope of the receiving member.
+- `service_class`: 4 only in edition 2025: there it is the wettest, as 3 was in 2004.
+- `gamma_M`: Of connections. As in the window: 1.3.
+- `fastener`: From the list, such as "Screw 8x240", "Bolt M16 8.8", "Dowel 12 S355", "Nail 4x60 ring".
+- `rows`: 
+- `columns`: 
+- `a1_mm`: Distance along the grain. Left out: the smallest allowed.
+- `a2_mm`: Distance across.
+- `a3_mm`: Distance to the end.
+- `angle_deg`: Angle of the screws to the member.
+- `crossed`: Crossed pairs of screws.
+- `compression_kN`: F_Rk of one screw in compression by its approval.
+- `layout`: along: how the screws stand. Values: `straight`, `inclined`, `crossed`.
+- `reach_mm`: along: length over which the screws act together.
+- `side_by_side`: along: members beside each other instead of on top.
+- `predrilled`: 
+- `both_sides`: side_by_side: the other member on both sides.
+- `steel_mm`: Steel thickness.
+- `gap_mm`: Gap between the members.
+- `declared_kN`: Design load of hanger, bracket or anchor by its approval.
+- `declared_side_kN`: Steel parts: design load sideways by the approval.
+- `square_to_lower`: step: the screws or bolts stand square to the lower member, not to the strut.
+- `fastener2`: Steel parts: fastener in the receiving member.
+- `rows2`: 
+- `columns2`: 
+- `up2_mm`: Rows apart.
+- `side2_mm`: Columns apart.
+- `predrilled2`: 
+- `bearing_mm`: on_top: length it rests on.
+- `behind_mm`: on_top: how far it goes on behind the support.
+- `notch_mm`: on_top: depth of a notch at the lower side.
+- `notch_to_mm`: on_top: reaction to the corner of the notch.
+- `tenon_width_mm`: 
+- `tenon_height_mm`: 
+- `tenon_length_mm`: 15 to 60.
+- `below_mm`: Cut away below the tenon.
+- `step_at`: step: where the notch is. Values: `front`, `heel`, `both`.
+- `step_angle_deg`: step: strut to member.
+- `step_depth_mm`: 
+- `step_front_mm`: Length in front of the notch.
+- `heel_depth_mm`: 
+- `heel_front_mm`: 
+- `screw_d_mm`: Own screw, values of its approval: diameter.
+- `screw_length_mm`: 
+- `screw_thread_mm`: 
+- `screw_core_mm`: Core diameter.
+- `screw_head_mm`: 
+- `screw_fax_N_mm2`: Withdrawal f_ax,k.
+- `screw_fhead_N_mm2`: Head f_head,k.
+- `screw_ftens_kN`: Tension f_tens,k.
+- `screw_My_Nm`: M_y,Rk.
+- `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
+
+The answer says by which edition; both give a different result, so name it.
+What is left out gets the start value of the window; the answer lists the joint that was checked.
+"open" means a value is missing, mostly one from the approval of the product. Ask the person for it, never fill it in from memory.
+Not checked: steel plates and welds themselves, moments, torsion.
+Inside a node with several members on bolts all of them are taken.
+
+Joist hanger at node 12, forces of the model:
+
+```json
+{"tool": "connection_check", "args": {"kind": "hanger", "node": 12}}
+```
+
+Beam 100 x 240 on a beam with inclined screws, 12 kN:
+
+```json
+{"tool": "connection_check", "args": {"kind": "inclined_screws", "width1_mm": 100, "depth1_mm": 240, "material1": "GL24h", "width2_mm": 140, "depth2_mm": 320, "material2": "GL24h", "V_kN": 12, "duration": "medium_term"}}
+```
+
+Strut in a notch, 40 kN pressure and 1.5 kN sideways:
+
+```json
+{"tool": "connection_check", "args": {"kind": "step", "width1_mm": 120, "depth1_mm": 140, "width2_mm": 240, "depth2_mm": 120, "N_kN": -40, "side_kN": 1.5, "step_depth_mm": 45, "step_front_mm": 250}}
+```
 
 ### connection_loads
 
@@ -80,6 +207,77 @@ Every end, in the members' own axes:
 
 ```json
 {"tool": "connection_loads", "args": {"lines": "3-5", "axes": "local", "show": "governing"}}
+```
+
+### floor_vibration
+
+Vibration of a floor from walking, from the modes of the whole model: velocity, acceleration and floor performance level by EN 1995-1-1:2025.
+
+- `mass_from`: "load_cases": run the vibration analysis with the shares of mass_loads (it makes the combination "Nextra floor mass"). Or the name of a load case or combination that has the masses already. Left out, without mass_loads: the vibration results in the model are used.
+- `mass_loads`: Vibration: the load cases that lie on the floor, as "name" or "name: percent", such as ["G", "Q homes: 10"]. Without a percent: dead load 100, every other load 10 (EN 1995-1-1:2025, 9.3.1.2). No roof load, snow or wind. Left out: as ticked in the window, else dead load 100 and live load on floors 10; the answer says which.
+- `lines`: Rate only these beams. Lines and domains left out: the whole floor. The modes are always those of the whole model. Default: `none`.
+- `domains`: Rate only these domains. Default: `none`.
+- `modes`: Modes to start with; more are calculated when this floor needs them. Default: `20`.
+- `own_weight`: true: add the mass of the elements; not when self weight is in the load case. Default: `false`.
+- `height_m`: Height z of the floor. Left out: the largest floor.
+- `span_m`: Span, for how far resonance builds up. Left out: from the floor.
+- `walking_Hz`: 1.5: homes, rooms up to 5 m. 2.0: other uses, 5 to 10 m. 2.5: more than 10 m. Values: `1.5`, `2.0`, `2.5`. Default: `1.5`.
+- `damping_percent`: 2: joists. 2.5: slabs, ribs, concrete. 3 and 4: the same with a floating floor. Default: `2`.
+- `several_homes`: true: a building with several homes; 8 Hz is then the least frequency without resonance. Default: `false`.
+- `method`: annex_e3: steps with four harmonics, Annex E.3. rfem: the short method of 9.3.2 on the modes, as Dlubal shows it for RFEM 6 (a sine at f1 and one impulse); it also limits the deflection under 1 kN. Values: `annex_e3`, `rfem`. Default: `annex_e3`.
+- `all_floors`: true: rate all storeys together. Default: `false`.
+- `under_1kN`: true: also the deflection under 1 kN (mm/kN) in the middle of every beam or bay. Without creep. Runs one more analysis, with a load case that is taken away again. Default: `false`.
+- `points`: Worst points shown. Default: `5`.
+- `wanted_level`: The report checks this floor performance level; I is the best. Values: `I`, `II`, `III`, `IV`, `V`, `VI`, `VII`, `VIII`. Default: `V`.
+- `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
+
+Running the analysis writes vibration results into the model; it changes no member.
+Walker and receiver stand at the same point.
+The floor needs a mesh, or points along its joists.
+
+Which loads and floors are there, and the results so far:
+
+```json
+{"tool": "floor_vibration", "args": {}}
+```
+
+Run the vibration analysis and rate the floor:
+
+```json
+{"tool": "floor_vibration", "args": {"mass_loads": ["G", "Q: 10"], "walking_Hz": "1.5", "damping_percent": 2}}
+```
+
+### joist_check
+
+Design check of timber I-joists for all combinations: bending, shear, bearing, lateral buckling and deflection, by their approval (ETA) or EN 1995-1-1:2025.
+
+- `lines`: The joists. AxisVM lines: numbers [1,2,5], "1-4, 8", "all" or "selected". Default: `selected`.
+- `method`: approval: the resistances of the ETA. eurocode: from flange and web by EN 1995-1-1:2025. Values: `approval`, `eurocode`. Default: `approval`.
+- `restraint_mm`: Distance of the points that hold the compression flange sideways. Default: `300`.
+- `end_bearing_mm`: Support length at an end. Default: `45`.
+- `inner_bearing_mm`: Support length at an inner support. Default: `89`.
+- `stiffeners`: true: web stiffeners at the supports. Default: `false`.
+- `gamma_M`: Partial factor. Default: `1.2`.
+- `instant_limit`: Span / this at once. Default: `300`.
+- `final_limit`: Span / this in the end. Default: `250`.
+- `detail`: true: every check of every span; else the governing one. Default: `false`.
+- `limit`: Rows shown. Default: `60`.
+- `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
+- `report_all`: true: every span in full in the report; else the worst one, with all of them in the summary. Default: `false`.
+
+Needs linear results and joists given by joist_section or the window I-joist section.
+Not checked: web holes, notches, fire, vibration, loads hung from the lower flange.
+
+Check joists 3 to 8:
+
+```json
+{"tool": "joist_check", "args": {"lines": "3-8"}}
+```
+
+The same by Eurocode, all checks:
+
+```json
+{"tool": "joist_check", "args": {"lines": "3-8", "method": "eurocode", "detail": true}}
 ```
 
 ### results
@@ -147,20 +345,31 @@ Check timber beams in the serviceability state: deflection with creep against li
 
 - `floor`: Beams of floors. AxisVM lines: numbers [1,2,5], "1-4, 8", "all" or "selected". Default: `selected`.
 - `roof`: Beams of roofs; they have their own limits. Default: `none`.
-- `floor_limits`: Limits for the floor beams; left out: as set in the window. Values: `NL NA / Harff, floor: w_eind ≤ l/250, w_bij ≤ 3/1000·l`, `NL NA / Harff, floor with brittle partitions: w_eind ≤ l/250, w_bij ≤ l/500`, `NL NA / Harff, roof used by people: w_eind ≤ l/250, w_bij ≤ 3/1000·l`, `NL NA / Harff, other roof: w_eind ≤ l/250, w_bij ≤ l/250`, `NL NA, beams supporting walls: w_bij ≤ 15 mm (+ floor rows)`, `NL NA, appearance: w_max ≤ l/250 (+ floor rows)`, `EC5 Table 7.2, lenient: w_inst l/300, w_net,fin l/250, w_fin l/150`, `EC5 Table 7.2, strict: w_inst l/500, w_net,fin l/350, w_fin l/300`, `AxisVM timber dialog style: u_fin l/250, u_bij l/333`.
-- `roof_limits`: Limits for the roof beams; left out: as set in the window. Values: `NL NA / Harff, floor: w_eind ≤ l/250, w_bij ≤ 3/1000·l`, `NL NA / Harff, floor with brittle partitions: w_eind ≤ l/250, w_bij ≤ l/500`, `NL NA / Harff, roof used by people: w_eind ≤ l/250, w_bij ≤ 3/1000·l`, `NL NA / Harff, other roof: w_eind ≤ l/250, w_bij ≤ l/250`, `NL NA, beams supporting walls: w_bij ≤ 15 mm (+ floor rows)`, `NL NA, appearance: w_max ≤ l/250 (+ floor rows)`, `EC5 Table 7.2, lenient: w_inst l/300, w_net,fin l/250, w_fin l/150`, `EC5 Table 7.2, strict: w_inst l/500, w_net,fin l/350, w_fin l/300`, `AxisVM timber dialog style: u_fin l/250, u_bij l/333`.
-- `kdef`: One value for all; left out: from the timber member or EN 1995-1-1 Table 3.2.
+- `floor_limits`: Limits for the floor beams; left out: as set in the window. Values: `EN 1990:2023, floor: w2 + w3 ≤ l/350 (reinforced walls, small tiles, plaster ceiling), comfort l/300, appearance l/250`, `EN 1990:2023, floor with brittle partitions or fixed tiles: w2 + w3 ≤ l/500, comfort l/300, appearance l/250`, `EN 1990:2023, floor with resilient flooring, removable walls: w2 + w3 ≤ l/250, comfort l/300, appearance l/250`, `EN 1990:2023, roof, not accessible: w2 + w3 ≤ l/250 (rigid roofing), comfort l/300, appearance l/250`, `NL NA / Harff, floor: w_eind ≤ l/250, w_bij ≤ 3/1000·l`, `NL NA / Harff, floor with brittle partitions: w_eind ≤ l/250, w_bij ≤ l/500`, `NL NA / Harff, roof used by people: w_eind ≤ l/250, w_bij ≤ 3/1000·l`, `NL NA / Harff, other roof: w_eind ≤ l/250, w_bij ≤ l/250`, `NL NA, beams supporting walls: w_bij ≤ 15 mm (+ floor rows)`, `NL NA, appearance: w_max ≤ l/250 (+ floor rows)`, `EC5:2004 Table 7.2, lenient: w_inst l/300, w_net,fin l/250, w_fin l/150`, `EC5:2004 Table 7.2, strict: w_inst l/500, w_net,fin l/350, w_fin l/300`, `AxisVM timber dialog style: u_fin l/250, u_bij l/333`.
+- `roof_limits`: Limits for the roof beams; left out: as set in the window. Values: `EN 1990:2023, floor: w2 + w3 ≤ l/350 (reinforced walls, small tiles, plaster ceiling), comfort l/300, appearance l/250`, `EN 1990:2023, floor with brittle partitions or fixed tiles: w2 + w3 ≤ l/500, comfort l/300, appearance l/250`, `EN 1990:2023, floor with resilient flooring, removable walls: w2 + w3 ≤ l/250, comfort l/300, appearance l/250`, `EN 1990:2023, roof, not accessible: w2 + w3 ≤ l/250 (rigid roofing), comfort l/300, appearance l/250`, `NL NA / Harff, floor: w_eind ≤ l/250, w_bij ≤ 3/1000·l`, `NL NA / Harff, floor with brittle partitions: w_eind ≤ l/250, w_bij ≤ l/500`, `NL NA / Harff, roof used by people: w_eind ≤ l/250, w_bij ≤ 3/1000·l`, `NL NA / Harff, other roof: w_eind ≤ l/250, w_bij ≤ l/250`, `NL NA, beams supporting walls: w_bij ≤ 15 mm (+ floor rows)`, `NL NA, appearance: w_max ≤ l/250 (+ floor rows)`, `EC5:2004 Table 7.2, lenient: w_inst l/300, w_net,fin l/250, w_fin l/150`, `EC5:2004 Table 7.2, strict: w_inst l/500, w_net,fin l/350, w_fin l/300`, `AxisVM timber dialog style: u_fin l/250, u_bij l/333`.
+- `kdef`: One value for all; left out: from the timber member or EN 1995-1-1:2025 Table 5.5.
 - `service_class`: Used when the member has none.
 - `precamber_mm`: Of all floor and roof beams.
 - `loads`: load_groups: combinations made from the load groups and the roles below. sls_combinations: the SLS combinations of the model. Left out: as set in the window. Values: `load_groups`, `sls_combinations`.
 - `permanent`: Load cases that are permanent; needed for cases without a load group.
 - `variable`: Load cases that are variable; needed for cases without a load group.
 - `psi`: psi0, psi1, psi2 of the cases named in variable, such as [0.7, 0.5, 0.3]. Needed with variable: ask the person for the category, do not guess.
-- `vibration`: Floor vibration. Values: `off`, `2004`, `2025`.
+- `vibration`: Floor vibration by the edition of EN 1995-1-1. Left out: as set in the window, 2025 at the start. Values: `off`, `2004`, `2025`.
 - `floor_width_m`: Vibration: width of the floor field.
 - `spacing_m`: Vibration: distance between the beams.
-- `permanent_kN_m2`: Vibration: permanent load of the floor.
+- `permanent_kN_m2`: Vibration: type the permanent load of the floor instead of taking the masses from the load cases.
+- `boards`: Boards fixed to the joists raise their EI: deflection goes down in that ratio and the vibration uses the higher EI. on: as given here, or as set in the window. off: joists alone. Only when the model has the joists without boards. Values: `off`, `on`.
+- `board_above`: Material of the board above, such as OSB3-18 or a plywood of the list.
+- `board_above_mm`: Its thickness.
+- `board_below`: Material of the board below, if there is one.
+- `board_below_mm`: Its thickness.
+- `board_fastener`: Screw or nail of the boards, such as "Screw 4.5x60", or "glued".
+- `board_spacing_mm`: Distance of the fasteners along the joist.
+- `boards_after_creep`: true: deflection with the smaller gain after creep.
 - `limit`: Beams shown, the worst first. Default: `30`.
+- `mass_loads`: Vibration: the load cases that lie on the floor, as "name" or "name: percent", such as ["G", "Q homes: 10"]. Without a percent: dead load 100, every other load 10 (EN 1995-1-1:2025, 9.3.1.2). No roof load, snow or wind. Left out: as ticked in the window, else dead load 100 and live load on floors 10; the answer says which.
+- `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
+- `report_all`: true: every span in full in the report; else the worst one, with all of them in the summary. Default: `false`.
 
 It starts from what the person set in the Timber SLS window for this model and does not change those settings; the answer says what was used.
 It reads the linear results per load case and adds creep itself.
@@ -174,7 +383,13 @@ Floor beams 3 to 8:
 With vibration for joists 0.6 m apart:
 
 ```json
-{"tool": "timber_sls", "args": {"floor": "3-8", "vibration": "2004", "floor_width_m": 5, "spacing_m": 0.6, "permanent_kN_m2": 1.2}}
+{"tool": "timber_sls", "args": {"floor": "3-8", "vibration": "2025", "floor_width_m": 5, "spacing_m": 0.6, "mass_loads": ["G", "Q: 10"]}}
+```
+
+The same as a PDF for the appendix:
+
+```json
+{"tool": "timber_sls", "args": {"floor": "3-8", "vibration": "2025", "floor_width_m": 5, "spacing_m": 0.6, "report": "C:\\Projects\\floor.pdf"}}
 ```
 
 ## 3. Change the model
@@ -206,6 +421,32 @@ Which ends would be released:
 
 ```json
 {"tool": "end_pins", "args": {"lines": "selected", "dry_run": true}}
+```
+
+### joist_section (writes)
+
+Give beams or ribs the section and material of a timber I-joist (such as Finnjoist FJI), with its own EI, GA and EA; or list the joists on this PC.
+
+- `joist`: Name in the table of this PC. Left out: the joists are listed and nothing changes.
+- `lines`: AxisVM lines: numbers [1,2,5], "1-4, 8", "all" or "selected". Default: `selected`.
+- `service_class`: 1 or 2; I-joists are not for 3. Default: `1`.
+- `shear_deformation`: true: beams become ribs, so AxisVM counts shear deformation. Recommended for I-joists. Default: `true`.
+- `dry_run`: true: only say what would happen; the model stays as it is. Default: `false`.
+- `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
+
+Only joists of the table on this PC and own joists the person built in the window. Never invent one.
+Then run the analysis in AxisVM and use joist_check for the design.
+
+Which joists are there:
+
+```json
+{"tool": "joist_section", "args": {}}
+```
+
+Give beams 3 to 8 a joist from that list:
+
+```json
+{"tool": "joist_section", "args": {"joist": "<name from the list>", "lines": "3-8"}}
 ```
 
 ### load_panels (writes)
@@ -266,6 +507,45 @@ Fill the bay between four beams:
 {"tool": "one_way_panels", "args": {"lines": [3, 4, 8, 9], "span": "long", "dry_run": true}}
 ```
 
+### panel_fasteners (writes)
+
+Put the slip of nails or screws between sheets (domains) and joists or studs into the model, as edge hinges and links; can also make the joists.
+
+- `domains`: The sheets. AxisVM domains: numbers [1,2,5], "1-4, 8", "all" or "selected". Default: `selected`.
+- `lines`: Joists or studs that are in the model already. Left out: give joist_spacing_mm and they are made. Default: `none`.
+- `fastener`: Nail or screw as in the list, such as "Nail 2.8x65" or "Screw 4.5x60". Give this or kser_N_mm.
+- `kser_N_mm`: Own slip modulus K_ser of one fastener, N/mm.
+- `rows`: Rows of fasteners. Default: `1`.
+- `edge_spacing_mm`: Distance of the fasteners at the edges and joints of the sheets. Default: `150`.
+- `inside_spacing_mm`: Distance of the fasteners inside the sheet. Default: `300`.
+- `stiffness_for`: serviceability: K_ser. with_creep: K_ser less creep. strength: 2/3 K_ser, for ULS. Values: `serviceability`, `with_creep`, `strength`. Default: `serviceability`.
+- `service_class`: 1 or 2 indoors. Default: `1`.
+- `sheet_width_mm`: Width of one sheet: the domains are cut at the joints. Left out: every domain is one sheet.
+- `joist_spacing_mm`: Make joists at this distance under the sheets.
+- `joist`: New joists: an I-joist by name.
+- `width_mm`: New joists: width.
+- `depth_mm`: New joists: depth.
+- `material`: Material of the joists or studs, such as C24. Default: `C24`.
+- `joists_along`: New joists: along the shorter or the longer side of a sheet. Values: `shorter`, `longer`. Default: `shorter`.
+- `above`: New joists: on the other side of the sheet. Default: `false`.
+- `dry_run`: true: only say the stiffness; the model stays as it is. Default: `false`.
+- `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
+
+Ask for the fastener and its spacing; do not guess them.
+Use one value of stiffness_for at a time: serviceability for deflection, strength for ULS forces.
+
+Sheet 1 on joists 3 to 9, nailed:
+
+```json
+{"tool": "panel_fasteners", "args": {"domains": "1", "lines": "3-9", "fastener": "Nail 2.8x65", "edge_spacing_mm": 150, "inside_spacing_mm": 300}}
+```
+
+Make joists 45 x 220 at 600 mm under the selected sheets:
+
+```json
+{"tool": "panel_fasteners", "args": {"fastener": "Screw 4.5x60", "joist_spacing_mm": 600, "width_mm": 45, "depth_mm": 220, "material": "C24"}}
+```
+
 ### section_size (writes)
 
 Give rectangular beams, ribs and trusses another width or depth; releases, eccentricity and timber data stay.
@@ -299,6 +579,55 @@ Take the last change back:
 
 ```json
 {"tool": "undo", "args": {}}
+```
+
+### wall_brace (writes)
+
+Replace a sheathed stud wall by diagonals with the same sway stiffness: sheet, nails or screws and hold-downs.
+
+- `domains`: Upright rectangular domains, each one wall. Default: `none`.
+- `lines`: Or the studs and rails of one wall. Default: `none`.
+- `sheet`: Material of the sheets. Left out: that of the domain.
+- `thickness_mm`: Left out: that of the domain.
+- `fastener`: Nail or screw as in the list, such as "Nail 2.8x65" or "Screw 4.5x60". Give this or kser_N_mm.
+- `kser_N_mm`: Own slip modulus K_ser of one fastener, N/mm.
+- `rows`: Rows of fasteners. Default: `1`.
+- `edge_spacing_mm`: Distance of the fasteners at the edges and joints of the sheets. Default: `150`.
+- `inside_spacing_mm`: Distance of the fasteners inside the sheet. Default: `300`.
+- `stiffness_for`: serviceability: K_ser. with_creep: K_ser less creep. strength: 2/3 K_ser, for ULS. Values: `serviceability`, `with_creep`, `strength`. Default: `serviceability`.
+- `service_class`: 1 or 2 indoors. Default: `1`.
+- `sheathed`: Sheets on one side or both. Values: `one_side`, `both_sides`. Default: `one_side`.
+- `sheet_width_mm`: Width of one sheet. Default: `1200`.
+- `stud_spacing_mm`: Distance of the studs. Default: `600`.
+- `studs`: Material of the studs. Default: `C24`.
+- `holddown_kN_mm`: Stiffness of one hold-down in tension. Or give the three below.
+- `holddown_fastener`: Fastener of the hold-down strap in the stud.
+- `holddown_number`: How many of them.
+- `rod_mm`: Anchor rod diameter, if it counts.
+- `rod_length_mm`: Free length of the rod.
+- `diagonals`: crossed: two with half the stiffness each, for a linear analysis. one: a single one. tension_only: two for a nonlinear analysis. Values: `crossed`, `one`, `tension_only`. Default: `crossed`.
+- `holddown_in`: Where the hold-down goes: in the diagonals, or as springs under the end studs. Values: `brace`, `springs`. Default: `brace`.
+- `make_studs`: true: make studs and rails around the sheet. Default: `false`.
+- `stud_width_mm`: New studs. Default: `45`.
+- `stud_depth_mm`: New studs. Default: `145`.
+- `remove_sheet`: true: delete the domain, so the wall does not count twice. Default: `false`.
+- `dry_run`: true: only say the stiffness; the model stays as it is. Default: `false`.
+- `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
+- `report_all`: true: every wall in full in the report; else the worst one, with all of them in the summary. Default: `false`.
+
+A wall with an opening counts only beside it: every full-height piece is a wall of its own.
+Without a hold-down the wall is taken as held down stiffly; ask the person for it.
+
+Stiffness of wall domain 2, no change:
+
+```json
+{"tool": "wall_brace", "args": {"domains": "2", "fastener": "Nail 2.8x65", "holddown_kN_mm": 10, "dry_run": true}}
+```
+
+Replace it, with new studs:
+
+```json
+{"tool": "wall_brace", "args": {"domains": "2", "fastener": "Nail 2.8x65", "holddown_fastener": "Nail 4x60 ring", "holddown_number": 12, "make_studs": true, "remove_sheet": true}}
 ```
 
 ## 4. Between models

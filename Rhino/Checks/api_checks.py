@@ -21,6 +21,8 @@ def say(ok, name, more=""):
 def call(script, **a):
     printed = []
     with io.open(script, encoding="utf-8") as f: code = f.read()
+    every = "System.AppDomain.CurrentDomain.GetAssemblies()"; assert every in code   # the build under test, not the plug-in installed in this Rhino
+    code = code.replace(every, "[x for x in %s if x.GetName().Name == 'AxisBridgeChecks']" % every)
     exec(compile(code.replace("print(out)", "printed.append(out)"), "axisvm_rhino", "exec"), {"args": a, "printed": printed, "__name__": "lib"})
     return printed[0]
 
@@ -111,6 +113,26 @@ def main(script, out, phase):
             r = c(call="results", kind="line_forces", value="My", ids=[ids["beam"]]); say("33.75 kNm" in r and "ULS 1" in r, "over all cases the combination governs, 1.5 x 22.5", r)
             good("the biggest of all", "reaction" if False else "kN", call="results", kind="nodal_reactions", limit=5); bad("a kind that is not there", "Kinds:", call="results", kind="moments"); bad("a value that is not there", "Use Nx", call="results", kind="line_forces", value="M"); bad("a case that is not there", "Cases:", call="results", kind="line_forces", case="Wind")
             good("status knows the results", "written", call="status")
+            # results and properties as attributes
+            before = os.path.join(out, "Before.axlink.json"); after = os.path.join(out, "After.axlink.json"); good("send before", "Sent", call="send", file=before); yield
+            good("results on the objects", "object(s) got attributes", call="result_attributes", each_case=True); yield
+            at = lambda i: dict((k, doc.Objects.FindId(System.Guid(i)).Attributes.GetUserString(k)) for k in doc.Objects.FindId(System.Guid(i)).Attributes.GetUserStrings().AllKeys)
+            b = at(ids["beam"]); shown = "\n      ".join("%s = %s" % k for k in sorted(b.items())); log.write(u"      %s\n" % shown)
+            near = lambda v, w, p=0.002: v is not None and abs(float(v) - w) <= abs(w) * p
+            say(near(b.get("AxRes_Force_My_min_kNm"), -33.75) and b.get("AxRes_Force_My_min_from", "").startswith("ULS 1"), "My of the beam: 33.75 from ULS 1", str(b.get("AxRes_Force_My_min_kNm")))
+            say(near(b.get("AxRes_Force_My_min_kNm [Live]"), -22.5), "and 22.5 under Live by itself", str(b.get("AxRes_Force_My_min_kNm [Live]")))
+            say(near(b.get("AxProp_EIy_kNm2"), 210000 * 83.56e6 / 1e9, 0.005) and near(b.get("AxProp_sec_A_mm2"), 5381, 0.005) and b.get("AxProp_mat_fy_N/mm2") == "355", "EIy, A and fy of IPE300 in S355", shown)
+            s = at(ids["slab"]); say(any(k.startswith("AxRes_SurfForce_mx_max") for k in s) and s.get("AxProp_thickness_mm") == "200", "the slab has its surface forces and thickness", str(sorted(s)[:12]))
+            say("Ax_Section" in b and "AxRes_" not in c(call="check"), "the structural attributes are still there"); good("send after", "Sent", call="send", file=after); yield
+            def content(p):
+                with io.open(p, encoding="utf-8-sig") as f: d = json.load(f)["rhino"]
+                return dict((k, d[k]) for k in ("points", "lines", "surfaces") if k in d)
+            say(content(before) == content(after) and content(after).get("lines"), "results on the objects change nothing in what is sent")
+            good("only My of one kind on one object", "1 object", call="result_attributes", ids=[ids["beam"]], kinds=["line_forces"], values=["My"], properties=False); b = at(ids["beam"])
+            say("AxRes_Force_My_min_kNm" in b and not any(k.startswith("AxProp_") or "_Nx_" in k for k in b), "older ones are replaced", str(sorted(b)))
+            bad("a value that is not there", "Use", call="result_attributes", values=["M"]); bad("a case that is not there", "Cases:", call="result_attributes", cases=["Wind"]); yield
+            good("taken off again", "cleared", call="result_attributes", remove=True); b = at(ids["beam"]); say("Ax_Section" in b and not any(k.startswith(("AxRes_", "AxProp_")) for k in b), "nothing is left but the structural attributes", str(sorted(b)))
+            Rhino.RhinoApp.RunScript("_Undo", False); yield; yield; say("AxRes_Force_My_min_kNm" in at(ids["beam"]), "one Undo brings them back"); Rhino.RhinoApp.RunScript("-_AxResultAttributes", False); yield
     except Exception as e: say(False, "stopped", repr(e))
     except System.Exception as e: say(False, "stopped", str(e))
     log.write(u"RESULT passed %d failed %d\n" % (passed, failed)); log.close(); doc.Modified = False

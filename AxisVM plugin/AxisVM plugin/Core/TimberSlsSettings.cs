@@ -62,7 +62,7 @@ namespace AxisVM_plugin.Core
     public enum KdefSource
     {
         [Description("From the AxisVM timber member (kdef of the line)")] FromAxisVM,
-        [Description("EN 1995-1-1 Table 3.2 by material and service class")] Table32,
+        [Description("EN 1995-1-1 Table 5.5 by material and service class")] Table32,
         [Description("Custom value")] Custom
     }
 
@@ -111,6 +111,12 @@ namespace AxisVM_plugin.Core
         [Description("Off")] Off,
         [Description("EN 1995-1-1:2004 §7.3")] Ec5_2004,
         [Description("EN 1995-1-1:2025 §9.3 (2nd generation)")] En1995_2025
+    }
+
+    public enum MassSource
+    {
+        [Description("Load cases, each with its share (table in 2 Loads)")] LoadCases,
+        [Description("Typed kN/m² below")] Typed
     }
 
     public enum SpanChoice
@@ -245,7 +251,7 @@ namespace AxisVM_plugin.Core
         [Browsable(false)] public string Name { get; set; }
 
         [Category("1 Creep"), DisplayName("Creep model"), TypeConverter(typeof(DescriptionEnumConverter))]
-        [Description("EC5: 2.2.3(5), G creeps with (1+kdef), each Q with (1+ψ2·kdef) (Harff / NL and FinWood style). Conservative: the whole characteristic combination creeps (AxisVM conservative method). Custom: set the creep shares below.")]
+        [Description("EC5: 9.2.2 of EN 1995-1-1:2025 (the same as 2.2.3(5) of 2004), G creeps with (1+kdef), each Q with (1+ψ2·kdef) (Harff / NL and FinWood style). Conservative: the whole characteristic combination creeps (AxisVM conservative method). Custom: set the creep shares below.")]
         public CreepModel CreepModel { get; set; }
 
         [Category("1 Creep"), DisplayName("Custom: creep share of G"), TypeConverter(typeof(KdefChoices))]
@@ -257,15 +263,15 @@ namespace AxisVM_plugin.Core
         public double CreepShareQ { get; set; }
 
         [Category("2 kdef"), DisplayName("kdef source"), TypeConverter(typeof(DescriptionEnumConverter))]
-        [Description("Where kdef comes from. From AxisVM uses the kdef of the timber line and falls back to Table 3.2.")]
+        [Description("Where kdef comes from. From AxisVM uses the kdef of the timber line and falls back to Table 5.5.")]
         public KdefSource KdefSource { get; set; }
 
         [Category("2 kdef"), DisplayName("Service class")]
-        [Description("Used for Table 3.2 when the line has no service class: 1, 2 or 3.")]
+        [Description("Used for Table 5.5 when the line has no service class: 1, 2 or 3.")]
         public int ServiceClass { get; set; }
 
         [Category("2 kdef"), DisplayName("Custom kdef"), TypeConverter(typeof(KdefChoices))]
-        [Description("Table 3.2: solid / glulam / LVL 0.60, 0.80, 2.00 (SC1-3); plywood 0.80 / 1.00 / 2.50; OSB/3 1.50 / 2.25; particleboard P5 2.25 / 3.00.")]
+        [Description("Table 5.5: solid / glulam / LVL 0.60, 0.80, 2.00 (SC1-3); plywood 0.80 / 1.00 / 2.50; OSB/3 1.50 / 2.25; particleboard P5 2.25 / 3.00.")]
         public double KdefCustom { get; set; }
 
         [Category("3 Geometry"), DisplayName("Cantilever factor (l_rep = factor × L)"), TypeConverter(typeof(CantileverChoices))]
@@ -321,12 +327,16 @@ namespace AxisVM_plugin.Core
         [Description("Optional stiffness along the span added to E·I/s, e.g. screed or floating floor (no composite action, 9.3.1.3(4)).")]
         public double EiDeckLongitudinal { get; set; }
 
+        [Category("3 Default mass (members without own values)"), DisplayName("Mass from"), TypeConverter(typeof(DescriptionEnumConverter))]
+        [Description("Load cases: what each beam carries in the linear results, times the share of the load case, over the length and the spacing of the joists. Dead load 100 %, live load of floors 10 % (9.3.1.2), roofs, snow and wind 0 %. Typed: the values below.")]
+        public MassSource MassFrom { get; set; }
+
         [Category("3 Default mass (members without own values)"), DisplayName("Permanent load incl. self-weight [kN/m²]"), TypeConverter(typeof(LoadChoices))]
-        [Description("Floor self-weight, finishes, supported elements and partitions (9.3.1.2).")]
+        [Description("Only when the mass is typed. Floor self-weight, finishes, supported elements and partitions (9.3.1.2).")]
         public double PermanentLoad { get; set; }
 
         [Category("3 Default mass (members without own values)"), DisplayName("Imposed load q_k [kN/m²]"), TypeConverter(typeof(LoadChoices))]
-        [Description("Characteristic imposed load. 2025: 10 % is added to the mass (9.3.1.2). EC5:2004: not used (7.3.3(3), unloaded floor).")]
+        [Description("Only when the mass is typed. Characteristic imposed load. 2025: 10 % is added to the mass (9.3.1.2). EC5:2004: not used (7.3.3(3), unloaded floor).")]
         public double ImposedLoad { get; set; }
 
         [Category("3 Default mass (members without own values)"), DisplayName("Mass override [kg/m²]")]
@@ -479,7 +489,8 @@ namespace AxisVM_plugin.Core
 
         public VibrationSettings()
         {
-            Method = VibrationMethod.Off;
+            Method = VibrationMethod.En1995_2025;
+            MassFrom = MassSource.LoadCases;
             Width = 4.0;
             Spacing = 0.6;
             EiTransverse = 1500;
@@ -572,6 +583,10 @@ namespace AxisVM_plugin.Core
         public bool Exclusive;
         public double Psi0, Psi1, Psi2;
         public bool Imposed;
+        /// <summary>Percent that counts as mass; NaN: the usual share.</summary>
+        public double Mass = double.NaN;
+        /// <summary>Only Mass was typed: role, group and ψ stay those of the load groups in AxisVM, also after they change there.</summary>
+        public bool MassOnly;
     }
 
     /// <summary>Everything of one session: general, both groups, vibration, loads and members.</summary>
@@ -589,6 +604,18 @@ namespace AxisVM_plugin.Core
         public Dictionary<int, SpanType> LineTypes = new Dictionary<int, SpanType>();
         public Dictionary<int, VibOverride> VibOverrides = new Dictionary<int, VibOverride>();
         public DisplaySettings Display = new DisplaySettings();
+        /// <summary>Boards that make the joists stiffer; off unless the user asks for them.</summary>
+        public DeckSettings Deck = new DeckSettings();
+
+        /// <summary>Keeps the mass shares typed in a window. A case with the usual share and nothing else of its own needs no entry.</summary>
+        public void TakeShares(IEnumerable<SlsLoadCase> cases)
+        {
+            foreach (SlsLoadCase c in cases)
+            {
+                CaseOverride o = Cases.FirstOrDefault(x => x.Name == c.Name); bool usual = Math.Abs(MassShare.Of(c) - c.Mass) < 1e-9; if (o != null && o.MassOnly && usual) Cases.Remove(o); if ((o == null || o.MassOnly) && usual) continue;
+                if (o == null) Cases.Add(o = new CaseOverride { Name = c.Name, MassOnly = true, Role = c.Role, Group = c.Group ?? "", Exclusive = c.Exclusive, Psi0 = c.Psi0, Psi1 = c.Psi1, Psi2 = c.Psi2, Imposed = c.Imposed }); o.Mass = c.Mass;
+            }
+        }
 
         /// <summary>The vibration override of a span: the first of its lines that has one, else null.</summary>
         public VibOverride VibFor(IEnumerable<int> lines)
@@ -607,7 +634,7 @@ namespace AxisVM_plugin.Core
         public TimberSlsSettings()
         {
             Floor.Rows = TimberSlsPresets.Rows(TimberSlsPresets.Names[0]);
-            Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.Names[2]);
+            Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.Names[3]);
         }
 
         public GroupSettings Group(string name) { return name == "Roof" ? Roof : Floor; }
@@ -684,6 +711,8 @@ namespace AxisVM_plugin.Core
             ReadGroup(Floor, G(o, "floor"));
             ReadGroup(Roof, G(o, "roof"));
             Fill(Vibration, G(o, "vibration"));
+            // settings from before the shares: a load that was typed goes on to count
+            JsonValue vib = G(o, "vibration"); if (vib.Type == JsonValue.JsonType.Object && G(vib, "MassFrom").Type != JsonValue.JsonType.String && (Vibration.PermanentLoad != 0.5 || Vibration.ImposedLoad != 1.75 || Vibration.MassOverride > 0)) Vibration.MassFrom = MassSource.Typed;
             LoadSource ls;
             if (Enum.TryParse(G(o, "loadSource").AsString(""), out ls)) LoadSource = ls;
             JsonValue d = G(o, "display");
@@ -707,7 +736,7 @@ namespace AxisVM_plugin.Core
                 JsonValue j = JsonValue.Obj();
                 j.Set("name", JsonValue.Str(c.Name)).Set("role", JsonValue.Str(c.Role.ToString())).Set("group", JsonValue.Str(c.Group ?? ""))
                  .Set("exclusive", JsonValue.Bool(c.Exclusive)).Set("psi0", JsonValue.Num(c.Psi0)).Set("psi1", JsonValue.Num(c.Psi1))
-                 .Set("psi2", JsonValue.Num(c.Psi2)).Set("imposed", JsonValue.Bool(c.Imposed));
+                 .Set("psi2", JsonValue.Num(c.Psi2)).Set("imposed", JsonValue.Bool(c.Imposed)); if (!double.IsNaN(c.Mass)) j.Set("mass", JsonValue.Num(c.Mass)); if (c.MassOnly) j.Set("massOnly", JsonValue.Bool(true));
                 cs.Add(j);
             }
             JsonValue types = JsonValue.Obj();
@@ -720,12 +749,30 @@ namespace AxisVM_plugin.Core
                 put("b", v.Width); put("s", v.Spacing); put("eiT", v.EiT); put("eiDeckL", v.EiDeckL); put("g", v.PermanentLoad); put("q", v.ImposedLoad); put("m", v.Mass);
                 vibs.Add(j);
             }
-            o.Set("floorLines", fl).Set("roofLines", rl).Set("cases", cs).Set("combinations", sc).Set("lineTypes", types).Set("vibration", vibs);
+            o.Set("floorLines", fl).Set("roofLines", rl).Set("cases", cs).Set("combinations", sc).Set("lineTypes", types).Set("vibration", vibs).Set("boards", DeckJson(Deck));
             return o;
+        }
+
+        private static JsonValue DeckJson(DeckSettings d)
+        {
+            Func<DeckLayer, JsonValue> one = x =>
+            {
+                JsonValue j = JsonValue.Obj().Set("on", JsonValue.Bool(x.On)).Set("material", JsonValue.Str(x.Material)).Set("e", JsonValue.Num(x.E)).Set("rho", JsonValue.Num(x.Rho)).Set("t", JsonValue.Num(x.T)).Set("fastener", JsonValue.Str(x.FastenerId)).Set("type", JsonValue.Str(x.FastenerType)).Set("d", JsonValue.Num(x.D))
+                    .Set("spacing", JsonValue.Num(x.Spacing)).Set("rows", JsonValue.Num(x.Rows)).Set("predrilled", JsonValue.Bool(x.Predrilled)).Set("glued", JsonValue.Bool(x.Glued)); if (!double.IsNaN(x.Width)) j.Set("width", JsonValue.Num(x.Width)); if (!double.IsNaN(x.Kser)) j.Set("k", JsonValue.Num(x.Kser)); return j;
+            };
+            return JsonValue.Obj().Set("on", JsonValue.Bool(d.On)).Set("floor", JsonValue.Bool(d.Floor)).Set("roof", JsonValue.Bool(d.Roof)).Set("afterCreep", JsonValue.Bool(d.AfterCreep)).Set("top", one(d.Top)).Set("bottom", one(d.Bottom));
+        }
+
+        private static DeckSettings DeckOf(JsonValue o)
+        {
+            DeckSettings d = new DeckSettings(); if (o.Type != JsonValue.JsonType.Object) return d; Func<JsonValue, string, bool, bool> yes = (j, k, other) => G(j, k).Type == JsonValue.JsonType.Bool ? G(j, k).BoolValue : other;
+            Func<JsonValue, DeckLayer, DeckLayer> one = (j, x) => new DeckLayer { On = yes(j, "on", x.On), Material = G(j, "material").AsString(x.Material), E = G(j, "e").AsDouble(x.E), Rho = G(j, "rho").AsDouble(x.Rho), T = G(j, "t").AsDouble(x.T), Width = G(j, "width").AsDouble(double.NaN), FastenerId = G(j, "fastener").AsString(""), FastenerType = G(j, "type").AsString(x.FastenerType), D = G(j, "d").AsDouble(x.D), Kser = G(j, "k").AsDouble(double.NaN), Spacing = G(j, "spacing").AsDouble(x.Spacing), Rows = G(j, "rows").AsInt(x.Rows), Predrilled = yes(j, "predrilled", false), Glued = yes(j, "glued", false) };
+            d.On = yes(o, "on", false); d.Floor = yes(o, "floor", true); d.Roof = yes(o, "roof", false); d.AfterCreep = yes(o, "afterCreep", false); d.Top = one(G(o, "top"), d.Top); d.Bottom = one(G(o, "bottom"), d.Bottom); return d;
         }
 
         private void ReadModel(JsonValue o)
         {
+            Deck = DeckOf(G(o, "boards"));
             FloorLines = Ints(G(o, "floorLines"));
             RoofLines = Ints(G(o, "roofLines"));
             VibOverrides.Clear();
@@ -764,7 +811,7 @@ namespace AxisVM_plugin.Core
                     Name = G(j, "name").AsString(""), Role = role, Group = G(j, "group").AsString(""),
                     Exclusive = G(j, "exclusive").Type == JsonValue.JsonType.Bool && G(j, "exclusive").BoolValue,
                     Psi0 = G(j, "psi0").AsDouble(0), Psi1 = G(j, "psi1").AsDouble(0), Psi2 = G(j, "psi2").AsDouble(0),
-                    Imposed = G(j, "imposed").Type == JsonValue.JsonType.Bool && G(j, "imposed").BoolValue
+                    Imposed = G(j, "imposed").Type == JsonValue.JsonType.Bool && G(j, "imposed").BoolValue, Mass = G(j, "mass").AsDouble(double.NaN), MassOnly = G(j, "massOnly").Type == JsonValue.JsonType.Bool && G(j, "massOnly").BoolValue
                 });
             }
         }
@@ -863,23 +910,32 @@ namespace AxisVM_plugin.Core
     {
         public static readonly string[] Names =
         {
+            "EN 1990:2023, floor: w2 + w3 ≤ l/350 (reinforced walls, small tiles, plaster ceiling), comfort l/300, appearance l/250",
+            "EN 1990:2023, floor with brittle partitions or fixed tiles: w2 + w3 ≤ l/500, comfort l/300, appearance l/250",
+            "EN 1990:2023, floor with resilient flooring, removable walls: w2 + w3 ≤ l/250, comfort l/300, appearance l/250",
+            "EN 1990:2023, roof, not accessible: w2 + w3 ≤ l/250 (rigid roofing), comfort l/300, appearance l/250",
             "NL NA / Harff, floor: w_eind ≤ l/250, w_bij ≤ 3/1000·l",
             "NL NA / Harff, floor with brittle partitions: w_eind ≤ l/250, w_bij ≤ l/500",
             "NL NA / Harff, roof used by people: w_eind ≤ l/250, w_bij ≤ 3/1000·l",
             "NL NA / Harff, other roof: w_eind ≤ l/250, w_bij ≤ l/250",
             "NL NA, beams supporting walls: w_bij ≤ 15 mm (+ floor rows)",
             "NL NA, appearance: w_max ≤ l/250 (+ floor rows)",
-            "EC5 Table 7.2, lenient: w_inst l/300, w_net,fin l/250, w_fin l/150",
-            "EC5 Table 7.2, strict: w_inst l/500, w_net,fin l/350, w_fin l/300",
+            "EC5:2004 Table 7.2, lenient: w_inst l/300, w_net,fin l/250, w_fin l/150",
+            "EC5:2004 Table 7.2, strict: w_inst l/500, w_net,fin l/350, w_fin l/300",
             "AxisVM timber dialog style: u_fin l/250, u_bij l/333"
         };
+        public const string NlOtherRoof = "NL NA / Harff, other roof: w_eind ≤ l/250, w_bij ≤ l/250", NlUsedRoof = "NL NA / Harff, roof used by people: w_eind ≤ l/250, w_bij ≤ 3/1000·l", NlFloor = "NL NA / Harff, floor: w_eind ≤ l/250, w_bij ≤ 3/1000·l";
 
         public static List<LimitRow> Rows(string name)
         {
             List<LimitRow> r = new List<LimitRow>();
             int i = Array.IndexOf(Names, name);
+            if (i >= 0 && i < 4)   // EN 1990:2023 Table A.1.10: damage with the characteristic, comfort with the frequent, appearance with the quasi-permanent combination
+            {
+                r.Add(new LimitRow(SlsQuantity.Wbij, new[] { 350.0, 500, 250, 250 }[i], 0)); r.Add(new LimitRow(SlsQuantity.W23Freq, 300, 0)); r.Add(new LimitRow(SlsQuantity.WqpFin, 250, 0)); return r;
+            }
             const double bij = 1000.0 / 3.0;   // 3/1000·l = l/333.3
-            switch (i)
+            switch (i - 4)
             {
                 case 0: case 2: r.Add(new LimitRow(SlsQuantity.WnetFin, 250, 0)); r.Add(new LimitRow(SlsQuantity.Wbij, bij, 0)); break;
                 case 1: r.Add(new LimitRow(SlsQuantity.WnetFin, 250, 0)); r.Add(new LimitRow(SlsQuantity.Wbij, 500, 0)); break;

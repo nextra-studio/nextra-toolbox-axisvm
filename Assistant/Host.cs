@@ -49,7 +49,7 @@ namespace Nextra.Assistant
                 if (start == null || !int.TryParse(name.Substring(start.Length), out id) || (found.ContainsKey(id) && start != Names[0])) continue;
                 try { if (Process.GetProcessById(id).HasExited) continue; } catch { continue; }
                 object o; try { if (rot.GetObject(one[0], out o) != 0) continue; } catch { continue; }
-                found[id] = new Instance { Pid = id, Entry = o, Inside = start == Names[0] };
+                found[id] = new Instance { Pid = id, Entry = o, Inside = start == Names[0] && Environment.GetEnvironmentVariable("NEXTRA_OUTSIDE") != "1" };   // the checks test this build, not the installed add-on
             }
             return found.Values.OrderBy(i => i.Pid).ToList();
         }

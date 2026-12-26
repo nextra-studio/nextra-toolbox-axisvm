@@ -55,6 +55,7 @@
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Data\joists-fji.csv"><LogicalName>joists-fji.csv</LogicalName></EmbeddedResource>
     <Compile Include="Core\ModelScene.cs" />
     <Compile Include="..\..\Shared\Ui\Kit.cs"><Link>UI\Kit.cs</Link></Compile>
     <Compile Include="..\..\Shared\Ui\View3D.cs"><Link>UI\View3D.cs</Link></Compile>
@@ -67,7 +68,18 @@
     <Compile Include="UI\TimberSlsViews.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Include="Core\MassShare.cs" />
+    <Compile Include="Core\TimberSlsReport.cs" />
+    <Compile Include="..\..\Shared\Report\Formula.cs"><Link>Report\Formula.cs</Link></Compile>
+    <Compile Include="..\..\Shared\Report\ReportPaper.cs"><Link>Report\ReportPaper.cs</Link></Compile>
+    <Compile Include="..\..\Shared\Report\ReportForm.cs"><Link>Report\ReportForm.cs</Link></Compile>
     <Compile Include="Core\TimberSlsMath.cs" />
+    <Compile Include="Core\PanelDeck.cs" />
+    <Compile Include="UI\PanelDeckForm.cs" />
+    <Compile Include="Core\Fasteners.cs" />
+    <Compile Include="Core\TimberMaterials.cs" />
+    <Compile Include="Core\JoistTables.cs" />
+    <Compile Include="UI\FastenerChoice.cs" />
     <Compile Include="Core\TimberSlsSettings.cs" />
     <Compile Include="Core\Json.cs" />
     <Compile Include="Core\AddonIcons.cs" />

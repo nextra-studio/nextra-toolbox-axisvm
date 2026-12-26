@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Forms;
 using System.Windows.Media.Media3D;
 using AxisVM_plugin.Core;
@@ -50,6 +51,17 @@ internal static class UiPreviewWindows
             now.Add(new SectionNow { LineId = 7, Problem = "\"IPE 300\" is not a rectangular section" });
             return new SectionModifierForm(now, Hall(true));
         }, UiPreview.Then("changed", delegate(Form f) { UiPreview.Get<TextBox>(f, "txtDepth").Text = "280"; }));
+        // the pictures use a made-up joist table (the real ones belong to their makers)
+        string joists = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nextra-preview-joists.csv");
+        System.IO.File.WriteAllText(joists, "name,family,b_f_mm,h_f_mm,h_mm,b_w_mm,weight_kg_m,A_F_mm2,E_mean_MPa,G_w_MPa,EI_kNm2,GA_kN,source\n" + string.Join("\n", new[] { 200, 240, 300, 360, 400 }.Select(h => "Example 60x" + h + ",Example joist,60,40," + h + ",10," + (2.6 + h * 0.005).ToString(System.Globalization.CultureInfo.InvariantCulture) + ",2300,13000,1800," + (2 * 2300 * 13000.0 * Math.Pow((h - 40) / 2.0, 2) / 1e9).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "," + (18 * h) + ",made-up example")));
+        List<TimberMaterial> boards = new List<TimberMaterial> { new TimberMaterial { Name = "OSB/3 example", Board = true, E = 3800, G = 1080, Rho = 600 }, new TimberMaterial { Name = "C24", E = 11000, G = 690, Rho = 420 } };
+        UiPreview.Render("ConnectionCheck", delegate { return Joint(JointKind.InclinedScrews, "150"); });
+        foreach (JointKind k in new[] { JointKind.PlateInside, JointKind.Angles, JointKind.OnTop, JointKind.SideBySide, JointKind.HoldDown, JointKind.Splice, JointKind.Hanger, JointKind.Tenon, JointKind.EndGrain, JointKind.Step, JointKind.Bolts, JointKind.Along, JointKind.SplicePlates, JointKind.SpliceBoards }) { JointKind now = k; UiPreview.Render("ConnectionCheck" + k, delegate { return Joint(now, "0"); }); }
+        UiPreview.Render("JoistCheck", delegate { return new JoistCheckForm(JoistExample()); });
+        UiPreview.Render("WallBrace", delegate { return new WallBraceForm(new List<WallBraceFunction.Found> { new WallBraceFunction.Found { DomainUid = 1, Name = "domain 4", B = 2.4, H = 2.7, T = 12, Material = "OSB/3 example", A = new double[3], U = new[] { 1.0, 0 } } }, boards, Fasteners.Load().Where(x => x.Status == "SIZE").ToList()); });
+        UiPreview.Render("PanelFastener", delegate { return new PanelFastenerForm(4, 0, "OSB/3", 18, JoistTables.Read(joists), new List<TimberMaterial> { new TimberMaterial { Name = "C24", E = 11000, G = 690, Rho = 420 } }, Fasteners.Load().Where(x => x.Status == "SIZE").ToList()); });
+        UiPreview.Render("JoistSection", delegate { return new JoistSectionForm(JoistTables.Read(joists), "", 6, new List<TimberMaterial> { new TimberMaterial { Name = "C24", E = 11000, G = 690, Rho = 420 }, new TimberMaterial { Name = "KERTO-S", E = 13800, G = 600, Rho = 510 }, new TimberMaterial { Name = "OSB/3 example", Board = true, Unverified = true, E = 3800, G = 1080, Rho = 600 } }); },
+            UiPreview.Then("own", delegate(Form f) { ((JoistSectionForm)f).BuildOwn("My joist 58x300", 58, 39, 300, 10, "KERTO-S", "OSB/3 example"); }));
         UiPreview.Render("Reactions", delegate
         {
             return new ReactionTransferForm(@"C:\Models\Hall.axs", 6, delegate(ReactionTransferSettings o)
@@ -76,6 +88,13 @@ internal static class UiPreviewWindows
             UiPreview.Then("5results", delegate(Form f) { typeof(TimberSlsForm).GetMethod("RunCheck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(f, null); }),
             UiPreview.Then("6guide", delegate(Form f) { UiPreview.Get<KitTabs>(f, "tabs").SelectedIndex = 5; }));
 
+        UiPreview.Render("FloorVibration", delegate { return new FloorVibrationForm(Slab()); }, UiPreview.Then("mode", delegate(Form f) { ((FloorVibrationForm)f).Choose(4); }), UiPreview.Then("resonance", delegate(Form f) { ((FloorVibrationForm)f).Choose(1); ((FloorVibrationForm)f).Below(3); }), UiPreview.Then("rfem", delegate(Form f) { FloorVibrationForm w = (FloorVibrationForm)f; w.Method(1); w.Aim(1); w.Below(1); w.Push(); }));
+        UiPreview.Render("FloorVibrationLevels", delegate { return new LevelGuideForm(); });
+        UiPreview.Render("BoardsOnJoists", delegate
+        {
+            DeckSettings deck = new DeckSettings { On = true }; deck.Bottom.On = true; List<DeckJoist> shown = new List<DeckJoist> { new DeckJoist { Name = "Floor L1  60x240, 4.80 m", E = 11000, A = 60 * 240, I = 60 * System.Math.Pow(240, 3) / 12, B = 60, H = 240, Length = 4.8, Spacing = 0.6 } };
+            return new PanelDeckForm(deck, shown, TimberMaterials.Load(null, null), Fasteners.Load());
+        });
         UiPreview.Render("Assistant", delegate { return new AxisVM_plugin.Addons.AssistantForm(true, "", true); });
         // the results file written by scripts\Check-Results.ps1; without it these windows are left out
         string results = Environment.GetEnvironmentVariable("NEXTRA_RESULTS_FILE") ?? "";
@@ -107,6 +126,14 @@ internal static class UiPreviewWindows
             return new ResultForm(ModelScene.Icon("RhinoImport"), "Rhino import", "The model now has what changed in Rhino.", Tone.Good,
                 new[] { new KeyValuePair<string, string>("4", "lines"), new KeyValuePair<string, string>("1", "domain") }, new[] { SomeChanges(file).Summary() + ".", "One Ctrl+Z in AxisVM undoes all of this." }, RhinoScene.Of(m, 1, SomeChanges(file)), "report");
         });
+    }
+
+    /// <summary>A slab of 6 x 8 m on two walls, with the modes of a plate.</summary>
+    private static FloorModel Slab()
+    {
+        FloorModel m = new FloorModel(); m.Shares = new List<SlsLoadCase> { new SlsLoadCase { Id = 1, Name = "Self-weight", Role = LoadRole.Permanent, Mass = 100 }, new SlsLoadCase { Id = 2, Name = "Finishes", Role = LoadRole.Permanent, Mass = 100 }, new SlsLoadCase { Id = 3, Name = "Live load homes", Role = LoadRole.Variable, Imposed = true, Psi0 = 0.7, Psi1 = 0.5, Psi2 = 0.3, Mass = 10 }, new SlsLoadCase { Id = 4, Name = "Live load roof", Role = LoadRole.Variable, Imposed = true }, new SlsLoadCase { Id = 5, Name = "Snow", Role = LoadRole.Variable, Psi0 = 0.5, Psi1 = 0.2 } }; foreach (SlsLoadCase c in m.Shares) if (double.IsNaN(c.Mass)) c.Mass = MassShare.Of(c); m.Weigh = delegate { return 1; }; int a = 24, b = 32; FloorLevel l = new FloorLevel { Height = 3, Span = 6 }; for (int j = 0; j <= b; j++) for (int i = 0; i <= a; i++) { l.Points.Add(m.Points.Count); m.Points.Add(new System.Windows.Media.Media3D.Point3D(i * 6.0 / a, j * 8.0 / b, 3)); }
+        for (int j = 0; j < b; j++) for (int i = 0; i < a; i++) { int p = j * (a + 1) + i; m.Faces.Add(new[] { p, p + 1, p + a + 2, p + a + 1 }); } m.Levels.Add(l); m.Masses.Add(new KeyValuePair<string, int>("Combination Vibration", 1)); m.Calculate = delegate { return null; }; m.Push = at => at.Select(p => 0.62 * System.Math.Sin(System.Math.PI * m.Points[p].X / 6)).ToArray();
+        double[] hz = { 6.1, 7.4, 12.2, 21.5 }; ModeSet s = new ModeSet { Name = "Vibration", F = hz, TotalMass = 15500, Mass = new[] { 7750.0, 3900, 3900, 3900 } }; s.Z = System.Linq.Enumerable.Range(0, 4).Select(k => m.Points.Select(p => System.Math.Sin(System.Math.PI * p.X / 6) * System.Math.Cos(k * System.Math.PI * p.Y / 8)).ToArray()).ToArray(); m.Sets.Add(s); return m;
     }
 
     /// <summary>Six joists over two girders and two rafters, without AxisVM. Saves nothing.</summary>
@@ -218,4 +245,24 @@ internal static class UiPreviewWindows
 
     internal static KeyValuePair<string, string> F(string v, string n) { return new KeyValuePair<string, string>(v, n); }
     internal static IEnumerable<Control> Deep(Control c) { foreach (Control k in c.Controls) { yield return k; foreach (Control d in Deep(k)) yield return d; } }
+
+    /// <summary>A joint with own values and sizes.</summary>
+    private static ConnectionCheckForm Joint(JointKind k, string head)
+    {
+        TimberMaterial c24 = new TimberMaterial { Name = "C24", E = 11000, G = 690, Rho = 420, RhoK = 350, Fm = 24, Ft = 14.5, Fc = 21, Fc90 = 2.5, Fv = 4 }; ConnectionCheckForm f = new ConnectionCheckForm(new ConnectionModel(), new List<TimberMaterial> { c24 }, Fasteners.Load().Where(x => x.Status == "SIZE" || x.Type == "Bolt").ToList());
+        f.Choose(k); if (k == JointKind.Step) f.Sideways("1.5"); if (k == JointKind.InclinedScrews) { f.Own("11", "10", "20", "8"); f.Sample("220", "3", "5"); } if (k == JointKind.OnTop) f.Notch("60"); return f;
+    }
+
+    /// <summary>A made-up floor joist over two spans.</summary>
+    private static JoistModel JoistExample()
+    {
+        Joist j = new Joist { Name = "Example 58x300", Bf = 58, Hf = 39, H = 300, Bw = 10, E = 13000, E05 = 11000, Fm = 38, Ft = 28, Fc = 28, Fwm = 7, Fv = 7, Fvp = 2, Ew = 3000, Gw = 1000, EI = 1000, GA = 3000, Mk = 14, Vk = 14, Weight = 4, FlangeMaterial = "LVL" }; j.End.Add(new[] { 45, 10, 12.0 }); j.Inner.Add(new[] { 89, 20, 22.0 });
+        JoistModel m = new JoistModel(); m.Cases[1] = new DesignCase { Load = new SlsLoadCase { Id = 1, Name = "Dead load", Role = LoadRole.Permanent, Group = "G" }, Duration = LoadDuration.Permanent }; m.Cases[2] = new DesignCase { Load = new SlsLoadCase { Id = 2, Name = "Live load", Role = LoadRole.Variable, Group = "Q", Psi0 = 0.7, Psi1 = 0.5, Psi2 = 0.3 }, Duration = LoadDuration.MediumTerm };
+        for (int k = 0; k < 2; k++)
+        {
+            JoistSpan s = new JoistSpan { Label = "L" + (12 + k) + " (span " + (k + 1) + "/2)", Joist = j, Length = 4.8, Chain = 1, ServiceClass = 1, X = Enumerable.Range(0, 25).Select(i => i * 0.2).ToArray() };
+            foreach (int c in new[] { 1, 2 }) { double q = c == 1 ? 0.6 : 1.5, r = 0.375 * q * 4.8; Func<double, double> x = t => k == 0 ? t : 4.8 - t; s.M[c] = s.X.Select(t => r * x(t) - q * x(t) * x(t) / 2).ToArray(); s.V[c] = s.X.Select(t => (k == 0 ? 1 : -1) * (r - q * x(t))).ToArray(); s.N[c] = new double[25]; } m.Spans.Add(s);
+        }
+        return m;
+    }
 }

@@ -106,8 +106,13 @@ namespace Nextra.Assistant.Tools
                 if (of == "nodes") foreach (int i in Model3.Selected(c.Model, "supports")) sel.Add(c.Model.NodalSupports.Item[i].NodeId);
                 if (sel.Count == 0) throw new Problem("No " + of + " are selected in AxisVM."); return new HashSet<int>(sel);
             }
+            return Numbers(s, "ids");
+        }
+        /// <summary>"1-4, 7" without a model to compare with.</summary>
+        internal static HashSet<int> Numbers(string s, string name)
+        {
             HashSet<int> r = new HashSet<int>();
-            foreach (string part in s.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)) { string[] e = part.Split('-'); int a, b; if (e.Length > 2 || !int.TryParse(e[0], out a) || !int.TryParse(e[e.Length - 1], out b)) throw new Problem("ids: \"" + part + "\" is not a number."); for (int i = a; i <= b && r.Count < 100000; i++) r.Add(i); }
+            foreach (string part in s.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)) { string[] e = part.Split('-'); int a, b; if (e.Length > 2 || !int.TryParse(e[0], out a) || !int.TryParse(e[e.Length - 1], out b)) throw new Problem(name + ": \"" + part + "\" is not a number."); for (int i = a; i <= b && r.Count < 100000; i++) r.Add(i); }
             return r;
         }
         private static string Place(ResultRow r) { return r.Element.Title.ToLowerInvariant() + (r.Element.What == "surface" ? " of domain " + r.Element.Domain : "") + (r.At.Length > 0 ? ", " + r.At : "") + (r.Point != null ? " (" + string.Join(", ", r.Point.Select(v => Call.F(Math.Round(v, 3) + 0.0))) + ")" : ""); }
@@ -130,12 +135,13 @@ namespace Nextra.Assistant.Tools
         public override void Run(Call c)
         {
             string path = c.File("path", true); if (!path.EndsWith(ResultFile.Extension, StringComparison.OrdinalIgnoreCase)) path = ResultFile.PathFor(path);
-            LiveResults live = new LiveResults(c.Model); if (live.Cases.Count == 0) throw new Problem("There are no results. Run the analysis in AxisVM first.");
-            List<ResultKind> kinds = live.Kinds; List<ResultCase> cases = live.Cases;
+            LiveResults live = new LiveResults(c.Model); List<ResultKind> kinds = live.Kinds; List<ResultCase> cases = live.Cases;
             if (c.Has("kinds")) kinds = c.Texts("kinds").Select(k => live.Kinds.FirstOrDefault(x => string.Equals(x.Key, k, StringComparison.OrdinalIgnoreCase)) ?? throw new Problem("No kind \"" + k + "\". There are: " + string.Join(", ", live.Kinds.Select(x => x.Key)) + ".")).ToList();
             if (c.Has("cases")) { List<string> n = c.Texts("cases"); foreach (string x in n) if (!cases.Any(k => string.Equals(k.Name, x, StringComparison.OrdinalIgnoreCase))) throw new Problem("No case \"" + x + "\" with results. There are: " + string.Join(", ", cases.Select(k => k.Title)) + "."); cases = cases.Where(k => n.Contains(k.Name, StringComparer.OrdinalIgnoreCase)).ToList(); }
-            int rows = ResultFile.Write(path, live.Name, "AxisVM", live.Model, kinds.SelectMany(k => cases.Select(x => live.Table(k, x))));
-            c.Say("Wrote " + rows + " rows (" + Call.Count(kinds.Count, "kind", "kinds") + ", " + Call.Count(cases.Count, "case", "cases") + ") to " + path); c.Say("In Rhino: AxResults. In Grasshopper: the component Results with this path."); c.Notes(cases.Select(x => x.Warning).Where(w => w.Length > 0));
+            int rows = ResultFile.Write(path, live.Name, "AxisVM", live.Model, live.Properties, kinds.SelectMany(k => cases.Select(x => live.Table(k, x))));
+            if (cases.Count == 0) c.Say("There are no results yet: only the members, sections and materials were written. Run the analysis in AxisVM for forces and displacements.");
+            c.Notes(AxisVM_plugin.Core.PropertyReader.Problems.Take(5));
+            c.Say("Wrote " + rows + " rows (" + Call.Count(kinds.Count, "kind", "kinds") + ", " + Call.Count(cases.Count, "case", "cases") + ") to " + path); c.Say("In Rhino: AxResults, or AxResultAttributes to put the values on the objects. In Grasshopper: the components Results and Properties with this path."); c.Notes(cases.Select(x => x.Warning).Where(w => w.Length > 0));
         }
     }
 }

@@ -6,9 +6,9 @@ Sources:
 - NEN-EN 1995-1-1+C1+A1:2011 (EC5:2004), in this folder: 2.2.3, 2.3.2.2, Table 3.2, 7.2, 7.3.
 - Harff et al. (2018), *Houten platte daken en de Eurocode*, as summarised in `Timber_deflectionEC5__SLS.pdf` (house method).
 - NEN-EN 1990/NB, A1.4.3 (Dutch limits, as quoted in that PDF).
-- EN 1995-1-1:2025, §9.3 (2nd generation, vibration only), from the clause text supplied by the user.
+- EN 1995-1-1:2025, §9.2 (deflection), §9.3 (vibration), Table 5.5 (kdef), Annex B.5 (boards on joists).
 
-Deflection uses EC5:2004 only. Vibration offers EC5:2004 §7.3 or EN 1995-1-1:2025 §9.3; the user picks one.
+The default is the 2nd generation. Deflection: (9.1) to (9.10) give the same values as 2.2.3 and 7.2 of 2004, so the clause numbers of 2004 below still name the same rule. Vibration: §9.3 of 2025, or §7.3 of 2004 when the user picks it.
 
 ---
 
@@ -42,7 +42,7 @@ NL NA split (Harff reading):
 
 **Stiffness.** SLS deflections use E_mean, G_mean, K_ser (2.2.3(2)). Vibration uses E_mean. AxisVM analyses timber members at E_mean/(1+kdef of the line) (AxisVM manual, timber SLS). The add-on therefore multiplies the AxisVM displacements of every timber line by 1/(1+kdef_line) to get the instantaneous deflection at E_mean. This was verified live: a 4 m C24 beam gave exactly 1.8 × 5qL⁴/384EI at kdef = 0.8 before the correction. It then applies creep per load case (2.2.3(5)). The correction can be switched off (setting *Timber stiffness in AxisVM*). Members with mixed creep behaviour (2.2.3(4), E_mean,fin = E_mean/(1+kdef)) are out of scope for v1: with different kdef values in one model, the force distribution of the AxisVM analysis is only approximately the E_mean one.
 
-**kdef** (Table 3.2), default for each material × service class:
+**kdef** (Table 5.5 of 2025; Table 3.2 of 2004 has the same values for these materials), default for each material × service class:
 
 | Material | Standard | SC1 | SC2 | SC3 |
 |---|---|---|---|---|

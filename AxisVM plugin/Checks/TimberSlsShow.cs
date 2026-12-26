@@ -39,7 +39,7 @@ internal static class TimberSlsShow
         st.RoofLines.AddRange(new[] { 2, 8, 9, 12, 13, 14 });
         st.Floor.KdefSource = KdefSource.Custom; st.Floor.KdefCustom = 0.6;
         st.Roof.KdefSource = KdefSource.FromAxisVM;
-        st.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.Names[3]);
+        st.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.NlOtherRoof);
         st.Vibration.Method = VibrationMethod.En1995_2025;
         // Example of a member's own floor field: the plan-diagonal joists (X2) sit in a narrower, closer-spaced bay
         st.VibOverrides[10] = new VibOverride { Line = 10, Width = 3.0, Spacing = 0.4 };

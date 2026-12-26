@@ -8,6 +8,7 @@ using System.Text;
 using System.Windows.Forms;
 using AxisVM_plugin.Core;
 using AxisVM_plugin.Functions;
+using Nextra.Report;
 using Nextra.Ui;
 using Point3D = System.Windows.Media.Media3D.Point3D;
 using Vector3D = System.Windows.Media.Media3D.Vector3D;
@@ -105,6 +106,17 @@ namespace AxisVM_plugin.UI
         // ------------------------------------------------------------------
         // Helpers
         // ------------------------------------------------------------------
+
+        private readonly List<KitButton> boardButtons = new List<KitButton>();
+        /// <summary>Boards on the joists: the same settings for the deflections and the vibration, so the button stands in both tabs.</summary>
+        private KitButton BoardsButton() { KitButton b = SmallButton("", (s, e) => ChooseBoards()); boardButtons.Add(b); TellBoards(); return b; }
+        private void TellBoards() { foreach (KitButton b in boardButtons) b.Text = st.Deck.On ? "Boards on the joists: count" : "Boards on the joists..."; }
+        private void ChooseBoards()
+        {
+            Commit(); List<DeckJoist> joists = backend.Joists(st); if (joists.Count == 0) { SetStatus("Put members into Floor or Roof first."); return; }
+            using (PanelDeckForm f = new PanelDeckForm(st.Deck, joists, backend.Materials(), Fasteners.Load())) { if (f.ShowDialog(this) != DialogResult.OK || f.Deck == null) return; st.Deck = f.Deck; }
+            TellBoards(); SetStatus(st.Deck.On ? "The next check counts the boards." : "The boards do not count."); 
+        }
 
         private static KitButton SmallButton(string text, EventHandler click)
         {
@@ -374,8 +386,9 @@ namespace AxisVM_plugin.UI
             caseGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Psi0", HeaderText = "ψ0", FillWeight = 40 });
             caseGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Psi1", HeaderText = "ψ1", FillWeight = 40 });
             caseGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Psi2", HeaderText = "ψ2", FillWeight = 40 });
-            caseGrid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Imposed", HeaderText = "Imposed (mass)", FillWeight = 60 });
-            caseGrid.CellValueChanged += (s, e) => { if (!filling) { CommitCases(); UpdateLoadSummary(); } };
+            caseGrid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Moves", HeaderText = "Mass", FillWeight = 42, ToolTipText = "Vibration: tick the loads that lie on the floor and move with it. " + MassShare.Why });
+            caseGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Mass", HeaderText = "%", FillWeight = 40, ToolTipText = "How much of this load counts as mass. " + MassShare.Why });
+            caseGrid.CellValueChanged += (s, e) => { if (!filling) { if (e.RowIndex >= 0 && e.ColumnIndex >= 0) FollowMass(e.RowIndex, caseGrid.Columns[e.ColumnIndex].Name); CommitCases(); UpdateLoadSummary(); } };
             caseGrid.CurrentCellDirtyStateChanged += (s, e) => { if (caseGrid.IsCurrentCellDirty) caseGrid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
             caseGrid.DataError += (s, e) => { e.ThrowException = false; };
 
@@ -384,7 +397,7 @@ namespace AxisVM_plugin.UI
             cb.Controls.Add(SmallButton("Untick all", (s, e) => { for (int i = 0; i < comboList.Items.Count; i++) comboList.SetItemChecked(i, false); }));
             comboList.ItemCheck += (s, e) => BeginInvoke((Action)(() => { CommitCombos(); UpdateLoadSummary(); }));
             Panel combos = Part("AxisVM combinations", "Used when the source is the existing combinations.", comboList, cb);
-            Panel caseBox = Part("Which load cases count, and how?", "Role, group and ψ come from the AxisVM load groups. Type to change them; that is saved for this model. The model itself is not changed.", caseGrid);
+            Panel caseBox = Part("Which load cases count, and how?", "Role, group and ψ come from the AxisVM load groups. Type to change them; that is saved for this model. The model itself is not changed. Mass, for vibration: tick the loads that lie on the floor. Dead load counts 100 %, a live load 10 % unless you type another value.", caseGrid);
             page.Controls.Add(Split(Orientation.Vertical, caseBox, combos, 0.66));
             page.Controls.Add(top);
             tabs.TabPages.Add(page);
@@ -422,10 +435,25 @@ namespace AxisVM_plugin.UI
             foreach (ModelLoadCase mc in modelCases)
             {
                 SlsLoadCase c = eff[mc.Id];
-                caseGrid.Rows.Add(mc.Name, mc.Type, c.Role.ToString(), c.Group, c.Exclusive, F(c.Psi0, 2), F(c.Psi1, 2), F(c.Psi2, 2), c.Imposed);
+                caseGrid.Rows.Add(mc.Name, mc.Type, c.Role.ToString(), c.Group, c.Exclusive, F(c.Psi0, 2), F(c.Psi1, 2), F(c.Psi2, 2), c.Mass != 0, Share(c.Mass));
             }
             filling = false;
         }
+
+        /// <summary>A case that gets a role as variable load by hand is taken for a live load.</summary>
+        private static bool Live(ModelLoadCase m, LoadRole role) { return role == LoadRole.Variable && (m.Default.Imposed || m.Default.Role != LoadRole.Variable); }
+
+        /// <summary>The mass share goes along with the role and ψ, unless somebody typed another one.</summary>
+        private void FollowMass(int row, string column)
+        {
+            if (row >= modelCases.Count || caseGrid.Rows.Count != modelCases.Count) return; Action<double> put = x => { filling = true; caseGrid.Rows[row].Cells["Mass"].Value = Share(x); caseGrid.Rows[row].Cells["Moves"].Value = x != 0; filling = false; };
+            if (column == "Moves") { LoadRole now0; Enum.TryParse(Convert.ToString(caseGrid.Rows[row].Cells["Role"].Value), out now0); put(Convert.ToBoolean(caseGrid.Rows[row].Cells["Moves"].Value ?? false) ? MassShare.Ticked(new SlsLoadCase { Role = now0 }) : 0); return; } if (column == "Mass") { put(Math.Max(0, Math.Min(100, ParseD(caseGrid.Rows[row].Cells["Mass"].Value, 0)))); return; }
+            SlsLoadCase was = TimberSlsBackend.EffectiveCases(modelCases, st)[modelCases[row].Id]; if (Math.Abs(was.Mass - MassShare.Of(was)) > 1e-9) return;
+            DataGridViewRow r = caseGrid.Rows[row]; LoadRole role; Enum.TryParse(Convert.ToString(r.Cells["Role"].Value), out role);
+            SlsLoadCase now = new SlsLoadCase { Name = was.Name, Group = Convert.ToString(r.Cells["Group"].Value) ?? "", Role = role, Imposed = Live(modelCases[row], role), Psi0 = ParseD(r.Cells["Psi0"].Value, 0), Psi1 = ParseD(r.Cells["Psi1"].Value, 0), Psi2 = ParseD(r.Cells["Psi2"].Value, 0) };
+            put(MassShare.Of(now));
+        }
+        private static string Share(double x) { return x == 0 ? "" : x.ToString("0.##", CultureInfo.InvariantCulture); }
 
         /// <summary>The grid becomes the per-case overrides (only rows that differ from the model's load groups).</summary>
         private void CommitCases()
@@ -442,12 +470,12 @@ namespace AxisVM_plugin.UI
                     Name = modelCases[i].Name, Role = role, Group = Convert.ToString(r.Cells["Group"].Value) ?? "",
                     Exclusive = Convert.ToBoolean(r.Cells["Excl"].Value ?? false),
                     Psi0 = ParseD(r.Cells["Psi0"].Value, 0), Psi1 = ParseD(r.Cells["Psi1"].Value, 0), Psi2 = ParseD(r.Cells["Psi2"].Value, 0),
-                    Imposed = Convert.ToBoolean(r.Cells["Imposed"].Value ?? false)
+                    Imposed = Live(modelCases[i], role), Mass = ParseD(r.Cells["Mass"].Value, 0)
                 };
                 SlsLoadCase d = modelCases[i].Default;
                 bool same = d.Role == o.Role && (d.Group ?? "") == o.Group && d.Exclusive == o.Exclusive && Math.Abs(d.Psi0 - o.Psi0) < 1e-9 &&
-                            Math.Abs(d.Psi1 - o.Psi1) < 1e-9 && Math.Abs(d.Psi2 - o.Psi2) < 1e-9 && d.Imposed == o.Imposed;
-                if (!same) list.Add(o);
+                            Math.Abs(d.Psi1 - o.Psi1) < 1e-9 && Math.Abs(d.Psi2 - o.Psi2) < 1e-9; o.MassOnly = same;
+                if (!same || Math.Abs(MassShare.Of(d) - o.Mass) >= 1e-9) list.Add(o);
             }
             st.Cases = list;
         }
@@ -515,7 +543,7 @@ namespace AxisVM_plugin.UI
             groupBox.SelectedIndex = 0;
             groupBox.SelectedIndexChanged += (s, e) => ShowGroup((string)groupBox.SelectedItem);
             top.Controls.Add(groupBox);
-            top.Controls.Add(new Label { Text = "Floor and roof have their own creep, precamber and limits.", AutoSize = true, Margin = new Padding(0, 8, 0, 0), ForeColor = Kit.Ink2 });
+            top.Controls.Add(new Label { Text = "Floor and roof have their own creep, precamber and limits.", AutoSize = true, Margin = new Padding(0, 8, 12, 0), ForeColor = Kit.Ink2 }); top.Controls.Add(BoardsButton());
 
             FlowLayoutPanel presetBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
             presetBar.Controls.Add(new Label { Text = "Preset", AutoSize = true, Margin = new Padding(0, 8, 6, 0) });
@@ -637,7 +665,7 @@ namespace AxisVM_plugin.UI
                 BeginInvoke((Action)FillVibMembers);   // refresh after the edit has finished
             };
             vibMemberGrid.DataError += (s, e) => { e.ThrowException = false; };
-            FlowLayoutPanel vbar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
+            FlowLayoutPanel vbar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true }; vbar.Controls.Add(BoardsButton());
             vbar.Controls.Add(SmallButton("Copy first selected row to the others", (s, e) => CopyVibRow()));
             vbar.Controls.Add(SmallButton("Back to defaults", (s, e) =>
             {
@@ -645,7 +673,7 @@ namespace AxisVM_plugin.UI
                     st.VibOverrides.Remove(Convert.ToInt32(r.Cells["Line"].Value));
                 FillVibMembers();
             }));
-            vbar.Controls.Add(new Label { Text = "The mass follows from g and q unless you type it.", AutoSize = true, Margin = new Padding(10, 9, 0, 0), ForeColor = Kit.Ink2 });
+            vbar.Controls.Add(new Label { Text = "Without g, q or m of its own, a member gets its mass from the load cases and their shares in 2 Loads.", AutoSize = true, Margin = new Padding(10, 9, 0, 0), ForeColor = Kit.Ink2 });
             Panel members = Part("What floor does each member carry?", "Grey values are the defaults from below. Type to give a member its own value, Delete to go back. Select several cells to set them together.", vibMemberGrid, vbar);
             tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedIndex == 3) FillVibMembers(); };
 
@@ -658,8 +686,8 @@ namespace AxisVM_plugin.UI
         private void UpdateVibHelp()
         {
             VibrationSettings v = st.Vibration;
-            string common = "\r\nFloor field: (EI)_L = E_mean·I_joist/s + deck; mass from the permanent load" +
-                            (v.Method == VibrationMethod.En1995_2025 ? " + 10 % of the imposed load (9.3.1.2)" : " (unloaded floor, 7.3.3(3))") +
+            string common = "\r\nFloor field: (EI)_L = E_mean·I_joist/s + deck; mass: " + (v.MassFrom == MassSource.LoadCases ? "what each beam carries in the linear results, times the share of the load case (2 Loads), ÷ (l·s)" : "the typed permanent load" +
+                            (v.Method == VibrationMethod.En1995_2025 ? " + 10 % of the imposed load (9.3.1.2)" : " (unloaded floor, 7.3.3(3))")) +
                             ", ·1000/9.81, unless a mass is typed.\r\nSpans: a two-span member is a double span floor; more spans are taken as one span on the largest span.";
             switch (v.Method)
             {
@@ -708,7 +736,7 @@ namespace AxisVM_plugin.UI
             overlayButton = SmallButton("Colour AxisVM", (s, e) => ToggleOverlay());
             top.Controls.Add(overlayButton);
             top.Controls.Add(SmallButton("Select in AxisVM", (s, e) => SelectCurrent()));
-            top.Controls.Add(SmallButton("Report", (s, e) => ExportReport()));
+            top.Controls.Add(SmallButton("Report...", (s, e) => ExportReport()));
             top.Controls.Add(SmallButton("Export CSV", (s, e) => ExportCsv()));
             top.Controls.Add(SmallButton("Copy table", (s, e) => CopyTable()));
             FlowLayoutPanel look = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Visible = false };
@@ -783,7 +811,7 @@ namespace AxisVM_plugin.UI
         }
 
         /// <summary>The default (Vibration tab) value of a member column; mass from that member's g and q.</summary>
-        private double VibDefault(string col, double g, double q)
+        private double VibDefault(string col, double g, double q, bool own)
         {
             VibrationSettings v = st.Vibration;
             switch (col)
@@ -792,9 +820,10 @@ namespace AxisVM_plugin.UI
                 case "s": return v.Spacing;
                 case "eiT": return v.EiTransverse;
                 case "eiDeckL": return v.EiDeckLongitudinal;
-                case "g": return v.PermanentLoad;
-                case "q": return v.ImposedLoad;
+                case "g": return v.MassFrom == MassSource.LoadCases ? double.NaN : v.PermanentLoad;
+                case "q": return v.MassFrom == MassSource.LoadCases ? double.NaN : v.ImposedLoad;
                 default:
+                    if (!(v.MassOverride > 0) && v.MassFrom == MassSource.LoadCases && !own) return double.NaN;
                     return v.MassOverride > 0 ? v.MassOverride : (g + (v.Method == VibrationMethod.En1995_2025 ? 0.1 * q : 0)) * 1000.0 / 9.81;
             }
         }
@@ -847,7 +876,7 @@ namespace AxisVM_plugin.UI
                         }
                         else
                         {
-                            cell.Value = fmt(VibDefault(col, g, q));
+                            cell.Value = fmt(VibDefault(col, g, q, !double.IsNaN(o.PermanentLoad) || !double.IsNaN(o.ImposedLoad)));
                             cell.Tag = null;
                             cell.Style.ForeColor = Kit.Edge;
                             cell.Style.Font = italic;
@@ -1176,6 +1205,7 @@ namespace AxisVM_plugin.UI
             }
             sb.AppendLine("Material " + s.Material + ",  section " + s.Section + ",  E = " + F(s.E / 1e6, 0) + " N/mm²,  Iy = " + TimberSlsMath.Sig(s.Iy * 1e12) + " mm⁴" +
                 (s.IsTimber ? "" : "   (not timber)"));
+            if (r.Deck != null) sb.AppendLine("Boards: EI " + F(r.Deck.Joist / 1e9, 0) + " -> " + F(r.Deck.Together / 1e9, 0) + " kNm²,  " + r.DeckNote + ",  EN 1995-1-1 Annex B" + (double.IsNaN(r.Deck.GammaTop) ? "" : ",  γ above " + F(r.Deck.GammaTop, 2)) + (double.IsNaN(r.Deck.GammaBottom) ? "" : ",  γ below " + F(r.Deck.GammaBottom, 2)));
             sb.AppendLine("kdef = " + F(r.Kdef, 2) + " (" + r.KdefNote + "),  creep model " + r.Settings.CreepModel + ",  precamber w_c = " + F(r.Settings.PrecamberMm, 1) + " mm");
             if (r.Error != null) { sb.AppendLine(); sb.AppendLine("ERROR: " + r.Error); return sb.ToString(); }
             sb.AppendLine();
@@ -1292,159 +1322,18 @@ namespace AxisVM_plugin.UI
         }
 
         // ------------------------------------------------------------------
-        // Report (self-contained HTML, printable to PDF from the browser)
+        // Report
         // ------------------------------------------------------------------
 
-        private static string H(string s) { return System.Net.WebUtility.HtmlEncode(s ?? ""); }
+        /// <summary>The report of the last check, with the 3D view as it is turned now.</summary>
+        internal ReportPaper Paper(bool every) { return TimberSlsReport.Build(run, every, backend.ModelPath, view.Scene != null ? ReportPaper.Shot(view) : null); }
 
-        private static string Png(Control c, int w, int h)
-        {
-            if (c.Width != w || c.Height != h) c.Size = new Size(w, h);
-            using (Bitmap bmp = new Bitmap(w, h))
-            using (MemoryStream ms = new MemoryStream())
-            {
-                c.DrawToBitmap(bmp, new Rectangle(0, 0, w, h));
-                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
-                return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
-            }
-        }
-
-        private static string UcCell(double uc)
-        {
-            if (double.IsNaN(uc)) return "<td class=\"n\">-</td>";
-            Color col = SlsColours.Of(uc);
-            return "<td class=\"n\" style=\"background:rgba(" + col.R + "," + col.G + "," + col.B + ",0.28)\">" + F(uc, 2) + "</td>";
-        }
-
-        private string GroupBasis(GroupSettings g)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.Append("<tr><th>Creep model</th><td>" + H(DescriptionEnumConverter.Text(g.CreepModel)) + (g.CreepModel == CreepModel.Custom ? " (G share " + F(g.CreepShareG, 2) + ", Q share " + (g.CreepShareQ < 0 ? "ψ2" : F(g.CreepShareQ, 2)) + ")" : "") + "</td></tr>");
-            sb.Append("<tr><th>kdef</th><td>" + H(DescriptionEnumConverter.Text(g.KdefSource)) + (g.KdefSource == KdefSource.Custom ? ": " + F(g.KdefCustom, 2) : ", service class " + g.ServiceClass + " when the line has none") + "</td></tr>");
-            sb.Append("<tr><th>Cantilever l_rep</th><td>" + F(g.CantileverFactor, 2) + " × length</td></tr>");
-            sb.Append("<tr><th>Precamber w_c</th><td>" + F(g.PrecamberMm, 1) + " mm</td></tr>");
-            sb.Append("<tr><th>Limits</th><td>" + string.Join("<br>", g.Rows.Where(r => r.Enabled).Select(r => H(r.Describe()))) + "</td></tr>");
-            return sb.ToString();
-        }
-
-        private string ReportHtml()
-        {
-            StringBuilder sb = new StringBuilder();
-            string model = backend.ModelPath;
-            sb.Append("<!doctype html><html><head><meta charset=\"utf-8\"><title>Timber SLS check - " + H(Path.GetFileName(model)) + "</title><style>");
-            sb.Append("body{font:13px/1.45 'Segoe UI',Arial,sans-serif;color:#18221f;margin:28px auto;max-width:1060px;padding:0 16px}");
-            sb.Append("h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px;border-bottom:2px solid #0066b4;padding-bottom:3px}h3{font-size:14px;margin:18px 0 6px}");
-            sb.Append("table{border-collapse:collapse;width:100%;margin:4px 0 10px}th,td{border:1px solid #cfd8dc;padding:4px 6px;text-align:left;vertical-align:top}");
-            sb.Append("thead th{background:#0066b4;color:#fff}th{background:#eef3f7;font-weight:600}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}");
-            sb.Append(".ok{color:#1d7a45;font-weight:600}.bad{color:#b3261e;font-weight:600}.meta{color:#5a6964}pre{font:12px Consolas,monospace;background:#f6f8fa;border:1px solid #e1e6ea;padding:8px;white-space:pre-wrap}");
-            sb.Append("img{max-width:100%;border:1px solid #cfd8dc}.span{page-break-inside:avoid}.basis th{width:190px}@media print{body{margin:0}h2{page-break-after:avoid}}</style></head><body>");
-
-            sb.Append("<h1>Timber SLS check (EN 1995-1-1)</h1>");
-            sb.Append("<div class=\"meta\">Model: " + H(string.IsNullOrEmpty(model) ? "(unsaved)" : model) + "<br>Date: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) +
-                      "<br>Combination shown: " + H(comboBox.SelectedIndex <= 0 ? "governing of all " + run.Combinations.Count + " combinations" : (string)comboBox.SelectedItem) + "</div>");
-
-            // Summary
-            int fails = 0;
-            sb.Append("<h2>1 Summary</h2><table><thead><tr><th>Group</th><th>Span</th><th>l [m]</th><th>Checked as</th><th>Section</th><th>kdef</th><th>Governing check</th><th>w / limit [mm]</th><th>UC defl.</th><th>f1 [Hz]</th><th>UC vib.</th><th>UC</th><th>Status</th></tr></thead><tbody>");
-            foreach (SpanResult r in run.Spans)
-            {
-                RowResult gov;
-                RowsFor(r, out gov);
-                double f1 = r.Vib04 != null ? r.Vib04.F1 : r.Vib25 != null ? r.Vib25.F1 : double.NaN;
-                double uc = r.Error != null ? double.NaN : Math.Max(gov == null ? 0 : gov.Uc, double.IsNaN(r.VibUc) ? 0 : r.VibUc);
-                string st2 = StatusOf(r, gov);
-                if (st2 != "OK") fails++;
-                sb.Append("<tr><td>" + H(r.Span.Group) + "</td><td>" + H(r.Span.Label) + "</td><td class=\"n\">" + F(r.Span.Length, 3) + "</td><td>" + H(r.Reference) + "</td><td>" +
-                    H(r.Span.Material + " " + r.Span.Section) + "</td><td class=\"n\">" + F(r.Kdef, 2) + "</td><td>" + H(gov == null ? (r.Error ?? "-") : gov.Row.Describe()) + "</td><td class=\"n\">" +
-                    (gov == null ? "" : F(gov.W, 2) + " / " + F(gov.Limit, 2)) + "</td>" + UcCell(gov == null ? double.NaN : gov.Uc) + "<td class=\"n\">" + (double.IsNaN(f1) ? "" : F(f1, 2)) + "</td>" +
-                    UcCell(r.VibUc) + UcCell(uc) + "<td class=\"" + (st2 == "OK" ? "ok" : "bad") + "\">" + H(st2) + "</td></tr>");
-            }
-            sb.Append("</tbody></table><p>" + run.Spans.Count + " span(s) checked, " + fails + " not OK.</p>");
-
-            // the 3D view as it is turned now
-            if (view.Width > 50 && view.Height > 50) sb.Append("<img alt=\"Members coloured by utilisation\" src=\"" + Png(view, view.Width, view.Height) + "\">");
-
-            // Basis
-            GeneralSettings gs = st.General;
-            VibrationSettings v = st.Vibration;
-            sb.Append("<h2>2 Basis of the check</h2><table class=\"basis\">");
-            sb.Append("<tr><th>Standards</th><td>NEN-EN 1995-1-1+C1+A1:2011 (2.2.3, 2.3.2.2, Table 3.2, 7.2, 7.3), NEN-EN 1990/NB A1.4.3; Harff et al. (2018) for w_bij" +
-                      (v.Method == VibrationMethod.En1995_2025 ? "; EN 1995-1-1:2025 §9.3 (vibration)" : "") + "</td></tr>");
-            sb.Append("<tr><th>Instantaneous deflection</th><td>AxisVM linear static results per load case at E_mean" +
-                      (gs.AxisStiffness == AxisStiffness.Auto ? " (AxisVM timber results divided by 1 + kdef of the line)" : "") + "</td></tr>");
-            sb.Append("<tr><th>Direction</th><td>" + H(DescriptionEnumConverter.Text(gs.Direction)) + "</td></tr>");
-            sb.Append("<tr><th>Spans</th><td>" + H(DescriptionEnumConverter.Text(gs.SpanMode)) + "; split at columns " + (gs.SplitAtColumns ? "yes" : "no") +
-                      ", at non-parallel members " + (gs.SplitAtBeams ? "yes" : "no") + "; default type " + H(DescriptionEnumConverter.Text(gs.DefaultType)) +
-                      "; cantilever reference " + H(DescriptionEnumConverter.Text(gs.CantileverRef)) + "</td></tr>");
-            sb.Append("<tr><th>Combinations</th><td>" + H(DescriptionEnumConverter.Text(st.LoadSource)) + ", " + run.Combinations.Count + " combination(s)</td></tr>");
-            sb.Append("</table><h3>Floor</h3><table class=\"basis\">" + GroupBasis(st.Floor) + "</table><h3>Roof</h3><table class=\"basis\">" + GroupBasis(st.Roof) + "</table>");
-            if (v.Method != VibrationMethod.Off)
-            {
-                sb.Append("<h3>Floor vibration</h3><table class=\"basis\">");
-                sb.Append("<tr><th>Method</th><td>" + H(DescriptionEnumConverter.Text(v.Method)) + "</td></tr>");
-                sb.Append("<tr><th>Floor field</th><td>b = " + F(v.Width, 2) + " m, s = " + F(v.Spacing, 2) + " m, (EI)_T = " + TimberSlsMath.Sig(v.EiTransverse) + " Nm²/m, extra (EI)_L = " +
-                          TimberSlsMath.Sig(v.EiDeckLongitudinal) + " Nm²/m, span: " + H(DescriptionEnumConverter.Text(v.SpanChoice)) + "</td></tr>");
-                sb.Append("<tr><th>Mass</th><td>" + (v.MassOverride > 0 ? F(v.MassOverride, 1) + " kg/m² (given)" : "permanent " + F(v.PermanentLoad, 2) + " kN/m²" +
-                          (v.Method == VibrationMethod.En1995_2025 ? " + 10 % of imposed " + F(v.ImposedLoad, 2) + " kN/m²" : "")) + "</td></tr>");
-                sb.Append("<tr><th>Damping, f1</th><td>ζ = " + F(v.Damping, 3) + "; f1: " + H(DescriptionEnumConverter.Text(v.F1Source)) + "</td></tr>");
-                if (v.Method == VibrationMethod.En1995_2025)
-                    sb.Append("<tr><th>Performance level</th><td>target " + v.TargetLevel + ", f_w = " + F(v.WalkingFrequency, 2) + " Hz, multi-family " + (v.MultiFamily ? "yes" : "no") +
-                              ", floor type " + H(DescriptionEnumConverter.Text(v.FloorType)) + "</td></tr>");
-                else
-                    sb.Append("<tr><th>Limits</th><td>a_lim " + H(DescriptionEnumConverter.Text(v.ALimMode)) + ", b " + H(DescriptionEnumConverter.Text(v.BMode)) + ", k_amp " + F(v.KAmp, 2) + "</td></tr>");
-                sb.Append("</table>");
-            }
-
-            // Load cases
-            sb.Append("<h2>3 Load cases</h2><table><thead><tr><th>Load case</th><th>Role</th><th>Group</th><th>Exclusive</th><th>ψ0</th><th>ψ1</th><th>ψ2</th></tr></thead><tbody>");
-            foreach (SlsLoadCase lc in run.Cases.Values.OrderBy(x => x.Id))
-                sb.Append("<tr><td>" + H(lc.Name) + "</td><td>" + lc.Role + "</td><td>" + H(lc.Group) + "</td><td>" + (lc.Exclusive ? "yes" : "") + "</td><td class=\"n\">" +
-                          F(lc.Psi0, 2) + "</td><td class=\"n\">" + F(lc.Psi1, 2) + "</td><td class=\"n\">" + F(lc.Psi2, 2) + "</td></tr>");
-            sb.Append("</tbody></table>");
-
-            // Per span
-            sb.Append("<h2>4 Spans</h2>");
-            using (SlsDiagramView dv = new SlsDiagramView())
-            {
-                foreach (SpanResult r in run.Spans)
-                {
-                    RowResult gov;
-                    List<RowResult> rows = RowsFor(r, out gov);
-                    SlsCombination cmb = gov != null ? ComboFor(r, gov.Combination) : run.Combinations.Count > 0 ? ComboFor(r, run.Combinations[0].Name) : null;
-                    sb.Append("<div class=\"span\"><h3>" + H(r.Span.Group + "  " + r.Span.Label) + "</h3>");
-                    if (r.Error == null && cmb != null)
-                    {
-                        dv.SetData(r, cmb, gov, run.Cases);
-                        sb.Append("<img alt=\"Deflection build-up\" src=\"" + Png(dv, 1000, 340) + "\">");
-                    }
-                    sb.Append("<pre>" + H(Details(r, rows)) + "</pre></div>");
-                }
-            }
-
-            if (run.Notes.Count > 0) sb.Append("<h2>5 Notes</h2><ul>" + string.Join("", run.Notes.Select(n => "<li>" + H(n) + "</li>")) + "</ul>");
-            sb.Append("<h2>Appendix: combinations</h2><ol>" + string.Join("", run.Combinations.Take(500).Select(cc => "<li>" + H(cc.Name) + "</li>")) + "</ol>");
-            if (run.Combinations.Count > 500) sb.Append("<p>... " + (run.Combinations.Count - 500) + " more</p>");
-            sb.Append("<p class=\"meta\">Generated by the Nextra Timber SLS Check add-on. Formulas: docs/reference/ec5-sls-timber.md. Limits apply by agreement with the client.</p></body></html>");
-            return sb.ToString();
-        }
+        private string ReportHtml() { return Paper(true).Html(); }
 
         private void ExportReport()
         {
-            if (run == null) { SetStatus("Run the check first."); return; }
-            string name = string.IsNullOrEmpty(backend.ModelPath) ? "timber-sls-report" : Path.GetFileNameWithoutExtension(backend.ModelPath) + "-timber-sls";
-            using (SaveFileDialog d = new SaveFileDialog { Filter = "HTML report (*.html)|*.html", FileName = name + ".html" })
-            {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    Cursor = Cursors.WaitCursor;
-                    File.WriteAllText(d.FileName, ReportHtml(), new UTF8Encoding(false));
-                    SetStatus("Report saved: " + d.FileName + " (open it in a browser; print to PDF from there).");
-                    try { System.Diagnostics.Process.Start(d.FileName); } catch { }
-                }
-                catch (Exception ex) { Say("The file could not be written", ex.Message, Tone.Bad); }
-                finally { Cursor = Cursors.Default; }
-            }
+            if (run == null || run.Spans.Count == 0) { SetStatus("Run the check first."); return; }
+            using (ReportForm w = new ReportForm(ModelScene.Icon("TimberSls"), ReportForm.NameFor(backend.ModelPath, "timber-sls"), run.Spans.Count > 1 ? "span" : null, Paper)) w.ShowDialog(this);
         }
 
         private void ExportCsv()

@@ -38,6 +38,6 @@
 
 - **Copy table** and **Save as CSV** take all rows, or only the rows you selected.
 - **Select in AxisVM** selects the elements of the chosen rows.
-- **Send to Rhino** asks which results and load cases to write, and saves a file that ends in `.axresults.json`. In Rhino, run [`AxResults`](rhino-commands.md#results-from-axisvm).
+- **Send to Rhino** asks which results and load cases to write, and saves a file that ends in `.axresults.json`. In Rhino, run [`AxResults`](rhino-commands.md#results-from-axisvm). There the values, and the section and material data of every member, can also be [written on the objects as attributes](rhino-commands.md#results-and-properties-as-attributes).
 
 [All tools](README.md) | [Installation](../INSTALLATION.md)

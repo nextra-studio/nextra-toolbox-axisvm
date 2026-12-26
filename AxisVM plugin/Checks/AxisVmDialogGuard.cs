@@ -101,6 +101,11 @@ internal static class AxisVmDialogGuard
     /// </summary>
     public static AxisVM.IAxisVMApplication Launch()
     {
+        // A scratch AxisVM that "TimberToolsChecks.exe <folder> keep" holds open: starting one takes about a minute.
+        int kept; if (int.TryParse(Environment.GetEnvironmentVariable("NEXTRA_SCRATCH_AXISVM"), out kept) && kept > 0)
+        {
+            lock (owned) owned.Add(kept); new Thread(Watch) { IsBackground = true, Name = "AxisVM dialog guard" }.Start(); Kept = true; return Attach(kept);
+        }
         string dir = Environment.GetEnvironmentVariable("AXISVM_DIR");
         if (string.IsNullOrEmpty(dir)) dir = @"C:\AXISVM X8";
         string exe = System.IO.Path.Combine(dir, "AxisVM_x64.exe");
@@ -152,6 +157,11 @@ internal static class AxisVmDialogGuard
             Thread.Sleep(500);
         }
     }
+
+    /// <summary>The AxisVM belongs to a "keep" run: do not close it.</summary>
+    public static bool Kept;
+    /// <summary>The process that answers for this check (AxisVM may have restarted itself in a child).</summary>
+    public static int Pid() { lock (owned) foreach (int pid in owned) if (FromRot("!NextraAxisVM.Host." + pid) != null) return pid; return 0; }
 
     private static object FromRot(string name)
     {
@@ -284,7 +294,7 @@ internal static class AxisVmDialogGuard
         if (buttons.Count == 0 || buttons.Count > 5) return;
         // AxisVM's own error window ("Exit / Continue"). It draws its text, so only a picture shows it. Said aloud, and counted.
         IntPtr go;
-        if (!KeepStartWindow && buttons.Count == 2 && buttons.ContainsKey("Exit") && buttons.TryGetValue("Continue", out go))
+        if (buttons.Count == 2 && buttons.ContainsKey("Exit") && buttons.TryGetValue("Continue", out go))
         {
             AxisVmErrors++; Console.WriteLine("      AXISVM ERROR WINDOW " + AxisVmErrors + " -> Continue");
             PostMessage(go, BM_CLICK, IntPtr.Zero, IntPtr.Zero); return;

@@ -43,8 +43,14 @@ internal static class Stage
             string line; while ((line = Console.ReadLine()) != null && line != "quit")
             {
                 if (line == "analyse") Console.WriteLine("DONE " + Analyse(app.Models.Item[1]));
+                if (line == "groups")
+                {
+                    IAxisVMModel g = app.Models.Item[1]; int dead = g.LoadGroups.Add("Permanent", ELoadGroupType.lgtPermanent, ELongBoolean.lbFalse, EGroupCombinationType.gctAdditive), live = g.LoadGroups.Add("Variable", ELoadGroupType.lgtIncidental, ELongBoolean.lbFalse, EGroupCombinationType.gctExclusive);
+                    for (int i = 1; i <= g.LoadCases.Count; i++) g.LoadCases.set_GroupID(i, g.LoadCases.get_Name(i) == "Dead" ? dead : live); Console.WriteLine("DONE");
+                }
                 if (line == "close-start") { AxisVmDialogGuard.CloseStartWindow(); Console.WriteLine("DONE"); }
-                if (line == "reset") { app.Models.Item[1].LoadFromFile(Path.Combine(args[1], "Hall.axs")); Console.WriteLine("DONE"); }
+                if (line == "reset") {   // AxisVM 2027 shows its error window at every undo after a file was loaded over an open model like this; not after a file is opened by hand
+                    app.Models.Item[1].LoadFromFile(Path.Combine(args[1], "Hall.axs")); Console.WriteLine("DONE"); }
                 Console.Out.Flush();
             }
         }

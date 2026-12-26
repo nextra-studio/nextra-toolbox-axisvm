@@ -52,6 +52,8 @@ namespace AxisBridge.Api
             new Entry("check", "Build the model without writing it and say what is wrong or doubtful.", "", "No arguments. Do this before send.", Check),
             new Entry("send", "Write the tagged model to the link file for AxisVM (as AxLink, Send to AxisVM).", "file", "file: a path ending in .axlink.json; left out: the one this Rhino file used last. Then load it in AxisVM with the toolbox tool rhino_load.", Send),
             new Entry("load", "Take over what was changed in AxisVM (as AxLink, Load from AxisVM). One Undo takes it back.", "file delete", "First run the toolbox tool rhino_send in AxisVM. delete: true also deletes here what was deleted in AxisVM.", LoadBack),
+            new Entry("result_attributes", "Write results and properties (section, material, EA, EI, GA) on the Rhino objects as attributes AxRes_... and AxProp_....", "file kinds cases values each_case properties remove ids select",
+                "First run the toolbox tool results_to_rhino in AxisVM. Writes per object the largest and smallest value over the cases, and where it comes from. kinds [\"line_forces\"], cases [\"ULS 1\"], values [\"My\", \"Vz\"]: only these; left out: all. each_case: true also writes every case by itself. properties: false leaves the properties out. remove: true takes them off again. " + Which + "Left out: all objects in the results. One Undo takes it back.", WriteResults),
             new Entry("results", "Read the results AxisVM wrote for this file, by Rhino object.", "file kind case value ids select limit show",
                 "First run the toolbox tool results_to_rhino in AxisVM. Without kind: which kinds and cases there are. case: a name, or max / min over all cases (default: max and min, largest size first). value: a component such as My or eZ. " + Which + "limit: rows (30). show: true opens the results window for the person.", ReadResults),
         };
@@ -424,11 +426,34 @@ namespace AxisBridge.Api
             return r.NothingNew ? string.Join(" ", r.Notes) : r.Moved + " moved, " + r.Updated + " with new properties, " + r.Created + " new, " + r.Deleted + " deleted, " + r.Unchanged + " unchanged." + (r.Library.Total > 0 ? " " + r.Library.Total + " names added to the library." : "") + Notes(r.Notes);
         }
 
-        private static string ReadResults(RhinoDoc doc, JObject a)
+        private static string WriteResults(RhinoDoc doc, JObject a)
+        {
+            List<Guid> on = a["ids"] == null && a["select"] == null ? null : Objects(doc, a, "tagged").Select(o => o.Id).ToList();
+            if (Yes(a, "remove")) return ResultsWindow.Take(doc, on) + " object(s) cleared of results and properties.";
+            ResultFile f = ResultsWindow.Open(doc, ResultsPath(doc, a), false); Func<string, List<string>> names = k => a[k] == null ? null : a[k].Type == JTokenType.Array ? a[k].Select(x => x.ToString().Trim()).ToList() : new List<string> { a[k].ToString().Trim() };
+            AttributeChoice c = new AttributeChoice { EachCase = Yes(a, "each_case"), Properties = a["properties"] == null || Yes(a, "properties") }; List<string> want = names("kinds");
+            if (want != null) c.Kinds = want.Select(w => f.Kinds.FirstOrDefault(k => string.Equals(k.Key, w, StringComparison.OrdinalIgnoreCase) || string.Equals(k.Name, w, StringComparison.OrdinalIgnoreCase)) ?? throw new AxApiException("The file has no \"" + w + "\". Kinds: " + string.Join(", ", f.Kinds.Select(k => k.Key)) + ".")).ToList();
+            want = names("cases"); if (want != null) c.Cases = want.Select(w => f.Cases.FirstOrDefault(k => string.Equals(k.Title, w, StringComparison.OrdinalIgnoreCase)) ?? f.Cases.FirstOrDefault(k => string.Equals(k.Name, w, StringComparison.OrdinalIgnoreCase)) ?? throw new AxApiException("The file has no case \"" + w + "\". Cases: " + string.Join(", ", f.Cases.Select(k => k.Title)) + ".")).ToList();
+            want = names("values");
+            if (want != null)
+            {
+                foreach (string w in want) if (!(c.Kinds ?? f.Kinds).Any(k => k.Components.Any(x => string.Equals(x.Name, w, StringComparison.OrdinalIgnoreCase) || string.Equals(ResultAttributes.Ascii(x.Name), w, StringComparison.OrdinalIgnoreCase)))) throw new AxApiException("No kind in the file has a value \"" + w + "\". Use " + string.Join(", ", (c.Kinds ?? f.Kinds).SelectMany(k => k.Components.Select(x => x.Name)).Distinct()) + ".");
+                c.Components = new HashSet<string>(want, StringComparer.OrdinalIgnoreCase);
+            }
+            string left; int n = ResultsWindow.Write(doc, f, c, on, out left); if (n == 0) throw new AxApiException("No object of this Rhino file is in the results." + left + " Send the model from this file, load it in AxisVM, and run results_to_rhino.");
+            return n + " object(s) got attributes." + left + (f.Properties.Count == 0 && c.Properties ? " The file has no section and material values: it was written by an older toolbox." : "") + " Read them with: read.";
+        }
+
+        private static string ResultsPath(RhinoDoc doc, JObject a)
         {
             string p = Str(a, "file").Trim().Trim('"'); if (p.Length == 0) p = ResultsWindow.Find(doc); else if (!p.EndsWith(ResultFile.Extension, StringComparison.OrdinalIgnoreCase)) p = ResultFile.PathFor(p);
-            if (p.Length == 0 || !File.Exists(p)) throw new AxApiException("There is no results file" + (p.Length > 0 ? " at " + p : "") + ". In AxisVM: analyse, then the toolbox tool results_to_rhino with the link file.");
-            ResultFile f = ResultsWindow.Open(doc, p, Yes(a, "show")); string want = Str(a, "kind").Trim(), head = f.Title + ", written " + File.GetLastWriteTime(p).ToString("yyyy-MM-dd HH:mm") + ".";
+            if (p.Length == 0 || !File.Exists(p)) throw new AxApiException("There is no results file" + (p.Length > 0 ? " at " + p : "") + ". In AxisVM: the toolbox tool results_to_rhino with the link file.");
+            return p;
+        }
+
+        private static string ReadResults(RhinoDoc doc, JObject a)
+        {
+            string p = ResultsPath(doc, a); ResultFile f = ResultsWindow.Open(doc, p, Yes(a, "show")); string want = Str(a, "kind").Trim(), head = f.Title + ", written " + File.GetLastWriteTime(p).ToString("yyyy-MM-dd HH:mm") + ".";
             string there = "Kinds: " + string.Join("; ", f.Kinds.Select(k => k.Key + " (" + string.Join(", ", k.Components.Select(c => c.Name)) + ")")) + "\nCases: " + string.Join(", ", f.Cases.Select(c => c.Title));
             if (want.Length == 0) return head + "\n" + there;
             ResultKind kind = f.Kinds.FirstOrDefault(k => string.Equals(k.Key, want, StringComparison.OrdinalIgnoreCase) || string.Equals(k.Name, want, StringComparison.OrdinalIgnoreCase)); if (kind == null) throw new AxApiException("The file has no \"" + want + "\". " + there);

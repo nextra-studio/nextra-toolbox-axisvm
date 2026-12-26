@@ -121,8 +121,9 @@ internal static class TimberSlsCaseChecks
         TimberSlsSettings st = new TimberSlsSettings();
         (c.Group == "Roof" ? st.RoofLines : st.FloorLines).AddRange(c.Lines);
         st.Floor.KdefSource = KdefSource.Custom; st.Floor.KdefCustom = 0.6;
-        st.Roof.KdefSource = KdefSource.FromAxisVM;
-        st.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.Names[3]);   // other roof: w_eind l/250, w_bij l/250
+        st.Roof.KdefSource = KdefSource.FromAxisVM; st.Vibration.Method = VibrationMethod.Off;
+        st.Floor.Rows = TimberSlsPresets.Rows(TimberSlsPresets.NlFloor);
+        st.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.NlOtherRoof);   // other roof: w_eind l/250, w_bij l/250
         c.Setup(st);
         return st;
     }
@@ -152,7 +153,7 @@ internal static class TimberSlsCaseChecks
                 ExpectTrue(c.Id, "checked as", !r.Span.Cantilever, r.Reference);
                 // EC5:2004 vibration on the same beam
                 st.Vibration.Method = VibrationMethod.Ec5_2004;
-                st.Vibration.Spacing = 0.6; st.Vibration.Width = 4; st.Vibration.EiTransverse = 1500; st.Vibration.PermanentLoad = 0.5; st.Vibration.Damping = 0.01;
+                st.Vibration.Spacing = 0.6; st.Vibration.Width = 4; st.Vibration.EiTransverse = 1500; st.Vibration.MassFrom = MassSource.Typed; st.Vibration.PermanentLoad = 0.5; st.Vibration.Damping = 0.01;
                 SpanResult v = Span(backend.Run(st, lcs), c.MainLine);
                 double eiL = EI / 0.6, mass = 0.5 * 1000 / 9.81;
                 double f1 = Math.PI / (2 * 16) * Math.Sqrt(eiL / mass);
@@ -344,8 +345,9 @@ internal static class TimberSlsCaseChecks
         TimberSlsSettings st = new TimberSlsSettings();
         foreach (Case c in cases) (c.Group == "Roof" ? st.RoofLines : st.FloorLines).AddRange(c.Lines);
         st.Floor.KdefSource = KdefSource.Custom; st.Floor.KdefCustom = 0.6;
-        st.Roof.KdefSource = KdefSource.FromAxisVM;
-        st.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.Names[3]);
+        st.Roof.KdefSource = KdefSource.FromAxisVM; st.Vibration.Method = VibrationMethod.Off;
+        st.Floor.Rows = TimberSlsPresets.Rows(TimberSlsPresets.NlFloor);
+        st.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.NlOtherRoof);
         TimberSlsForm form = OpenAndRun(st, backend, cases[0].MainLine);
         Snap(form, Path.Combine(root, "ALL-results.png"));
         try
@@ -501,7 +503,7 @@ internal static class TimberSlsCaseChecks
         {
             int a = Node(0, 15, 0), b = Node(4.5, 15, 0);
             Case c = new Case { Id = "C3", Title = "4.5 m roof beam: G, Q, snow, exclusive wind ±", Group = "Roof",
-                Setup = s => s.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.Names[2]) };
+                Setup = s => s.Roof.Rows = TimberSlsPresets.Rows(TimberSlsPresets.NlUsedRoof) };
             c.MainLine = Beam(a, b); c.Lines.Add(c.MainLine); Pin(a, c.MainLine); Pin(b, c.MainLine);
             Udl(gC, c.MainLine, -1.0); Udl(qC, c.MainLine, -1.5); Udl(sC, c.MainLine, -0.8); Udl(wpC, c.MainLine, -0.5); Udl(wmC, c.MainLine, 0.7);
             cases.Add(c);
@@ -539,7 +541,7 @@ internal static class TimberSlsCaseChecks
     {
         s.Vibration.Method = VibrationMethod.En1995_2025;
         s.Vibration.Spacing = 0.6; s.Vibration.Width = 4; s.Vibration.EiTransverse = 1500;
-        s.Vibration.PermanentLoad = 0.5; s.Vibration.ImposedLoad = 1.75;
+        s.Vibration.MassFrom = MassSource.Typed; s.Vibration.PermanentLoad = 0.5; s.Vibration.ImposedLoad = 1.75;
         s.Vibration.FloorType = FloorType.Joisted;
     }
 
