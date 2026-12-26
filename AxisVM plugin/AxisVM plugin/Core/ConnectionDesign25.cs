@@ -174,6 +174,13 @@ namespace AxisVM_plugin.Core
             Split(r, who, force, Math.Min(wide, 2 * Used(r, p, thread, true) * Math.Tan(Math.PI / 12)), deep, pen - (p.Screw ? p.D : 0), kc, m);
         }
 
+        /// <summary>11.6.1(7): more than two pulled fasteners in a row along the grain. The standard asks for rolling shear around the group and gives no formula and no strength for it, so the area is told and nothing is passed. thread: what is counted of it.</summary>
+        private static void Rolling(JointResult r, string who, int along, double pitch, int across, double apart, double thread, double d)
+        {
+            if (!r.New || along <= 2 || thread <= 0) return; double area = 2 * ((along - 1) * pitch + d + (across - 1) * apart + d) * thread;
+            r.Notes.Add(who + ": " + along + " pulled fasteners in a row along the grain. For more than two, 11.6.1(7) asks for the rolling shear around the group as well. It gives no formula, so this is not in the checks: divide the pull by about " + (Math.Floor(area / 100) / 10).ToString("0.0", CultureInfo.InvariantCulture) + " thousand mm² (around the group, over the thread) and compare with f_r,d of your wood.");
+        }
+
         private static void Split25(JointResult r, string who, double force, double b, double h, double he, double kc, JointMember m, double end)
         {
             if (who.StartsWith("Receiving member")) { double all = ConnectionMath25.Splitting(m.RhoK, m.Glulam, m.Lvl, b, he, h, double.NaN) * Near(r, m.Glulam || m.Lvl ? he : h) * kc / 1e3; if (double.IsNaN(all)) return; Add(r, who + ": splitting", "(11.54), h_e " + he.ToString("0") + " mm", "kN", force / 1e3, all, "", false, s => { double kn = NearSteps(s, r, m.Glulam || m.Lvl ? he : h); s("F_sp.Rd = " + (kn < 1 ? "k_n*" : "") + "k_mat*(0.05*rho_k + 2)*b_ef*sqrt(h_e/(1 - h_e/h))*k_mod/(gamma_M*1000)", "kN", "(11.54)", all, "k_n", kn, "k_mat", ConnectionMath25.SplitMaterial(m.Glulam, m.Lvl), "rho_k", m.RhoK, "b_ef", b, "h_e", he, "h", h, "k_mod", r.Kmod, "gamma_M", r.GammaM); }); return; }
@@ -288,6 +295,7 @@ namespace AxisVM_plugin.Core
         /// <summary>Members side by side that are pulled apart: the fasteners along their axis, and together with their shear.</summary>
         private static void Apart(JointInput q, JointResult r, Group g, double apart, double pen, double kc)
         {
+            if (q.First.Screw || q.First.Nail) Rolling(r, "Receiving member", q.B.Upright ? q.Rows : q.Columns, q.B.Upright ? q.A2 : q.A1, q.B.Upright ? q.Columns : q.Rows, q.B.Upright ? q.A1 : q.A2, Used(r, q.First, Thread(q.First, pen), true), q.First.D);
             JointMember a = q.A, b = q.B; Fastener p = q.First; int n = g.At.Count; double thread = Thread(p, pen), one = p.Type == "Dowel" ? double.NaN : Axial(r, p, pen, thread, b.RhoK, 90, a.RhoK, Under(r, a, pen), Math.Min(a.Fc90, b.Fc90), 0, q.Predrilled1, a.Lvl), rd = one * Many(r, p, n, true) * kc; Action<WorkStep> way = AxialWork(r, p, pen, thread, b.RhoK, 90, a.RhoK, Under(r, a, pen), Math.Min(a.Fc90, b.Fc90), 0, q.Predrilled1, a.Lvl);
             Add(r, "Joint: pulled apart sideways", C(r, p.Type == "Bolt" ? "8.5.2" : "(8.23) to (8.40)", "(11.1)"), "kN", apart / 1e3, rd / 1e3, double.IsNaN(one) ? p.Type == "Dowel" ? "Dowels do not hold members together. Use bolts or screws." : "No value along the axis of " + p.Id + ", or too little of it in the wood." : "", false, UpliftWork(r, p, way, one, n, rd / 1e3)); if (double.IsNaN(rd)) return;
             double t = apart / rd, v = r.Rows.Where(x => !x.Distance && x.Row.Name.StartsWith("Joint: ") && !x.Row.Name.Contains("apart") && x.Row.Done).Select(x => x.Row.Eta).DefaultIfEmpty(0).Max(), pw = Power(r, p, g.Mode), sum = Sum(t, v, pw); Add(r, "Joint: shear and pull", Rule(r, pw), "", sum, 1, "", false, SumWork(t, v, pw, sum, Rule(r, pw))); for (int i = 0; i < g.Use.Length; i++) g.Use[i] = Math.Max(g.Use[i], sum);

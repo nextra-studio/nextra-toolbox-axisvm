@@ -58,6 +58,11 @@ internal static class UiPreviewWindows
         UiPreview.Render("ConnectionCheck", delegate { return Joint(JointKind.InclinedScrews, "150"); });
         foreach (JointKind k in new[] { JointKind.PlateInside, JointKind.Angles, JointKind.OnTop, JointKind.SideBySide, JointKind.HoldDown, JointKind.Splice, JointKind.Hanger, JointKind.Tenon, JointKind.EndGrain, JointKind.Step, JointKind.Bolts, JointKind.Plates, JointKind.Along, JointKind.SplicePlates, JointKind.SpliceBoards }) { JointKind now = k; UiPreview.Render("ConnectionCheck" + k, delegate { return Joint(now, "0"); }); }
         UiPreview.Render("ConnectionCheckPlatesSloped", delegate { ConnectionCheckForm f = Joint(JointKind.Plates, "0"); f.Members(PlateSet.Outside, new object[] { "Post", 160, 320, 90, 1, 0, 0, 0 }, new object[] { "Rafter", 160, 360, 30, 0, -12, 6, -8 }); return f; });
+        UiPreview.Render("ConnectionCheckBase", delegate { return Joint(JointKind.Base, "0"); });
+        UiPreview.Render("ConnectionCheckSlant", delegate { ConnectionCheckForm f = Joint(JointKind.InclinedScrews, "8"); f.Turn("30", "25", "0"); return f; });
+        UiPreview.Render("ConnectionCheckButtRidge", delegate { return Joint(JointKind.Butt, "0"); });
+        UiPreview.Render("ConnectionCheckButtSplice", delegate { ConnectionCheckForm f = Joint(JointKind.Butt, "0"); f.Members(JointKind.Butt, PlateSet.Middle, new object[] { "Left", 120, 200, 190, 0, 4, 6, 0 }, new object[] { "Right", 120, 200, -10, 0, 0, 0, 0 }); return f; });
+        UiPreview.Render("ConnectionCheckButtKnee", delegate { ConnectionCheckForm f = Joint(JointKind.Butt, "0"); f.Members(JointKind.Butt, PlateSet.Middle, new object[] { "Beam", 140, 280, 0, 0, -6, 8, 0 }, new object[] { "Post", 140, 280, 270, 0, 0, 0, 0 }); return f; });
         UiPreview.Render("ConnectionCheckPlatesGusset", delegate { ConnectionCheckForm f = Joint(JointKind.Plates, "0"); f.Members(PlateSet.TwoMiddle, new object[] { "Chord", 160, 240, 0, 2, 0, 0, 0 }, new object[] { "Tie", 160, 160, 120, 0, 25, 0, 0 }, new object[] { "Strut", 160, 160, 45, 0, -30, 0, 0 }); return f; });
         UiPreview.Render("JoistCheck", delegate { return new JoistCheckForm(JoistExample()); });
         UiPreview.Render("JoistCheckUnknown", delegate { JoistModel m = JoistExample(); m.Matches[0].How = "not known"; m.Give(m.Matches[0], null); return new JoistCheckForm(m); });

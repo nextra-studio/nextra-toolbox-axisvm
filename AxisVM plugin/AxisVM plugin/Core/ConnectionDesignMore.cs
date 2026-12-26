@@ -104,6 +104,7 @@ namespace AxisVM_plugin.Core
             {
                 double x = (i - (Math.Min(along, 5) - 1) / 2.0) * q.A1; r.Pins.Add(new JointPin { P = new[] { x - l1 * co, y, t1 }, Q = new[] { x + l2 * co, y, -l2 * si }, D = p.D, Head = Head(p), Use = pulled }); if (crossed) r.Pins.Add(new JointPin { P = new[] { x + l1 * co, y + 1.5 * p.D, t1 }, Q = new[] { x - l2 * co, y + 1.5 * p.D, -l2 * si }, D = p.D, Head = Head(p), Use = use2 });
             }
+            if (pull > 1) Rolling(r, "Second member", along, q.A1, q.Rows, q.A2, Used(r, p, in2, true) * si, p.D);
             if (shear < 1 && pull < 1) r.Notes.Add("Enter the shear along the joint. For a beam made of two pieces it is V S / I: V the shear force, S of one piece about the common axis, I of both together. Two equal rectangles on top of each other: 1.5 V / (whole depth).");
         }
 

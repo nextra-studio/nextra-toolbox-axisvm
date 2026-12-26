@@ -80,7 +80,7 @@ Look first:
 
 Design check of a timber joint by Eurocode 5, second generation or 2004: screws, bolts, nails, steel plates, hangers, tenons, notches, bearing, splices and hold-downs, with forces of the model or own values.
 
-- `kind` (needed): inclined_screws: beam hung on another one. end_grain: nails or screws straight into the end. hanger, angles, plate_inside: steel. on_top: resting, bearing and notch. tenon. step: strut in a notch, with screws or a bolt that hold it. side_by_side: crossing members. bolts: 2 to 4 members or more of a node on through bolts. plates: members of a node at any angle on flat steel plates, with moment: beam to post, knee, gusset, truss node. along: two members joined along their length. splice, splice_plates, splice_boards: in line. hold_down: strap on a stud. Values: `inclined_screws`, `end_grain`, `hanger`, `angles`, `plate_inside`, `on_top`, `tenon`, `step`, `side_by_side`, `bolts`, `plates`, `along`, `splice`, `splice_plates`, `splice_boards`, `hold_down`.
+- `kind` (needed): inclined_screws: beam hung on another one. end_grain: nails or screws straight into the end. hanger, angles, plate_inside: steel. on_top: resting, bearing and notch. tenon. step: strut in a notch, with screws or a bolt that hold it. side_by_side: crossing members. bolts: 2 to 4 members or more of a node on through bolts. plates: members of a node at any angle on flat steel plates, with moment: beam to post, knee, gusset, truss node. butt: two members of a node end to end at an angle (ridge, knee, mitre), pressure in the cut and screws through it. along: two members joined along their length. splice, splice_plates, splice_boards: in line. hold_down: strap on a stud. Values: `inclined_screws`, `end_grain`, `hanger`, `angles`, `plate_inside`, `on_top`, `tenon`, `step`, `side_by_side`, `bolts`, `plates`, `butt`, `along`, `splice`, `splice_plates`, `splice_boards`, `hold_down`.
 - `node`: Node of the joint: sizes, materials, angles and forces come from the model. Left out: give sizes and forces yourself.
 - `line1`: The member that brings the load, if the choice of the tool is wrong.
 - `line2`: The member that receives it.
@@ -114,7 +114,11 @@ Design check of a timber joint by Eurocode 5, second generation or 2004: screws,
 - `angle_deg`: Angle of the screws to the member.
 - `crossed`: Crossed pairs of screws.
 - `compression_kN`: F_Rk of one screw in compression by its approval.
-- `layout`: along: how the screws stand. Values: `straight`, `inclined`, `crossed`.
+- `layout`: along, butt: how the screws stand; butt: left out, by the angle of the cut. Values: `straight`, `inclined`, `crossed`.
+- `upright_cut`: butt: an upright cut instead of one that halves the angle.
+- `other_way`: butt, layout inclined: the screws run away from the inner corner.
+- `off_middle_mm`: butt: all screws moved towards the inner corner.
+- `end_factor`: inclined_screws, butt: end distance in d by the approval. 10 if left out.
 - `reach_mm`: along: length over which the screws act together.
 - `side_by_side`: along: members beside each other instead of on top.
 - `predrilled`: 
@@ -163,7 +167,7 @@ Design check of a timber joint by Eurocode 5, second generation or 2004: screws,
 The answer says by which edition; both give a different result, so name it.
 What is left out gets the start value of the window; the answer lists the joint that was checked.
 "open" means a value is missing, mostly one from the approval of the product. Ask the person for it, never fill it in from memory.
-Kind plates checks the steel plates and moments in their plane. Every other kind leaves the plate, moments and torsion open; welds are never checked.
+Kind plates checks the steel plates and moments in their plane. Every other kind leaves the plate, moments and torsion open; butt takes a moment only while the cut stays pressed; welds are never checked.
 With bolts and plates all members of the node in one plane are taken.
 
 Joist hanger at node 12, forces of the model:
