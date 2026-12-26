@@ -12,6 +12,29 @@
 4. Change fasteners, numbers, angles and distances. **Smallest allowed distances** fills in the least the code allows, pre-drilled or not.
 5. Read the checks and the distances. The colour of a fastener shows how far it is used.
 
+## What the fields mean
+
+| Field | What it does |
+|---|---|
+| Brings the load, receives it | the first member hangs on, rests on or pushes against the second. The second is loaded across its grain and can split |
+| Slope, turned in plan | the angles of a rafter or a hip. The picture shows them |
+| Service class, load duration | wood is weaker when it is wet and under long loads. The duration comes from the load case; with your own forces you choose it |
+| Fastener | one of the list, or your own with the values of its approval |
+| Side by side, rows | how many. More in a row along the grain count less than their number (n_ef) |
+| Angle to level | screws at 45° are pulled instead of bent: much stiffer and stronger |
+| Pre-drilled | allows smaller distances |
+
+### Reading the result
+
+| Use | Meaning |
+|---|---|
+| below 90 %, green | strong enough |
+| 90 to 100 %, orange | just enough |
+| above 100 %, red | too weak: more or larger fasteners, or another kind |
+| open | a value is missing. This is not a pass |
+
+A joint is done when all checks **and** all distances are fine. If only splitting is too high, more fasteners do not help: put them further from the loaded edge, or use a kind that lies on top.
+
 ## Kinds of joint
 
 | Joint | Kinds |

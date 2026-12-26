@@ -30,6 +30,10 @@ Nothing fits? Then the line says **not known**, and the members with it are not 
 - take **Choose or build...**: the list of all joists, or your own with a material for the flange and one for the web, or
 - take **Leave out** for members that are no I-joists.
 
+![Choose or build the joist](../images/JoistChooseForm.png)
+
+OSB/3 and OSB/4 are built in, with the values of EN 12369-1. Plywood or another board: add it to `materials.csv` in `%APPDATA%\NextraToolbox\data`.
+
 The tool keeps your choice on this PC, for this model. If EI in the model and EI of the chosen joist differ by more than 2 %, it says so: the forces come from the model, the resistance from the joist.
 
 ## What is checked by Eurocode 5
@@ -38,7 +42,7 @@ The tool keeps your choice on this PC, for this model. If EI in the model and EI
 |---|---|
 | Bending | the tension and the compression flange, and the edge of the web. The moment is shared by EI, with the values at once and at the end of the life |
 | Shear | the web, and the glue line between web and flange |
-| Bearing | the reaction against the value of the approval for this support length. Eurocode 5 has no rule for the web over a support, so a joist you built yourself shows **open** here: ask its maker for the value |
+| Bearing | the reaction against the value of the approval for this support length. Eurocode 5 has no rule for the web over a support, so a joist you built yourself shows **open** here: ask its maker for the value. |
 | Lateral buckling | the compression flange as a column between the points that hold it |
 | Deflection | bending and shear, at once and at the end, each part with its own creep factor |
 

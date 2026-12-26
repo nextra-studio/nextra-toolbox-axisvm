@@ -3253,7 +3253,7 @@
     "cap": "Where the values come from",
     "beats": [
      [
-      "#part .08 .5 .86 .22",
+      "#part .08 .515 .86 .2",
       "The report shows the stiffness of the joist, and where each value comes from."
      ]
     ]
@@ -3549,7 +3549,7 @@
     "cap": "One span in full",
     "beats": [
      [
-      "#part .08 .13 .86 .24",
+      "#part .08 .335 .86 .25",
       "The worst span in full: how it bends, and where it is used most."
      ]
     ]
@@ -4559,7 +4559,7 @@
     "cap": "The worst one in full",
     "beats": [
      [
-      "#part .08 .13 .86 .24",
+      "#part .08 .335 .86 .25",
       "The picture shows where the member is used most."
      ]
     ]
