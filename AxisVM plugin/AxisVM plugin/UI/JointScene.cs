@@ -13,7 +13,7 @@ namespace AxisVM_plugin.UI
     {
         private static readonly Colour3 WoodA = Colour3.FromRgb(0xD9, 0x9A, 0x4A), WoodB = Colour3.FromRgb(0xA9, 0x6B, 0x2C), Metal = Colour3.FromRgb(0x6E, 0x7E, 0x92), Plain = Colour3.FromRgb(0xC2, 0xCC, 0xD8), Ground = Colour3.FromRgb(0x9A, 0xA3, 0xAD), None = Colour3.FromRgb(0x3A, 0x4A, 0x60);
         private readonly Scene3 s = new Scene3(); private readonly JointInput q; private readonly bool turn; private readonly double mid, slope, skew; private bool first;
-        private JointScene(JointInput q) { this.q = q; bool flat = q.Kind == JointKind.Bolts || q.Kind == JointKind.Plates || q.Kind == JointKind.Along || q.Kind == JointKind.Step; turn = !flat && (q.A.Upright || q.Kind == JointKind.HoldDown); mid = flat ? 0 : q.A.H / 2; bool uses = !flat && !q.A.Upright && q.Kind != JointKind.OnTop; slope = uses ? q.Slope * Math.PI / 180 : 0; skew = uses ? q.Skew * Math.PI / 180 : 0; }
+        private JointScene(JointInput q) { this.q = q; bool flat = q.Kind == JointKind.Bolts || q.Kind == JointKind.Plates || q.Kind == JointKind.Butt || q.Kind == JointKind.Along || q.Kind == JointKind.Step; turn = !flat && (q.A.Upright || q.Kind == JointKind.HoldDown || q.Kind == JointKind.Base); mid = flat ? 0 : q.A.H / 2; bool uses = !flat && !q.A.Upright && q.Kind != JointKind.OnTop; slope = uses ? q.Slope * Math.PI / 180 : 0; skew = uses ? q.Skew * Math.PI / 180 : 0; }
 
         /// <summary>From the axes of the joint to the picture. While first is set, points are given in the axes of the sloping, turned first member.</summary>
         private Point3D P(double x, double y, double z)
@@ -56,6 +56,13 @@ namespace AxisVM_plugin.UI
             foreach (double y in at) Body(l.Outline.ToArray(), y - t / 2, y + t / 2, Plain, 255, "Steel plate");   // before the wood: what is see-through hides what comes after it
             for (int i = 0; i < l.Places.Count; i++) { PlatePlace m = l.Places[i]; double far = Math.Max(m.C + m.Half + 150, Math.Max(450, m.L.M.H * 2)), h = m.L.M.H / 2, y = m.L.M.B / 2, x0 = m.L.Through ? -far : m.Start; Body(new[] { m.Out(x0, -h), m.Out(far, -h), m.Out(far, h), m.Out(x0, h) }, -y, y, i == 0 ? WoodA : Shade(i), 70, m.L.Name); }
         }
+        /// <summary>Two members that meet at a cut, and the part of it that is pressed.</summary>
+        private void Mitred(JointResult r)
+        {
+            ButtLayout o = r.Butt; if (o == null) try { o = ButtLayout.Cut(q); } catch (ArgumentException) { return; }
+            for (int i = 0; i < 2; i++) { double h = q.Layers[i].M.H / 2, w = q.Layers[i].M.B / 2, far = Far(o, i), k = (o.T[i][0] * o.N[0] + o.T[i][1] * o.N[1]); Func<double, double> cut = z => -z * (o.W[i][0] * o.N[0] + o.W[i][1] * o.N[1]) / k; Body(new[] { new[] { cut(-h), -h }, new[] { far, -h }, new[] { far, h }, new[] { cut(h), h } }.Select(p => new[] { o.T[i][0] * p[0] + o.W[i][0] * p[1], o.T[i][1] * p[0] + o.W[i][1] * p[1] }).ToArray(), -w, w, i == 0 ? WoodA : WoodB, 70, q.Layers[i].Name); }
+        }
+        private double Far(ButtLayout o, int i) { double most = o.Face[i] / 2; foreach (ButtScrew w in o.Screws) { double[] p = i == 0 ? w.Head : w.Point; most = Math.Max(most, p[0] * o.T[i][0] + p[1] * o.T[i][1]); } return Math.Max(450, Math.Max(most + 150, q.Layers[i].M.H * 2)); }
         private static Colour3 Shade(int i) { return new[] { WoodB, Colour3.FromRgb(0xC9, 0xB0, 0x7A), Colour3.FromRgb(0x8C, 0x5A, 0x3C), Colour3.FromRgb(0xB8, 0x86, 0x5C) }[(i - 1) % 4]; }
 
         private void StepJoint()
@@ -71,9 +78,9 @@ namespace AxisVM_plugin.UI
 
         private Scene3 Make(JointResult r, JointForce f)
         {
-            if (q.Kind == JointKind.Bolts || q.Kind == JointKind.Plates)
+            if (q.Kind == JointKind.Bolts || q.Kind == JointKind.Plates || q.Kind == JointKind.Butt)
             {
-                if (q.Kind == JointKind.Plates) Plated(r); else if (r.Stack != null && r.Stack.Count > 0) Members(r); foreach (JointPin p in r.Pins) Pin(q.Kind == JointKind.Plates && p.Head <= p.D ? Proud(p, 8) : p, 1); if (f.Layers != null) for (int i = 0; i < q.Layers.Count && i < f.Layers.Count; i++) { double[] v = f.Layers[i]; double size = Math.Sqrt(v[0] * v[0] + v[1] * v[1]), t0 = q.Layers[i].Angle * Math.PI / 180, x0 = Math.Max(450, q.Layers[i].M.H * 2.2); double turn = v.Length > 2 ? v[2] : 0; if (r.Layout != null) x0 = Math.Max(450, Math.Max(q.Layers[i].M.H * 2, r.Layout.Places[i].C + r.Layout.Places[i].Half + 150)); string moment = Math.Abs(turn) < 0.05 ? "" : ", " + turn.ToString("0.0") + " kNm"; if (size < 0.01 && moment == "") continue; if (size < 0.01) { v = new[] { Math.Cos(t0), Math.Sin(t0) }; size = 0.01; } bool away = v[0] * Math.Cos(t0) + v[1] * Math.Sin(t0) >= 0; s.Arrows.Add(new Arrow3 { At = P(x0 * Math.Cos(t0), 0, x0 * Math.Sin(t0)), Direction = new Vector3D(v[0], 0, v[1]), PointsAt = !away, Length = size, OnTop = true, Colour = Scene3.Blue, Label = size.ToString("0.0") + " kN" + moment }); }
+                if (q.Kind == JointKind.Butt) Mitred(r); else if (q.Kind == JointKind.Plates) Plated(r); else if (r.Stack != null && r.Stack.Count > 0) Members(r); foreach (JointPin p in r.Pins) Pin(q.Kind == JointKind.Plates && p.Head <= p.D ? Proud(p, 8) : p, 1); if (f.Layers != null) for (int i = 0; i < q.Layers.Count && i < f.Layers.Count; i++) { double[] v = f.Layers[i]; double size = Math.Sqrt(v[0] * v[0] + v[1] * v[1]), t0 = q.Layers[i].Angle * Math.PI / 180, x0 = Math.Max(450, q.Layers[i].M.H * 2.2); double turn = v.Length > 2 ? v[2] : 0; if (r.Layout != null) x0 = Math.Max(450, Math.Max(q.Layers[i].M.H * 2, r.Layout.Places[i].C + r.Layout.Places[i].Half + 150)); if (r.Butt != null) x0 = Far(r.Butt, i); string moment = Math.Abs(turn) < 0.05 ? "" : ", " + turn.ToString("0.0") + " kNm"; if (size < 0.01 && moment == "") continue; if (size < 0.01) { v = new[] { Math.Cos(t0), Math.Sin(t0) }; size = 0.01; } bool away = v[0] * Math.Cos(t0) + v[1] * Math.Sin(t0) >= 0; s.Arrows.Add(new Arrow3 { At = P(x0 * Math.Cos(t0), 0, x0 * Math.Sin(t0)), Direction = new Vector3D(v[0], 0, v[1]), PointsAt = !away, Length = size, OnTop = true, Colour = Scene3.Blue, Label = size.ToString("0.0") + " kN" + moment }); }
                 Key(r); return s;
             }
             JointMember a = q.A, b = q.B; double H = a.H, w = a.B / 2, reach = r.Pins.SelectMany(p => new[] { p.P[0], p.Q[0] }).DefaultIfEmpty(0).Max(), len = Math.Max(reach + Math.Max(100, H * 0.4), H * 1.3), run = b == null ? 0 : Math.Max(b.Face, b.Into) * 0.8 + w; const byte clear = 58;
@@ -100,8 +107,9 @@ namespace AxisVM_plugin.UI
             }
             else
             {
-                bool splice = q.Kind == JointKind.Splice || q.Kind == JointKind.SplicePlates || q.Kind == JointKind.SpliceBoards; double gap = q.Kind == JointKind.InclinedScrews || q.Kind == JointKind.Tenon || q.Kind == JointKind.EndGrain ? 0 : splice ? q.Gap / 2 : q.Kind == JointKind.HoldDown ? 0 : q.Gap; Cut(gap, len, -w, w, -H, 0, WoodA, clear); if (splice) Box(-len, -gap, -w, w, -H, 0, WoodB, clear);
+                bool splice = q.Kind == JointKind.Splice || q.Kind == JointKind.SplicePlates || q.Kind == JointKind.SpliceBoards; double gap = q.Kind == JointKind.InclinedScrews || q.Kind == JointKind.Tenon || q.Kind == JointKind.EndGrain ? 0 : splice ? q.Gap / 2 : q.Kind == JointKind.HoldDown || q.Kind == JointKind.Base && q.Stands ? 0 : q.Gap; Cut(gap, len, -w, w, -H, 0, WoodA, clear); if (splice) Box(-len, -gap, -w, w, -H, 0, WoodB, clear);
                 if (q.Kind == JointKind.HoldDown) Box(-160, 0, -w - 160, w + 160, -mid - 200, -mid + 200, Ground, 80);
+                else if (q.Kind == JointKind.Base) Box(-140, -q.Steel, -w - 140, w + 140, -mid - H / 2 - 140, -mid + H / 2 + 140, Ground, 80);
                 else if (!splice) { if (b.Upright) Box(-b.Into, 0, -b.Face / 2, b.Face / 2, -H - H * 0.7, H * 0.7, WoodB, clear); else Box(-b.Into, 0, -run, run, -b.Face, 0, WoodB, clear); }
                 if (q.Kind == JointKind.Tenon) { double use = r.Rows.Where(x => x.Row.Name.StartsWith("Tenon") && x.Row.Done).Select(x => x.Row.Eta).DefaultIfEmpty(double.NaN).Max(); Box(-q.TenonL, 0, -q.TenonB / 2, q.TenonB / 2, -H + q.Below, -H + q.Below + q.TenonH, Tint(use), 170); } else Steel(gap);
             }
@@ -126,6 +134,7 @@ namespace AxisVM_plugin.UI
         {
             if (q.Kind == JointKind.InclinedScrews || q.Kind == JointKind.EndGrain) return; if (q.Kind == JointKind.SpliceBoards) { double side = (q.Columns - 1) * q.A1 + 2 * q.A3 + gap, hb = q.B.Face / 2; foreach (int k in new[] { 1, -1 }) Box(-side, side, k > 0 ? q.A.B / 2 : -q.A.B / 2 - q.B.Into, k > 0 ? q.A.B / 2 + q.B.Into : -q.A.B / 2, -mid - hb, -mid + hb, WoodB, 90); return; } double t = q.Steel, w = q.A.B / 2, half = (q.Rows - 1) * q.A2 / 2 + Math.Max(25, 2 * q.First.D), end = gap + q.A3 + (q.Columns - 1) * q.A1 + Math.Max(25, 2 * q.First.D), z0 = -mid - half, z1 = -mid + half; const byte solid = 150; first = true; try {
             if (q.Kind == JointKind.PlateInside) Box(t, end, -t / 2, t / 2, z0, z1, Metal, solid); if (q.Kind == JointKind.Splice) Box(-end, end, -t / 2, t / 2, z0, z1, Metal, solid); if (q.Kind == JointKind.SplicePlates) foreach (int k in new[] { 1, -1 }) Box(-end, end, k > 0 ? w : -w - t, k > 0 ? w + t : -w, z0, z1, Metal, solid);
+            if (q.Kind == JointKind.Base) { double bw = (q.FootB > 0 ? q.FootB : q.A.B) / 2, bh = (q.FootH > 0 ? q.FootH : q.A.H) / 2, r0 = Math.Max(bw, w) + 45, g0 = Math.Max(bh, half) + 10; Box(-t, 0, -r0, r0, -mid - g0, -mid + g0, Metal, solid); foreach (double y in q.Outside ? new[] { w + t / 2, -w - t / 2 } : new[] { 0.0 }) Box(0, end, y - t / 2, y + t / 2, z0, z1, Metal, solid); foreach (int k in new[] { 1, -1 }) foreach (int m in new[] { 1, -1 }) s.Bars.Add(new Bar3 { Round = true, Width = 0.012, Colour = Metal, Path = { P(-110, k * (r0 - 20), -mid + m * (g0 - 25)), P(25, k * (r0 - 20), -mid + m * (g0 - 25)) } }); }
             if (q.Kind == JointKind.HoldDown) { Box(0, end, w, w + t, z0, z1, Metal, solid); Box(0, t * 2, w, w + 70, z0, z1, Metal, solid); s.Bars.Add(new Bar3 { Round = true, Width = 0.016, Colour = Metal, Path = { P(-130, w + 35, -mid), P(50, w + 35, -mid) } }); }
             if (q.Kind == JointKind.Hanger)
             {

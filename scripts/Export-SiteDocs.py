@@ -21,7 +21,7 @@ PAGES = [
     ("connection-loads", "Connection loads", "The add-ons", "Forces that act together, for the governing combinations.", ["connection-loads"]),
     ("timber-sls", "Timber SLS check (WIP)", "The add-ons", "Timber deflection and floor vibration for floor and roof members.", ["timber-sls"]),
     ("floor-vibration", "Floor vibration (WIP)", "The add-ons", "What people feel when somebody walks on the floor.", ["floor-vibration"]),
-    ("connection-check", "Connection check (WIP)", "The add-ons", "16 kinds of timber joint with the forces of the model.", ["connection-kinds", "connection-plates"]),
+    ("connection-check", "Connection check (WIP)", "The add-ons", "18 kinds of timber joint with the forces of the model.", ["connection-kinds", "connection-plates", "connection-angles"]),
     ("joist-section", "I-joist section (WIP)", "The add-ons", "Sections with the real stiffness of an I-joist.", ["joist-section"]),
     ("joist-check", "I-joist check (WIP)", "The add-ons", "I-joists by their approval or by Eurocode 5.", ["joist-check"]),
     ("panel-fasteners", "Panel fasteners (WIP)", "The add-ons", "The slip of screws and nails between sheets and joists or studs.", ["panel-fasteners"]),

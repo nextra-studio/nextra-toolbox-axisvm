@@ -13,7 +13,7 @@ namespace Nextra.Assistant
     public sealed class Problem : Exception { public Problem(string message) : base(message) { } }
 
     /// <summary>The one place of the toolbox version; the add-on and the server compare it.</summary>
-    public static class Toolbox { public const string Version = "1.4.0"; }
+    public static class Toolbox { public const string Version = "1.5.0"; }
 
     public enum Kind { Text, Number, Whole, Flag, Choice, Ids, Texts, Numbers, File }
 

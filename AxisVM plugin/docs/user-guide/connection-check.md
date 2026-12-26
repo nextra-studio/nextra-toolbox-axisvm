@@ -43,10 +43,14 @@ A joint is done when all checks **and** all distances are fine. If only splittin
 | Resting | bearing of both members, notch at the support, screws against uplift |
 | Strut or rafter | one or two notches (step joint), with screws or a bolt that hold the strut; sloped and turned members, valley and hip rafters |
 | Several members | crossing side by side; two, three, four or more members on through bolts at any angle |
+| Angled butt joint | two members end to end at any angle: ridge, slanting splice, knee, with screws across the cut |
 | Steel plates, any angle | beam to post with moment, knee, gusset, splice, truss node: one plate in the middle, two in slots, or one on each side |
 | Along each other | screws straight, at an angle or crossed |
 | In line | splice with a plate inside, plates outside, or timber on both sides |
 | Foot of a stud | hold-down |
+| Foot of a post | post base: a plate in a slot or plates on both sides |
+
+Without a model, **Start with** fills in a whole joint for steel plates and butt joints: a beam or two beams on a post, a brace, a truss node, a ridge, a knee. Then change sizes and forces.
 
 ## Steel plates, any angle
 
@@ -71,6 +75,43 @@ N, V and M act at the point where the axes meet. The tool moves them to the midd
 - A member that runs through needs the forces beside the joint for the check of its section at the holes. They come from the model; with own values the window says that it is left out.
 - Not checked: welds, bent plates, forces out of the plane of the plates, pressure where members touch, slip of the bolts in their holes.
 
+## Angled butt joint
+
+![Two rafters end to end at a ridge](../images/ConnectionCheckButtRidge.png)
+
+Two members that end on each other, with long screws across the cut. The tool takes the cut halfway between the two directions; tick **Upright cut** for a plumb cut.
+
+| Screws | Good for |
+|---|---|
+| Straight across | steep joints, where the screws stand at 30° or more to the grain of both members |
+| At an angle | a force along the cut that always acts the same way. **Screws the other way** turns them around |
+| Crossed pairs | a force that changes its direction, and shallow joints |
+
+- Pressure goes from wood to wood. The tool checks it at its angle to the grain, without friction.
+- A moment is taken only while the cut stays pressed, or while all rows of screws are pulled. Otherwise the check stays open: take steel plates.
+- Screws at less than 30° to the grain are refused. In a very shallow joint the end distances often cannot be kept; the window shows which one is too small.
+
+## Post base
+
+![Post on a steel foot](../images/ConnectionCheckBase.png)
+
+A post on a steel plate in a slot (dowels or bolts) or between two plates (bolts).
+
+| Force | What takes it |
+|---|---|
+| Pressure, **Stands on the base plate** ticked | the end grain on the base plate. Enter the size of the plate if it is smaller than the post |
+| Pressure, not ticked | the fasteners, and the plates below the post. They can buckle, so enter the **pressure** the foot takes |
+| Pull | the fasteners, and the foot with its anchors: enter the **pull** it takes |
+| Level force | the fasteners with their lever to the underside of the post, and the foot with its anchors: enter the **level force** it takes |
+
+Without the values of the foot these checks stay open. Pull and level force on the foot are added up. The foot counts as a hinge: when the model holds the post against turning there, the moment is shown as an open check. The steel, welds, anchors and the concrete are not checked.
+
+## Sloped and turned members
+
+![Rafter with screws at an angle, sloped and turned in plan](../images/ConnectionCheckSlant.png)
+
+Screws at an angle through a rafter or a hip are checked at their real points: length in both members, distance to the slanting end and to the sides of a post, and how deep they reach against splitting. When single screws press a turned end against the other member, it wants to slide along the face; that force is checked too. Crossed pairs avoid it.
+
 ## Forces in two directions
 
 Every combination is checked with its shear V, axial force N and the force **sideways** at the same time.
@@ -81,10 +122,12 @@ Every combination is checked with its shear V, axial force N and the force **sid
 | Crossing side by side | the bolts, screws or nails are pulled, together with their shear |
 | Resting, screws into the end | the same fasteners; the directions are added as they act |
 | Strut in a notch | only the holding screws or bolts. They also take a pull and a force across the strut; pressure in the notch is not counted in their favour |
+| Angled butt joint | the screws, together with the force along them |
+| Post base | not the fasteners: the check stays open. Turn the foot or hold the post in another way |
 | Hanger, angles, plate, hold-down | the steel part, by the value **sideways** of its approval, with the sum of squares. Without the value the check stays open |
 | Tenon, splices, several members on bolts, steel plates at any angle | not designed for it: the check stays open, or the window says so |
 
-A small force sideways, up to about 5 % of the others, is left out for steel parts and tenons.
+A small force sideways, up to about 5 % of the others, is left out for steel parts and tenons. The pressure on a post base is not counted among the others.
 
 ## The two editions
 
@@ -104,6 +147,7 @@ A small force sideways, up to about 5 % of the others, is left out for steel par
 - **Open** means that a value is missing, mostly one from the approval of the product: withdrawal, head and tension strength of a screw, or the load of a hanger. Type it in; the tool never guesses it.
 - Load cases outside permanent and variable load groups are left out, and the window names them.
 - Other members at the same node are not added to what the receiving member carries. The window says when there are some.
-- Not checked: welds, torsion, steel plates and moments (only **Steel plates, any angle** has them), tension in a tenon, and rolling shear around more than two pulled fasteners in a row along the grain (11.6.1(7)).
+- Not checked: welds, torsion, moments (only **Steel plates, any angle** has them, and **Angled butt joint** while the cut stays pressed), and tension in a tenon.
+- Rolling shear around more than two pulled fasteners in a row along the grain, 11.6.1(7) of the second generation: the code gives no formula. The window names the area, so that you can compare it with the value of your wood.
 
 [All tools](README.md) | [Installation](../INSTALLATION.md)

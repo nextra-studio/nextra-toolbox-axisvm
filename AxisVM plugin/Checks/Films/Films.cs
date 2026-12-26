@@ -73,7 +73,7 @@ internal static partial class Films
         
         Scenes["one-way-create"] = OneWayCreate; Scenes["one-way-convert"] = OneWayConvert; Scenes["panel-convert"] = PanelConvert; Scenes["panel-split"] = PanelSplit;
         Scenes["end-pins"] = EndPins; Scenes["end-pins-spring"] = EndPinsSpring; Scenes["section-modifier"] = SectionModifier;
-        Scenes["reaction-transfer"] = ReactionTransfer; Scenes["connection-loads"] = ConnectionLoads; Scenes["connection-plates"] = ConnectionPlates; Scenes["connection-kinds"] = ConnectionKinds; Scenes["joist-section"] = JoistSection; Scenes["joist-check"] = JoistCheck; Scenes["floor-vibration"] = FloorVibration; Scenes["panel-fasteners"] = PanelFasteners; Scenes["stud-wall-brace"] = StudWallBrace; Scenes["timber-sls"] = TimberSls; Scenes["rhino-import"] = RhinoImport; Scenes["rhino-link"] = RhinoLink; Scenes["results"] = ResultsScene; Scenes["gh-axisvm"] = GrasshopperImport;
+        Scenes["reaction-transfer"] = ReactionTransfer; Scenes["connection-loads"] = ConnectionLoads; Scenes["connection-plates"] = ConnectionPlates; Scenes["connection-kinds"] = ConnectionKinds; Scenes["connection-angles"] = ConnectionAngles; Scenes["joist-section"] = JoistSection; Scenes["joist-check"] = JoistCheck; Scenes["floor-vibration"] = FloorVibration; Scenes["panel-fasteners"] = PanelFasteners; Scenes["stud-wall-brace"] = StudWallBrace; Scenes["timber-sls"] = TimberSls; Scenes["rhino-import"] = RhinoImport; Scenes["rhino-link"] = RhinoLink; Scenes["results"] = ResultsScene; Scenes["gh-axisvm"] = GrasshopperImport;
     }
 
     /// <summary>A steel frame, bays in x and y, storeys of h: the lines by kind.</summary>
