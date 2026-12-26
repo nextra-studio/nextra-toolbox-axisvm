@@ -44,10 +44,11 @@ A small force sideways, up to about 5 % of the others, is left out for steel par
 - Both editions give different results. The window, the report and the assistant name the one that was used.
 - The second generation has service classes 1 to 4. Class 4 has the values of the old class 3, so class 3 of a model is taken as 4, and the window says so.
 - A single bolt or screw counts half in the second generation. Use two where you can.
+- A member that several fasteners pull towards its end is also checked for the wood around the whole group: row, block and plug shear by 11.5 of the second generation, and what is left of its section. The 2004 edition has block and plug shear for steel plates only, Annex A. The number of fasteners that counts in a row, n_ef, comes on top in both.
 - Splitting across the grain is strict near the end of a member. The gain for several rows above each other, k_con of (11.59), is left out, which is on the safe side. Fasteners that reach 0.7 of the depth from the loaded edge need no such check; the window gives the distance.
 - Where the list has no core diameter or steel strength of a screw, the second generation has general values. The window names what was assumed.
 - Splitting of the receiving member counts for one joint alone. Joists that hang on it close to each other, or a joint near its end, lower it: enter **To the next joint**, **Joints in the row** and **To its end**.
-- Some formulas could not be read with certainty in our copy of the second generation. Compare them with yours: mode c of (11.14) and the notch factor (8.79) are taken in their form of 2004, k_z (11.109) in that of DIN EN 1995-1-1/NA:2013, n_ef of nails (Table 11.10) as the smaller of two readings, compression at an angle by (8.19) for solid timber and glulam and by (8.20) for LVL. The report names them too.
+- Some formulas could not be read with certainty in our copy of the second generation. Compare them with yours: mode c of (11.14) and the notch factor (8.79) are taken in their form of 2004, k_z (11.109) as the smaller of the printed form and that of DIN EN 1995-1-1/NA:2013, n_ef of nails (Table 11.10) as the smaller of two readings, compression at an angle by (8.19) for solid timber and glulam and by (8.20) for LVL. The report names them too.
 - National choices of the second generation are not in the tool: it uses the recommended values.
 
 ## Good to know

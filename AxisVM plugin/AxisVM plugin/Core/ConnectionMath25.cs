@@ -73,16 +73,19 @@ namespace AxisVM_plugin.Core
         public static double GrainFactor(double eps) { return eps >= 30 - 1e-9 ? 1 : 0.3 + 0.7 * eps / 30; }
         /// <summary>Withdrawal strength of the thread, Table 11.2 (4) for softwood, k_mat 1. It works on pi d l_w.</summary>
         public static double ThreadStrength(double d, double rho, double eps) { return 8.2 * GrainFactor(eps) * Math.Pow(d, -0.33) * Math.Pow(rho / 350, eps > 5 ? 1.1 : 0.7); }
+        /// <summary>What a declared f_ax,k is multiplied by at an angle to the grain: 1 / (1.2 cos² + sin²) of 2004, and below 45° not more than 0.3 + 0.7 eps / 45 of the approvals.</summary>
+        public static double DeclaredFactor(double eps) { double k = DeclaredTurn(eps); return eps < 45 ? Math.Min(k, 0.3 + 0.7 * eps / 45) : k; }
+        public static double DeclaredTurn(double eps) { double e = Math.Max(30, eps) * Math.PI / 180; return GrainFactor(eps) / (1.2 * Math.Cos(e) * Math.Cos(e) + Math.Sin(e) * Math.Sin(e)); }
         /// <summary>Thread of one screw, N. A declared f_ax,k (at rhoA) keeps the rule of the approvals, f_ax d l; below 30° to the grain the smaller of both counts.</summary>
         public static double Withdrawal(double d, double inner, double lw, double rho, double eps, double fax, double rhoA)
         {
             bool rule = d >= 3.5 && d <= 22 && inner >= 0.55 * d && inner <= 0.76 * d; double table = Math.PI * d * lw * ThreadStrength(d, rho, eps); if (!(fax > 0)) { if (!rule) throw new ArgumentException("Table 11.2 is for screws of 3.5 to 22 mm with a core of 0.55 to 0.76 d. Give the declared f_ax of this screw."); return table; }
-            double e = Math.Max(30, eps) * Math.PI / 180, own = fax * d * lw * Math.Pow(rho / rhoA, 0.8) / (1.2 * Math.Cos(e) * Math.Cos(e) + Math.Sin(e) * Math.Sin(e)); return eps >= 30 - 1e-9 ? own : rule ? Math.Min(table, own * GrainFactor(eps)) : own * GrainFactor(eps);
+            double own = fax * d * lw * Math.Pow(rho / rhoA, 0.8) * DeclaredFactor(eps); return eps < 30 - 1e-9 && rule ? Math.Min(table, own) : own;
         }
         /// <summary>Withdrawal strength of a nail, Table 11.2 (1), (2), (13), (14); 0 below the smallest length.</summary>
         public static double NailStrength(bool smooth, double d, double lw, double rho) { double x = lw / d; return smooth ? 0.78 * Math.Pow(rho / 350, 2) * (x >= 12 ? 1 : x >= 8 ? x / 4 - 2 : 0) : 2 * Math.Pow(rho / 350, 1.25) * (x >= 8 ? 1 : x >= 6 ? x / 2 - 3 : 0); }
-        /// <summary>Head of a screw or washer in solid timber, glulam, Table 11.1 (1); wide face of LVL (2).</summary>
-        public static double HeadPull(double head, double rho, double fc90, bool lvl) { return lvl ? 15 * head * head * Math.Pow(rho / 350, 0.8) : head <= 72 ? 15 * Math.Exp(-head / 50) * head * head * Math.Pow(rho / 350, 0.8) : 2.4 * fc90 * head * head; }
+        /// <summary>Head of a screw or washer in solid timber, glulam, Table 11.1 (1); wide face of LVL (3). Above 72 mm the table jumps up, so (1) goes on where it is lower.</summary>
+        public static double HeadPull(double head, double rho, double fc90, bool lvl) { if (lvl) return Math.Min(NailHead(head, rho), 15 * head * head * Math.Pow(rho / 350, 0.8)); double small = 15 * Math.Exp(-head / 50) * head * head * Math.Pow(rho / 350, 0.8); return head <= 72 ? small : Math.Min(small, 2.4 * fc90 * head * head); }
         /// <summary>Head of a nail, Table 11.1 (3).</summary>
         public static double NailHead(double head, double rho) { return head * head * (rho >= 730 ? 70 - 0.8 * head : 70e-6 * rho * rho); }
         /// <summary>A screw pressed along its axis, (11.5) to (11.12): it buckles in the wood. Not clamped at its entrance.</summary>
