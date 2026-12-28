@@ -8,6 +8,11 @@ namespace AxisVM_plugin.Core
     internal sealed class MaterialRow { public string Name = ""; public double Rho, E, Ex, Ey; public bool Timber; public ETimberType Kind = ETimberType.ttOther; }
     internal sealed class SectionRow { public string Name = ""; public double Iy, Iz, A, Width, Depth; }
 
+    /// <summary>A domain: whether it lies level, its thickness and material.</summary>
+    internal sealed class SlabRow { public bool Level; public double T; public MaterialRow Material = new MaterialRow(); }
+    /// <summary>What one load case puts on the domains and ribs as distributed load. Left: kinds of load that are on a domain but cannot be given per m².</summary>
+    internal sealed class SlabLoads { public Dictionary<int, double> Down = new Dictionary<int, double>(); public HashSet<int> Own = new HashSet<int>(), RibOwn = new HashSet<int>(), Left = new HashSet<int>(); }
+
     /// <summary>Displacements or forces of every line for one load case, as AxisVM gives them in one go. Values of line i: First[i-1] ... First[i]-1.</summary>
     internal sealed class LineValues<T>
     {
@@ -97,10 +102,45 @@ namespace AxisVM_plugin.Core
             }
         }
 
+        private readonly Dictionary<int, SlabRow> slabs = new Dictionary<int, SlabRow>(); private Dictionary<int, SlabLoads> slabLoads;
+        public SlabRow SlabOf(int domain)
+        {
+            SlabRow r; if (slabs.TryGetValue(domain, out r)) return r; r = new SlabRow();
+            try
+            {
+                IAxisVMDomain d = model.Domains.Item[domain]; RSurfaceAttr a = new RSurfaceAttr(); d.GetSurfaceAttr(ref a); r.T = a.Thickness; r.Material = MaterialOf(a.MaterialId); double low = double.MaxValue, high = double.MinValue;
+                foreach (object o in d.ContourLines) { int l = Math.Abs(Convert.ToInt32(o)); if (!Has(l)) continue; low = Math.Min(low, Math.Min(Z[A[l]], Z[B[l]])); high = Math.Max(high, Math.Max(Z[A[l]], Z[B[l]])); } r.Level = high >= low && high - low < 0.05;
+            }
+            catch { }
+            return slabs[domain] = r;
+        }
+
+        /// <summary>The loads per m² on the domains, per load case, kN/m² downwards.</summary>
+        public SlabLoads LoadsOnSlabs(int loadCase)
+        {
+            if (slabLoads == null)
+            {
+                slabLoads = new Dictionary<int, SlabLoads>(); IAxisVMLoads all = model.Loads; int n = 0; try { n = all.Count; } catch { }
+                for (int i = 1; i <= n; i++) try
+                    {
+                        ELoadType t = all.get_LoadType(i); bool even = t == ELoadType.ltDomainDistributed || t == ELoadType.ltDomainConstant, own = t == ELoadType.ltDomainSelfWeight, rib = t == ELoadType.ltRibSelfWeight, other = t == ELoadType.ltDomainPolyArea || t == ELoadType.ltDomainLinear || t == ELoadType.ltDomainConcentrated || t == ELoadType.ltLoadDomainPolyLine || t == ELoadType.ltSurfaceDistributed || t == ELoadType.ltSurfaceSelfWeight;
+                        if (!even && !own && !rib && !other) continue; int c = all.get_LoadCaseId(i), e = all.get_ElementId(i); SlabLoads s; if (!slabLoads.TryGetValue(c, out s)) slabLoads[c] = s = new SlabLoads(); if (own) s.Own.Add(e); else if (rib) s.RibOwn.Add(e); else if (other) s.Left.Add(e); if (!even) continue;
+                        Array data; all.GetLoad(i, out data); byte[] raw = Copy<byte>(data); if (raw.Length < 40) { s.Left.Add(e); continue; }
+                        // case, domain, system (0 global), then qx, qy, qz; on a level domain the local z is upright as well
+                        double q; s.Down.TryGetValue(e, out q); s.Down[e] = q - BitConverter.ToDouble(raw, 32) * (raw[8] == 0 ? 1 : Up(e));
+                    }
+                    catch { }
+            }
+            SlabLoads r; return slabLoads.TryGetValue(loadCase, out r) ? r : new SlabLoads();
+        }
+        private double Up(int domain) { try { RMatrix3x3 m = new RMatrix3x3(); model.Domains.Item[domain].GetTrMatrix(ref m); return m.e33 < 0 ? -1 : 1; } catch { return 1; } }
+
+        /// <summary>True when the model holds results of the linear static analysis. Without them AxisVM breaks off in its bulk call.</summary>
+        public bool Analysed { get { try { return model.Results.get_ResultCaseCount(EAnalysisType.atLinearStatic) > 0; } catch { return false; } } }
         /// <summary>Global displacements of every line from the linear analysis; null when the case has none. Ask for all cases before going parallel.</summary>
         public LineValues<RDisplacementValues> Moves(int loadCase)
         {
-            LineValues<RDisplacementValues> r; if (moves.TryGetValue(loadCase, out r)) return r;
+            LineValues<RDisplacementValues> r; if (moves.TryGetValue(loadCase, out r)) return r; if (!Analysed) return null;
             try
             {
                 IAxisVMDisplacements d = model.Results.Displacements; d.DisplacementSystem = EDisplacementSystem.dsGlobal; Array n, v, x;

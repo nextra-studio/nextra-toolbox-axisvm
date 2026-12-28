@@ -119,6 +119,25 @@ namespace AxisVM_plugin.Core
         [Description("Typed kN/m² below")] Typed
     }
 
+    public enum FieldSource
+    {
+        [Description("From the model: joists, spacing and floor width")] Model,
+        [Description("Custom: typed below")] Typed
+    }
+
+    public enum ValueSet
+    {
+        [Description("Values of the standard")] Standard,
+        [Description("Custom: show and change every value")] Custom
+    }
+
+    public enum SupportSource
+    {
+        [Description("Rigid: no movement of main beams")] Rigid,
+        [Description("Main beams of the model move too")] Model,
+        [Description("Custom: typed below")] Typed
+    }
+
     public enum SpanChoice
     {
         [Description("Each span on its own (continuous: auto per §9.3.2.1)")] EachSpan,
@@ -224,6 +243,10 @@ namespace AxisVM_plugin.Core
         [Description("Whole beam mode: also split where a non-parallel beam or rib connects (e.g. joists running over a supporting beam). Switch off when checking a girder that carries joists framing into it: those joists load it, they do not support it.")]
         public bool SplitAtBeams { get; set; }
 
+        [Category("Spans"), DisplayName("Leave out upright members")]
+        [Description("Posts and studs have no deflection limit of a floor or roof. No: they are checked for their sideways deflection.")]
+        public bool SkipUpright { get; set; }
+
         [Category("Spans"), DisplayName("Cantilever reference"), TypeConverter(typeof(DescriptionEnumConverter))]
         [Description("Root displacement: tip minus root, includes the rotation of the back span (conservative, default). Root tangent: also removes the root rotation, so only the cantilever's own bending counts.")]
         public CantileverReference CantileverRef { get; set; }
@@ -241,6 +264,7 @@ namespace AxisVM_plugin.Core
             Direction = DeflectionDirection.Perpendicular;
             SplitAtColumns = true;
             SplitAtBeams = true;
+            SkipUpright = true;
             CombinationCap = 2000;
         }
     }
@@ -284,6 +308,15 @@ namespace AxisVM_plugin.Core
 
         [Browsable(false)] public List<LimitRow> Rows { get; set; }
 
+        /// <summary>Which settings the window shows: only those that count with the present choices.</summary>
+        public bool Shows(string name)
+        {
+            switch (name)
+            {
+                case "CreepShareG": case "CreepShareQ": return CreepModel == CreepModel.Custom; case "KdefCustom": return KdefSource == KdefSource.Custom; case "ServiceClass": return KdefSource != KdefSource.Custom; default: return true;
+            }
+        }
+
         public GroupSettings()
         {
             CreepModel = CreepModel.Ec5;
@@ -294,6 +327,19 @@ namespace AxisVM_plugin.Core
             KdefCustom = 0.6;
             CantileverFactor = 2.0;
             Rows = new List<LimitRow>();
+        }
+    }
+
+    /// <summary>A settings object as the property list shows it: without the values that do not count now.</summary>
+    internal sealed class ShownSettings : CustomTypeDescriptor
+    {
+        private readonly object of; private readonly Func<string, bool> shows;
+        public ShownSettings(object of, Func<string, bool> shows) : base(TypeDescriptor.GetProvider(of).GetTypeDescriptor(of)) { this.of = of; this.shows = shows; }
+        public override object GetPropertyOwner(PropertyDescriptor pd) { return of; }
+        public override PropertyDescriptorCollection GetProperties() { return GetProperties(null); }
+        public override PropertyDescriptorCollection GetProperties(Attribute[] attributes)
+        {
+            return new PropertyDescriptorCollection(TypeDescriptor.GetProperties(of, attributes, true).Cast<PropertyDescriptor>().Where(p => shows(p.Name)).ToArray());
         }
     }
 
@@ -311,37 +357,45 @@ namespace AxisVM_plugin.Core
         [Description("Each span: the joist's own span (two spans in a member: double span floor; more: single span on the largest span, 9.3.2.1(3)). Largest: one span for all floor members (conservative).")]
         public SpanChoice SpanChoice { get; set; }
 
-        [Category("2 Default floor field (members without own values)"), DisplayName("Floor width b [m]")]
+        [Category("2 Floor"), DisplayName("Joists and floor width"), TypeConverter(typeof(DescriptionEnumConverter))]
+        [Description("From the model: from the middle of each beam the tool looks sideways to the closest parallel beam. One side found: that distance is the floor width of the beam; both sides: their average. Beams closer than 1.25 m side by side are joists: that distance is then their spacing, and the floor width goes over the whole row. The table above shows what was found and takes other values per beam.")]
+        public FieldSource FieldFrom { get; set; }
+
+        [Category("2 Floor"), DisplayName("Floor width b [m]")]
         [Description("Width of the floor perpendicular to the span (distance between edge supports along the joists' row).")]
         public double Width { get; set; }
 
-        [Category("2 Default floor field (members without own values)"), DisplayName("Joist spacing s [m]"), TypeConverter(typeof(SpacingChoices))]
+        [Category("2 Floor"), DisplayName("Joist spacing s [m]"), TypeConverter(typeof(SpacingChoices))]
         [Description("(EI)_L = E_mean·I_joist / s. For slab floors (CLT) analysed as 1 m strips, use s = strip width.")]
         public double Spacing { get; set; }
 
-        [Category("2 Default floor field (members without own values)"), DisplayName("(EI)_T / (EI)_b transverse [Nm²/m]")]
+        [Category("2 Floor"), DisplayName("(EI)_T / (EI)_b transverse [Nm²/m]")]
         [Description("Bending stiffness perpendicular to the joists per metre (deck, battens), (EI)_b of EC5:2004 and (EI)_T of 2025. Apparent stiffness, 9.3.1.3.")]
         public double EiTransverse { get; set; }
 
-        [Category("2 Default floor field (members without own values)"), DisplayName("Extra (EI)_L of the deck [Nm²/m]")]
+        [Category("2 Floor"), DisplayName("Extra (EI)_L of the deck [Nm²/m]")]
         [Description("Optional stiffness along the span added to E·I/s, e.g. screed or floating floor (no composite action, 9.3.1.3(4)).")]
         public double EiDeckLongitudinal { get; set; }
 
-        [Category("3 Default mass (members without own values)"), DisplayName("Mass from"), TypeConverter(typeof(DescriptionEnumConverter))]
+        [Category("3 Mass"), DisplayName("Mass from"), TypeConverter(typeof(DescriptionEnumConverter))]
         [Description("Load cases: what each beam carries in the linear results, times the share of the load case, over the length and the spacing of the joists. Dead load 100 %, live load of floors 10 % (9.3.1.2), roofs, snow and wind 0 %. Typed: the values below.")]
         public MassSource MassFrom { get; set; }
 
-        [Category("3 Default mass (members without own values)"), DisplayName("Permanent load incl. self-weight [kN/m²]"), TypeConverter(typeof(LoadChoices))]
+        [Category("3 Mass"), DisplayName("Permanent load incl. self-weight [kN/m²]"), TypeConverter(typeof(LoadChoices))]
         [Description("Only when the mass is typed. Floor self-weight, finishes, supported elements and partitions (9.3.1.2).")]
         public double PermanentLoad { get; set; }
 
-        [Category("3 Default mass (members without own values)"), DisplayName("Imposed load q_k [kN/m²]"), TypeConverter(typeof(LoadChoices))]
+        [Category("3 Mass"), DisplayName("Imposed load q_k [kN/m²]"), TypeConverter(typeof(LoadChoices))]
         [Description("Only when the mass is typed. Characteristic imposed load. 2025: 10 % is added to the mass (9.3.1.2). EC5:2004: not used (7.3.3(3), unloaded floor).")]
         public double ImposedLoad { get; set; }
 
-        [Category("3 Default mass (members without own values)"), DisplayName("Mass override [kg/m²]")]
+        [Category("3 Mass"), DisplayName("Mass override [kg/m²]")]
         [Description("0 = from the loads above (·1000/9.81). Any other value is used as the floor mass m.")]
         public double MassOverride { get; set; }
+
+        [Category("4 Frequency"), DisplayName("Supports of the floor"), TypeConverter(typeof(DescriptionEnumConverter))]
+        [Description("Rigid: the check takes beams, walls and columns below as if they do not move. That is on the unsafe side where the supports are soft. Main beams of the model: a checked beam at the end of the joists lowers f1 by (9.16) and adds to the deflection under 1 kN by (9.20). Custom: type the values of the supporting beams.")]
+        public SupportSource Supports { get; set; }
 
         [Category("4 Frequency"), DisplayName("f1 source"), TypeConverter(typeof(DescriptionEnumConverter))]
         public F1Source F1Source { get; set; }
@@ -385,6 +439,10 @@ namespace AxisVM_plugin.Core
 
         [Category("5 EC5:2004"), DisplayName("b custom")]
         public double BCustom { get; set; }
+
+        [Category("6 EN 1995-1-1:2025"), DisplayName("Values of the method"), TypeConverter(typeof(DescriptionEnumConverter))]
+        [Description("Standard: k_red, μ_res, F_dyn, modal mass and Table 9.1 as in the standard. Custom: shows them all, to change them.")]
+        public ValueSet Values { get; set; }
 
         [Category("6 EN 1995-1-1:2025"), DisplayName("Target performance level")]
         [Description("Table 9.1 level agreed with the client. The result also shows the best level the floor achieves.")]
@@ -516,6 +574,52 @@ namespace AxisVM_plugin.Core
             F1Min = t.F1Min;
         }
 
+        /// <summary>The same in one or two sentences, where there is little room.</summary>
+        public string ShortLimits() { return Method == VibrationMethod.En1995_2025 && Supports != SupportSource.Rigid ? "Only the supporting beams " + (Supports == SupportSource.Model ? "of the model" : "typed in the settings") + " move; other supports are rigid." : "Supports are taken as rigid: movement of main beams and other soft supports is not in it. For that use the tool Floor vibration."; }
+
+        /// <summary>What the vibration check leaves out; stands beside its results everywhere.</summary>
+        public string Limits()
+        {
+            bool moves = Method == VibrationMethod.En1995_2025 && Supports != SupportSource.Rigid;
+            return (moves ? "Limits of this check: only the supporting beams " + (Supports == SupportSource.Model ? "found in the model" : "typed in the settings") + " move, by (9.16) and (9.20). All other supports are taken as rigid."
+                : "Limits of this check: the supports are taken as rigid. Vibration of main beams, soft supports and connections that give way are not in it. If a floor rests on a main beam or another soft support, its real frequency is lower and it moves more than shown here: check it with the tool Floor vibration, which uses the modes of the whole model.")
+                + " Each span is checked by the formulas of the standard, not by a dynamic analysis of the building.";
+        }
+
+        /// <summary>Which settings the window shows: only those that count with the present choices.</summary>
+        public bool Shows(string name)
+        {
+            if (name == "Method") return true; if (Method == VibrationMethod.Off) return false; bool late = Method == VibrationMethod.En1995_2025, typed = MassFrom == MassSource.Typed;
+            switch (name)
+            {
+                case "Width": case "Spacing": case "EiDeckLongitudinal": case "EiTransverse": return FieldFrom == FieldSource.Typed;
+                case "PermanentLoad": case "MassOverride": return typed; case "ImposedLoad": return typed && late;
+                case "VibrationCase": return F1Source == F1Source.AxisVMVibration; case "WsysLoadCase": return F1Source == F1Source.WsysLoadCase; case "F1Custom": return F1Source == F1Source.Custom;
+                case "Boundary": case "KDistCustom": case "KAmp": case "ALimMode": case "BMode": return !late; case "ALimCustom": return !late && ALimMode == ALimMode.Custom; case "BCustom": return !late && BMode == BMode.Custom;
+                case "Supports": case "Values": case "TargetLevel": case "Table92": case "FloorType": case "WalkingFrequency": case "MultiFamily": return late;
+                case "F1Beam1": case "F1Beam2": case "WBeam1": case "WBeam2": return late && Supports == SupportSource.Typed;
+                case "TwoWay": case "ModalMass": case "EiStiffener": case "KRed": case "MuRes": case "FDyn": case "WLimMax": case "VRmsLim": case "ARmsLim": case "F1Min": return late && Values == ValueSet.Custom;
+                default: return true;
+            }
+        }
+
+        /// <summary>The settings that count: hidden ones go back to the standard, so nothing out of sight changes a result.</summary>
+        public VibrationSettings InUse()
+        {
+            VibrationSettings r = (VibrationSettings)MemberwiseClone(), d = new VibrationSettings();
+            if (Values == ValueSet.Standard) { r.TwoWay = d.TwoWay; r.ModalMass = d.ModalMass; r.EiStiffener = d.EiStiffener; r.KRed = d.KRed; r.MuRes = d.MuRes; r.FDyn = d.FDyn; r.WLimMax = d.WLimMax; r.VRmsLim = d.VRmsLim; r.ARmsLim = d.ARmsLim; r.F1Min = d.F1Min; }
+            if (Supports != SupportSource.Typed) r.F1Beam1 = r.F1Beam2 = r.WBeam1 = r.WBeam2 = 0; if (FieldFrom == FieldSource.Model) { r.EiDeckLongitudinal = 0; r.EiTransverse = d.EiTransverse; r.Spacing = d.Spacing; r.Width = d.Width; } if (MassFrom != MassSource.Typed) r.MassOverride = 0; return r;
+        }
+
+        /// <summary>Settings from before 1.6: what was typed goes on to count.</summary>
+        internal void Older(bool field, bool values, bool supports)
+        {
+            VibrationSettings d = new VibrationSettings();
+            if (!values && (TwoWay != d.TwoWay || ModalMass != d.ModalMass || EiStiffener != d.EiStiffener || KRed != d.KRed || MuRes != d.MuRes || FDyn != d.FDyn || WLimMax != d.WLimMax || VRmsLim != d.VRmsLim || ARmsLim != d.ARmsLim || F1Min != d.F1Min)) Values = ValueSet.Custom;
+            if (!supports && (F1Beam1 > 0 || F1Beam2 > 0 || WBeam1 > 0 || WBeam2 > 0)) Supports = SupportSource.Typed;
+            if (!field && (Width != d.Width || Spacing != d.Spacing || EiTransverse != d.EiTransverse || EiDeckLongitudinal != 0)) FieldFrom = FieldSource.Typed;
+        }
+
         /// <summary>Table 9.1 from the editable strings; bad entries keep the default.</summary>
         public TimberSlsMath.Table91 BuildTable()
         {
@@ -552,7 +656,7 @@ namespace AxisVM_plugin.Core
         public ColourScale Scale = ColourScale.Gradient;
         public double LineWidth = 5;      // px in the window; AxisVM pen width = half of it
         public double LabelSize = 9;      // pt in the window; AxisVM text height scales with it
-        public double LegendMax = 1.5;    // top of the gradient legend (UC)
+        public double LegendMax = 1.0;    // top of the scale (UC); what is over 1.0 has its own colour
         public bool Labels = true;
     }
 
@@ -565,10 +669,12 @@ namespace AxisVM_plugin.Core
         public int Line;
         public double Width = double.NaN, Spacing = double.NaN, EiT = double.NaN, EiDeckL = double.NaN;
         public double PermanentLoad = double.NaN, ImposedLoad = double.NaN, Mass = double.NaN;
+        /// <summary>Joist floor or not; Auto: as found in the model.</summary>
+        public FloorRole Role = FloorRole.Auto;
 
         public bool IsEmpty
         {
-            get { return new[] { Width, Spacing, EiT, EiDeckL, PermanentLoad, ImposedLoad, Mass }.All(double.IsNaN); }
+            get { return Role == FloorRole.Auto && new[] { Width, Spacing, EiT, EiDeckL, PermanentLoad, ImposedLoad, Mass }.All(double.IsNaN); }
         }
 
         public static double Or(double v, double fallback) { return double.IsNaN(v) ? fallback : v; }
@@ -700,7 +806,7 @@ namespace AxisVM_plugin.Core
             o.Set("vibration", Props(Vibration));
             o.Set("loadSource", JsonValue.Str(LoadSource.ToString()));
             o.Set("display", JsonValue.Obj().Set("scale", JsonValue.Str(Display.Scale.ToString())).Set("lineWidth", JsonValue.Num(Display.LineWidth))
-                .Set("labelSize", JsonValue.Num(Display.LabelSize)).Set("legendMax", JsonValue.Num(Display.LegendMax))
+                .Set("labelSize", JsonValue.Num(Display.LabelSize)).Set("scaleTop", JsonValue.Num(Display.LegendMax))
                 .Set("labels", JsonValue.Bool(Display.Labels)));
             return o;
         }
@@ -713,6 +819,7 @@ namespace AxisVM_plugin.Core
             Fill(Vibration, G(o, "vibration"));
             // settings from before the shares: a load that was typed goes on to count
             JsonValue vib = G(o, "vibration"); if (vib.Type == JsonValue.JsonType.Object && G(vib, "MassFrom").Type != JsonValue.JsonType.String && (Vibration.PermanentLoad != 0.5 || Vibration.ImposedLoad != 1.75 || Vibration.MassOverride > 0)) Vibration.MassFrom = MassSource.Typed;
+            Vibration.Older(G(vib, "FieldFrom").Type == JsonValue.JsonType.String, G(vib, "Values").Type == JsonValue.JsonType.String, G(vib, "Supports").Type == JsonValue.JsonType.String);
             LoadSource ls;
             if (Enum.TryParse(G(o, "loadSource").AsString(""), out ls)) LoadSource = ls;
             JsonValue d = G(o, "display");
@@ -720,7 +827,7 @@ namespace AxisVM_plugin.Core
             if (Enum.TryParse(G(d, "scale").AsString(""), out cs)) Display.Scale = cs;
             Display.LineWidth = Math.Max(1, Math.Min(20, G(d, "lineWidth").AsDouble(Display.LineWidth)));
             Display.LabelSize = Math.Max(5, Math.Min(30, G(d, "labelSize").AsDouble(Display.LabelSize)));
-            Display.LegendMax = Math.Max(1.0, Math.Min(5, G(d, "legendMax").AsDouble(Display.LegendMax)));
+            Display.LegendMax = Math.Max(1.0, Math.Min(5, G(d, "scaleTop").AsDouble(Display.LegendMax)));
             if (G(d, "labels").Type == JsonValue.JsonType.Bool) Display.Labels = G(d, "labels").BoolValue;
         }
 
@@ -746,7 +853,7 @@ namespace AxisVM_plugin.Core
             {
                 JsonValue j = JsonValue.Obj().Set("line", JsonValue.Num(v.Line));
                 Action<string, double> put = (k, x) => { if (!double.IsNaN(x)) j.Set(k, JsonValue.Num(x)); };
-                put("b", v.Width); put("s", v.Spacing); put("eiT", v.EiT); put("eiDeckL", v.EiDeckL); put("g", v.PermanentLoad); put("q", v.ImposedLoad); put("m", v.Mass);
+                put("b", v.Width); put("s", v.Spacing); put("eiT", v.EiT); put("eiDeckL", v.EiDeckL); put("g", v.PermanentLoad); put("q", v.ImposedLoad); put("m", v.Mass); if (v.Role != FloorRole.Auto) j.Set("role", JsonValue.Str(v.Role.ToString()));
                 vibs.Add(j);
             }
             o.Set("floorLines", fl).Set("roofLines", rl).Set("cases", cs).Set("combinations", sc).Set("lineTypes", types).Set("vibration", vibs).Set("boards", DeckJson(Deck));
@@ -786,6 +893,7 @@ namespace AxisVM_plugin.Core
                     EiT = G(j, "eiT").AsDouble(double.NaN), EiDeckL = G(j, "eiDeckL").AsDouble(double.NaN), PermanentLoad = G(j, "g").AsDouble(double.NaN),
                     ImposedLoad = G(j, "q").AsDouble(double.NaN), Mass = G(j, "m").AsDouble(double.NaN)
                 };
+                FloorRole role; if (Enum.TryParse(G(j, "role").AsString(""), out role)) v.Role = role;
                 if (v.Line > 0 && !v.IsEmpty) VibOverrides[v.Line] = v;
             }
             LineTypes.Clear();

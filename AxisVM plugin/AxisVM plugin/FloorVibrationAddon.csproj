@@ -77,6 +77,9 @@
     <Compile Include="Functions\SectionModifierFunction.cs" />
     <Compile Include="UI\GridTools.cs" />
     <Compile Include="UI\TimberSlsForm.cs" />
+    <Compile Include="UI\LiveTable.cs" />
+    <Compile Include="UI\SlsVibrationView.cs" />
+    <Compile Include="..\..\Shared\Report\CalcView.cs"><Link>Report\CalcView.cs</Link></Compile>
     <Compile Include="UI\TimberSlsViews.cs" />
     <Compile Include="UI\SectionModifierForm.cs" />
     <Compile Include="Core\LiveResults.cs" />
@@ -84,6 +87,7 @@
     <Compile Include="..\..\Shared\Report\ReportPaper.cs"><Link>Report\ReportPaper.cs</Link></Compile>
     <Compile Include="..\..\Shared\Report\ReportForm.cs"><Link>Report\ReportForm.cs</Link></Compile>
     <Compile Include="Core\ModelTable.cs" />
+    <Compile Include="Core\JoistField.cs" />
     <Compile Include="Core\ModelScene.cs" />
     <Compile Include="..\..\Shared\Ui\Kit.cs"><Link>UI\Kit.cs</Link></Compile>
     <Compile Include="..\..\Shared\Ui\View3D.cs"><Link>UI\View3D.cs</Link></Compile>

@@ -153,7 +153,7 @@ internal static class TimberSlsCaseChecks
                 ExpectTrue(c.Id, "checked as", !r.Span.Cantilever, r.Reference);
                 // EC5:2004 vibration on the same beam
                 st.Vibration.Method = VibrationMethod.Ec5_2004;
-                st.Vibration.Spacing = 0.6; st.Vibration.Width = 4; st.Vibration.EiTransverse = 1500; st.Vibration.MassFrom = MassSource.Typed; st.Vibration.PermanentLoad = 0.5; st.Vibration.Damping = 0.01;
+                st.Vibration.FieldFrom = FieldSource.Typed; st.Vibration.Spacing = 0.6; st.Vibration.Width = 4; st.Vibration.EiTransverse = 1500; st.Vibration.MassFrom = MassSource.Typed; st.Vibration.PermanentLoad = 0.5; st.Vibration.Damping = 0.01;
                 SpanResult v = Span(backend.Run(st, lcs), c.MainLine);
                 double eiL = EI / 0.6, mass = 0.5 * 1000 / 9.81;
                 double f1 = Math.PI / (2 * 16) * Math.Sqrt(eiL / mass);
@@ -319,12 +319,7 @@ internal static class TimberSlsCaseChecks
         typeof(TimberSlsForm).GetMethod("RunCheck", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(form, null);
         if (selectLine > 0)
         {
-            DataGridView grid = (DataGridView)typeof(TimberSlsForm).GetField("resultGrid", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form);
-            foreach (DataGridViewRow row in grid.Rows)
-            {
-                SpanResult r = row.Tag as SpanResult;
-                if (r != null && r.Span.Lines.Contains(selectLine)) { grid.ClearSelection(); row.Selected = true; break; }
-            }
+            ExpectTrue("window", "choose line " + selectLine, form.Pick(selectLine), form.Pick(selectLine).ToString());
         }
         return form;
     }
@@ -540,7 +535,7 @@ internal static class TimberSlsCaseChecks
     private static void Vib2025(TimberSlsSettings s)
     {
         s.Vibration.Method = VibrationMethod.En1995_2025;
-        s.Vibration.Spacing = 0.6; s.Vibration.Width = 4; s.Vibration.EiTransverse = 1500;
+        s.Vibration.FieldFrom = FieldSource.Typed; s.Vibration.Spacing = 0.6; s.Vibration.Width = 4; s.Vibration.EiTransverse = 1500;
         s.Vibration.MassFrom = MassSource.Typed; s.Vibration.PermanentLoad = 0.5; s.Vibration.ImposedLoad = 1.75;
         s.Vibration.FloorType = FloorType.Joisted;
     }

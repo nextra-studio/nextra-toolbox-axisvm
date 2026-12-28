@@ -1,5 +1,5 @@
 // The 3D view of the Nextra windows: solid members, plates, arrows, hinge rings, values and a colour scale.
-// Drag = turn, Shift or middle drag = move, wheel = zoom, double click = everything in view. WPF inside WinForms, C# 5.
+// Drag = turn, Shift or middle drag = move, wheel = zoom, double click = everything in view, Ctrl + click = one more member. WPF inside WinForms, C# 5.
 // A window fills a Scene3 (metres, z up) and gives it to the view; nothing in here knows AxisVM or Rhino.
 using System;
 using System.Collections.Generic;
@@ -25,6 +25,7 @@ namespace Nextra.Ui
         public double[] Values;                          // one per point: coloured by the scale instead of Colour
         public string Tip;                               // shown when the pointer is on it
         public bool Context;                             // the rest of the model: thin and grey, not used to fit the view
+        public double Least;                             // m: drawn at least this thick, to stand in front of another member in the same place
         public bool Round;                               // a bolt or screw: Width is its diameter
         public Bar3() { }
         public Bar3(int id, Point3D a, Point3D b) { Id = id; Path.Add(a); Path.Add(b); }
@@ -51,6 +52,7 @@ namespace Nextra.Ui
         public string ScaleTitle;                        // title of the colour scale when bars carry values
         public double ScaleMin, ScaleMax;
         public double Limit = double.NaN;                // marked on the scale
+        public Color? Over; public string OverName = ""; // colour for values above ScaleMax, shown above the scale
         public Func<double, Color> Paint;                // colour of a value; without it blue to red
         /// <summary>The colour of a value on this scene's scale.</summary>
         public Color At(double v)
@@ -68,7 +70,8 @@ namespace Nextra.Ui
         private readonly Viewport3D viewport = new Viewport3D { ClipToBounds = true };
         private readonly Canvas under = new Canvas { IsHitTestVisible = false }, over = new Canvas { IsHitTestVisible = false };
         private readonly PerspectiveCamera camera = new PerspectiveCamera { FieldOfView = 32 };
-        private readonly ModelVisual3D solid = new ModelVisual3D(), lights = new ModelVisual3D();
+        private readonly ModelVisual3D solid = new ModelVisual3D(), chosen = new ModelVisual3D(), lights = new ModelVisual3D();
+        private readonly System.Windows.Threading.DispatcherTimer rest = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) }; private Point pointer;
         private readonly Border tip; private readonly TextBlock tipText = new TextBlock { FontSize = 12 };
         private readonly int logicalHeight;
         private Scene3 scene = new Scene3();
@@ -80,8 +83,23 @@ namespace Nextra.Ui
 
         /// <summary>A member was clicked.</summary>
         public event Action<int> Picked;
-        public int Selected { get { return selected; } set { if (selected == value) return; selected = value; Build(); } }
-        private int selected = -1;
+        /// <summary>True while Picked runs when Ctrl was held: the member comes to the others.</summary>
+        public bool Adding { get; private set; }
+        public int Selected { get { return selected.Count == 1 ? one : -1; } set { if (selected.Count == 1 && one == value) return; Mark(value == -1 ? new int[0] : new[] { value }); } }
+        private readonly HashSet<int> selected = new HashSet<int>(); private int one = -1;
+        /// <summary>Marks members without building the scene again, so it stays quick with thousands of them.</summary>
+        public void Mark(IEnumerable<int> ids)
+        {
+            bool faces = scene.Faces.Exists(f => selected.Contains(f.Id)); selected.Clear(); foreach (int i in ids) { selected.Add(i); one = i; } if (faces || scene.Faces.Exists(f => selected.Contains(f.Id))) Build(); else Choose();
+        }
+        /// <summary>Draws signs, labels and scale again after a change of the scene's marks; the members stay as they are.</summary>
+        public void Again() { Overlay(); }
+        /// <summary>Turns to these members and leaves the rest of the scene around them.</summary>
+        public void ZoomTo(ICollection<int> ids)
+        {
+            Rect3D r = Rect3D.Empty; foreach (Bar3 b in scene.Bars) if (ids.Contains(b.Id)) foreach (Point3D p in b.Path) r.Union(p); if (r.IsEmpty) return;
+            target = new Point3D(r.X + r.SizeX / 2, r.Y + r.SizeY / 2, r.Z + r.SizeZ / 2); distance = Math.Max(1, Math.Sqrt(r.SizeX * r.SizeX + r.SizeY * r.SizeY + r.SizeZ * r.SizeZ)) / Math.Tan(camera.FieldOfView * Math.PI / 360) * 0.9; Moved = true; Place();
+        }
 
         public View3D(int logicalHeight)
         {
@@ -92,12 +110,12 @@ namespace Nextra.Ui
             g.Children.Add(new DirectionalLight(Color.FromRgb(0x7E, 0x7E, 0x7A), new Vector3D(-0.4, 0.7, -1)));
             g.Children.Add(new DirectionalLight(Color.FromRgb(0x2E, 0x30, 0x36), new Vector3D(0.9, -0.3, -0.1)));
             lights.Content = g;
-            viewport.Camera = camera; viewport.Children.Add(lights); viewport.Children.Add(solid);
+            viewport.Camera = camera; viewport.Children.Add(lights); viewport.Children.Add(solid); viewport.Children.Add(chosen); rest.Tick += delegate { rest.Stop(); Hover(pointer); };
             tip = new Border { Background = Brushes.White, BorderBrush = new SolidColorBrush(Color.FromRgb(0x6B, 0x7A, 0x8E)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 5, 8, 5), Child = tipText, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
             root.Children.Add(under); root.Children.Add(viewport); root.Children.Add(over); root.Children.Add(buttons = Views()); root.Children.Add(tip);
             System.Windows.Documents.TextElement.SetFontFamily(root, new FontFamily("Segoe UI"));
             root.MouseDown += OnDown; root.MouseMove += OnMove; root.MouseUp += OnUp; root.MouseWheel += OnWheel;
-            root.MouseLeave += delegate { tip.Visibility = Visibility.Collapsed; };
+            root.MouseLeave += delegate { rest.Stop(); tip.Visibility = Visibility.Collapsed; };
             root.SizeChanged += delegate { Fit(); };
             Child = root;
         }
@@ -138,7 +156,7 @@ namespace Nextra.Ui
         /// <summary>Shows a scene; keepView leaves the camera where the user put it.</summary>
         public void Show(Scene3 s, bool keepView)
         {
-            scene = s ?? new Scene3(); selected = -1;
+            scene = s ?? new Scene3(); selected.Clear(); one = -1;
             Build();
             if (!keepView) Fit(); else Place();
         }
@@ -238,13 +256,13 @@ namespace Nextra.Ui
             ((UIElement)s).ReleaseMouseCapture();
             if (drag || e.ChangedButton != MouseButton.Left) return;
             Bar3 b = Under(e.GetPosition(viewport));
-            if (b != null && !b.Context && Picked != null) Picked(b.Id);
+            if (b == null || b.Context || Picked == null) return; Adding = (Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0; try { Picked(b.Id); } finally { Adding = false; }
         }
         private void OnMove(object s, MouseEventArgs e)
         {
             Point p = e.GetPosition(viewport); Vector d = p - last;
             bool any = e.LeftButton == MouseButtonState.Pressed || e.RightButton == MouseButtonState.Pressed || e.MiddleButton == MouseButtonState.Pressed;
-            if (!any || !((UIElement)s).IsMouseCaptured) { Hover(p); return; }
+            if (!any || !((UIElement)s).IsMouseCaptured) { pointer = p; rest.Stop(); rest.Start(); return; }   // looks for the member when the pointer rests, not at every step
             if (!drag && d.Length < 3) return;
             drag = true; last = p; tip.Visibility = Visibility.Collapsed;
             if (e.MiddleButton == MouseButtonState.Pressed || (Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) != 0)
@@ -256,7 +274,7 @@ namespace Nextra.Ui
             else { yaw -= d.X * 0.4; pitch = Math.Max(-89.9, Math.Min(89.9, pitch + d.Y * 0.4)); } Moved = true;
             Place();
         }
-        private void OnWheel(object s, MouseWheelEventArgs e) { Moved = true; distance = Math.Max(size / 200, Math.Min(size * 50, distance * Math.Pow(0.88, e.Delta / 120.0))); Place(); e.Handled = true; }
+        private void OnWheel(object s, MouseWheelEventArgs e) { Moved = true; distance = Math.Max(size / 200, Math.Min(size * 50, distance * Math.Pow(0.88, e.Delta / 120.0))); Rethick(); Place(); e.Handled = true; }
 
         private Bar3 Under(Point p)
         {
@@ -290,7 +308,8 @@ namespace Nextra.Ui
             return br;
         }
 
-        private sealed class Batch { public MeshGeometry3D Mesh = new MeshGeometry3D(); public List<Bar3> Bars = new List<Bar3>(); public List<int> First = new List<int>(); }
+        private static MeshGeometry3D NewMesh() { return new MeshGeometry3D { Positions = new Point3DCollection(), Normals = new Vector3DCollection(), TextureCoordinates = new PointCollection(), TriangleIndices = new Int32Collection() }; }
+        private sealed class Batch { public MeshGeometry3D Mesh = NewMesh(); public List<Bar3> Bars = new List<Bar3>(); public List<int> First = new List<int>(); }
 
         private void Build()
         {
@@ -301,42 +320,46 @@ namespace Nextra.Ui
             foreach (Face3 f in scene.Faces) foreach (Point3D p in f.Corners) all.Union(p);
             size = all.IsEmpty ? 1 : Math.Max(0.1, Math.Sqrt(all.SizeX * all.SizeX + all.SizeY * all.SizeY + all.SizeZ * all.SizeZ));
 
-            Model3DGroup group = new Model3DGroup();
+            seen = Seen(); Model3DGroup group = new Model3DGroup();
             Dictionary<Color, Batch> plain = new Dictionary<Color, Batch>(); Batch scale = new Batch();
             foreach (Bar3 b in scene.Bars)
             {
                 if (b.Path.Count < 2) continue;
-                bool valued = b.Values != null && b.Values.Length == b.Path.Count && b.Id != selected;
-                Color c = b.Id == selected && !b.Context ? Scene3.Orange : b.Colour;
+                bool valued = b.Values != null && b.Values.Length == b.Path.Count;
+                Color c = b.Colour; double more = 0;
+                if (valued)
+                {
+                    // where members touch or cross, the higher value stands in front instead of flickering through; one value along the member: its exact colour, not the scale as a picture, which blurs when small
+                    double low = Lowest(b.Values), high = Highest(b.Values); more = Least(b) * 0.3 * Share(high); if (high - low < 1e-9 || scene.Over != null && low > scene.ScaleMax + 1e-9) { valued = false; c = Exact(high); }
+                }
                 Batch t = scale;
                 if (!valued && !plain.TryGetValue(c, out t)) plain[c] = t = new Batch();
                 t.Bars.Add(b); t.First.Add(t.Mesh.Positions.Count);
-                // a member of 100 mm in a 60 m model would be a hair: never thinner than 0.35 % of the model
-                double least = size * (b.Context ? 0.0015 : 0.0035);
-                AddBar(t.Mesh, b, Math.Max(b.Context ? 0 : b.Width, least), Math.Max(b.Context ? 0 : b.Depth, least), valued);
+                double least = Least(b);
+                AddBar(t.Mesh, b, Math.Max(b.Context ? 0 : Math.Max(b.Width, b.Least), least) + more, Math.Max(b.Context ? 0 : Math.Max(b.Depth, b.Least), least) + more, valued);
             }
             foreach (Face3 f in scene.Faces)
             {
                 if (f.Corners.Length < 3) continue;
                 Batch t = scale;
-                if (f.Id == selected && !plain.TryGetValue(Scene3.Orange, out t))
+                if (selected.Contains(f.Id) && !plain.TryGetValue(Scene3.Orange, out t))
                     plain[Scene3.Orange] = t = new Batch();
                 t.Bars.Add(new Bar3 { Id = f.Id, Tip = f.Tip }); t.First.Add(t.Mesh.Positions.Count);
-                Point3D[] c = f.Corners; int last = c.Length > 3 ? 3 : 2; bool own = f.Id == selected;
+                Point3D[] c = f.Corners; int last = c.Length > 3 ? 3 : 2; bool own = selected.Contains(f.Id);
                 Quad(t.Mesh, c[0], c[1], c[2], c[last], own ? 0 : Share(f.Values[0]), own ? 0 : Share(f.Values[1]));
                 if (own) continue;
                 PointCollection uv = t.Mesh.TextureCoordinates; int n = uv.Count;
-                uv[n - 2] = new Point(Share(f.Values[2]), 1); uv[n - 1] = new Point(Share(f.Values[last]), 1);
+                uv[n - 2] = new Point(Share(f.Values[2]), 0.5); uv[n - 1] = new Point(Share(f.Values[last]), 0.5);
             }
             foreach (KeyValuePair<Color, Batch> kv in plain) Register(group, kv.Value, new SolidColorBrush(kv.Key), true);
-            if (scale.Bars.Count > 0) Register(group, scale, RampBrush(new Point(0, 0), new Point(1, 0)), true);
+            if (scale.Bars.Count > 0) { Corners(scale.Mesh); Register(group, scale, ScaleBrush(), true); }
 
             double longest = 0; foreach (Arrow3 a in scene.Arrows) longest = Math.Max(longest, Math.Abs(a.Length));
             Dictionary<Color, MeshGeometry3D> arrows = new Dictionary<Color, MeshGeometry3D>();
             foreach (Arrow3 a in scene.Arrows)
             {
                 if (a.OnTop) continue;
-                MeshGeometry3D m; if (!arrows.TryGetValue(a.Colour, out m)) arrows[a.Colour] = m = new MeshGeometry3D();
+                MeshGeometry3D m; if (!arrows.TryGetValue(a.Colour, out m)) arrows[a.Colour] = m = NewMesh();
                 AddArrow(m, a, longest);
             }
             foreach (KeyValuePair<Color, MeshGeometry3D> kv in arrows) group.Children.Add(Model(kv.Value, new SolidColorBrush(kv.Key), true));
@@ -346,12 +369,46 @@ namespace Nextra.Ui
             foreach (Plate3 p in scene.Plates)
             {
                 Color c = Color.FromArgb(p.Alpha, p.Colour.R, p.Colour.G, p.Colour.B); MeshGeometry3D m;
-                if (!plates.TryGetValue(c, out m)) plates[c] = m = new MeshGeometry3D();
+                if (!plates.TryGetValue(c, out m)) plates[c] = m = NewMesh();
                 AddPlate(m, p);
             }
             foreach (KeyValuePair<Color, MeshGeometry3D> kv in plates) group.Children.Add(Model(kv.Value, new SolidColorBrush(kv.Key), false));
-            solid.Content = group;
+            solid.Content = group; last2 = null; Choose();
         }
+
+        /// <summary>A member of 100 mm in a 60 m model would be a hair: never thinner than 0.35 % of the model.</summary>
+        private double Least(Bar3 b) { return seen * (b.Context ? 0.0015 : 0.0035); }
+        /// <summary>What the picture shows across, m: the whole model, or less when zoomed in, so that near members get their own thickness and do not swallow each other.</summary>
+        private double seen = 1;
+        private double Seen() { return Math.Min(size, Math.Max(size / 60, distance * 0.6)); }
+        /// <summary>Draws the members again after zooming far enough, when some of them are drawn thicker than they are.</summary>
+        private void Rethick()
+        {
+            double s = Seen(); if (scene == null || s > seen / 1.35 && s < seen * 1.35 || scene.Faces.Count > 0 || scene.Bars.Count == 0 || scene.Bars.Count > 6000) return; Build();
+        }
+        private static double Lowest(double[] v) { double r = double.MaxValue; foreach (double x in v) r = Math.Min(r, x); return r; }
+        private static double Highest(double[] v) { double r = double.MinValue; foreach (double x in v) r = Math.Max(r, x); return r; }
+        /// <summary>The colour of one value in steps of a hundredth of the scale.</summary>
+        private Color Exact(double v)
+        {
+            double r = scene.ScaleMax - scene.ScaleMin; if (scene.Over != null && v > scene.ScaleMax + 1e-9) return scene.Over.Value; if (r <= 1e-12) return scene.At(scene.ScaleMin);
+            return scene.At(scene.ScaleMin + r * Math.Round(100 * Math.Max(0, Math.Min(1, (v - scene.ScaleMin) / r))) / 100);
+        }
+        /// <summary>A triangle without area over the whole picture of the scale: WPF stretches the picture over the part that is used.</summary>
+        private static void Corners(MeshGeometry3D m)
+        {
+            int i = m.Positions.Count; Point3D p = m.Positions[0]; for (int k = 0; k < 3; k++) { m.Positions.Add(p); m.Normals.Add(new Vector3D(0, 0, 1)); m.TriangleIndices.Add(i + k); }
+            m.TextureCoordinates.Add(new Point(0, 0)); m.TextureCoordinates.Add(new Point(1, 0)); m.TextureCoordinates.Add(new Point(1, 1));
+        }
+        /// <summary>The marked members, a little thicker around the others.</summary>
+        private void Choose()
+        {
+            if (selected.Count == 0) { chosen.Content = null; return; } Batch t = new Batch(); double more = seen * 0.0024;
+            foreach (Bar3 b in scene.Bars) { if (b.Context || b.Path.Count < 2 || !selected.Contains(b.Id)) continue; t.Bars.Add(b); t.First.Add(t.Mesh.Positions.Count); AddBar(t.Mesh, b, Math.Max(Math.Max(b.Width, b.Least), Least(b)) + more, Math.Max(Math.Max(b.Depth, b.Least), Least(b)) + more, false); }
+            if (last2 != null) { owner.Remove(last2); firstTriangle.Remove(last2); last2 = null; } if (t.Bars.Count == 0) { chosen.Content = null; return; }
+            Model3DGroup g = new Model3DGroup(); Register(g, t, new SolidColorBrush(Scene3.Orange), true); last2 = (GeometryModel3D)g.Children[0]; chosen.Content = g;
+        }
+        private GeometryModel3D last2;
 
         private void Register(Model3DGroup group, Batch t, Brush brush, bool gloss)
         {
@@ -359,12 +416,23 @@ namespace Nextra.Ui
         }
         private static GeometryModel3D Model(MeshGeometry3D mesh, Brush brush, bool lit)
         {
-            Material mat = new DiffuseMaterial(brush);
+            if (mesh.CanFreeze && !mesh.IsFrozen) mesh.Freeze(); if (brush.CanFreeze) brush.Freeze(); Material mat = new DiffuseMaterial(brush);
             if (!lit) { MaterialGroup g = new MaterialGroup(); g.Children.Add(mat); mat = g; }
             return new GeometryModel3D(mesh, mat) { BackMaterial = mat };
         }
 
-        private double Share(double v) { double r = scene.ScaleMax - scene.ScaleMin; return r <= 1e-12 ? 0.5 : Math.Max(0.002, Math.Min(0.998, (v - scene.ScaleMin) / r)); }
+        /// <summary>With a colour for too much, the scale fills the first 95 % of the brush and that colour the rest.</summary>
+        private const double Room = 0.95;
+        private double Share(double v)
+        {
+            double r = scene.ScaleMax - scene.ScaleMin; if (r <= 1e-12) return 0.5; double s = (v - scene.ScaleMin) / r; if (scene.Over == null) return Math.Max(0.002, Math.Min(0.998, s));
+            return s > 1 + 1e-9 ? 0.98 : Math.Max(0.002, Math.Min(0.999, s)) * Room;
+        }
+        private Brush ScaleBrush()
+        {
+            LinearGradientBrush b = RampBrush(new Point(0, 0), new Point(1, 0)); if (scene.Over == null) return b; GradientStopCollection s = new GradientStopCollection(); Color end = b.GradientStops[b.GradientStops.Count - 1].Color;
+            foreach (GradientStop g in b.GradientStops) s.Add(new GradientStop(g.Color, g.Offset * Room)); s.Add(new GradientStop(end, Room)); s.Add(new GradientStop(scene.Over.Value, Room + 0.0001)); s.Add(new GradientStop(scene.Over.Value, 1)); b.GradientStops = s; return b;
+        }
 
         private static void Quad(MeshGeometry3D m, Point3D a, Point3D b, Point3D c, Point3D d, double ua, double ub)
         {
@@ -372,7 +440,7 @@ namespace Nextra.Ui
             m.Positions.Add(a); m.Positions.Add(b); m.Positions.Add(c); m.Positions.Add(d);
             Vector3D n = Vector3D.CrossProduct(b - a, d - a); if (n.Length > 0) n.Normalize();
             for (int k = 0; k < 4; k++) m.Normals.Add(n);
-            m.TextureCoordinates.Add(new Point(ua, 0)); m.TextureCoordinates.Add(new Point(ub, 0)); m.TextureCoordinates.Add(new Point(ub, 1)); m.TextureCoordinates.Add(new Point(ua, 1));
+            m.TextureCoordinates.Add(new Point(ua, 0.5)); m.TextureCoordinates.Add(new Point(ub, 0.5)); m.TextureCoordinates.Add(new Point(ub, 0.5)); m.TextureCoordinates.Add(new Point(ua, 0.5));   // the same height everywhere: else the colours blur when the member is small
             foreach (int k in new[] { 0, 1, 2, 0, 2, 3 }) m.TriangleIndices.Add(i + k);
         }
 
@@ -584,10 +652,15 @@ namespace Nextra.Ui
         private void DrawScale(double w, double h)
         {
             if (string.IsNullOrEmpty(scene.ScaleTitle)) return;
-            const double top = 34, bar = 150;
+            double top = scene.Over != null ? 58 : 34; const double bar = 150;
             TextBlock t = Block(scene.ScaleTitle, 11.5, InkBrush); Canvas.SetLeft(t, 12); Canvas.SetTop(t, 10); over.Children.Add(t);
             Rectangle r = new Rectangle { Width = 12, Height = bar, RadiusX = 3, RadiusY = 3, Fill = RampBrush(new Point(0, bar), new Point(0, 0)) };
             Canvas.SetLeft(r, 12); Canvas.SetTop(r, top); over.Children.Add(r);
+            if (scene.Over != null)
+            {
+                Rectangle o = new Rectangle { Width = 12, Height = 14, RadiusX = 3, RadiusY = 3, Fill = new SolidColorBrush(scene.Over.Value) }; Canvas.SetLeft(o, 12); Canvas.SetTop(o, 34); over.Children.Add(o);
+                TextBlock n = Block(scene.OverName, 11, InkBrush); n.FontWeight = FontWeights.SemiBold; Canvas.SetLeft(n, 30); Canvas.SetTop(n, 33); over.Children.Add(n);
+            }
             for (int i = 0; i <= 5; i++)
             {
                 double v = scene.ScaleMin + (scene.ScaleMax - scene.ScaleMin) * i / 5;
@@ -595,7 +668,7 @@ namespace Nextra.Ui
             }
             if (!double.IsNaN(scene.Limit) && scene.Limit > scene.ScaleMin && scene.Limit < scene.ScaleMax)
             {
-                double y = top + bar * (1 - Share(scene.Limit));
+                double y = top + bar * (1 - (scene.Limit - scene.ScaleMin) / (scene.ScaleMax - scene.ScaleMin));
                 over.Children.Add(new Line { X1 = 8, X2 = 28, Y1 = y, Y2 = y, Stroke = InkBrush, StrokeThickness = 2 });
             }
         }

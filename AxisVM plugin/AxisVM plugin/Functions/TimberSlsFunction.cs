@@ -50,6 +50,13 @@ namespace AxisVM_plugin.Functions
         public ETimberType TimberType = ETimberType.ttOther;
         public bool IsTimber;
         public bool Rib;                       // on a surface that carries as well
+        public bool Upright, OnWall;           // a post; lies on a wall over its length
+        public int Carries;                    // beams that end on it between its ends
+        public int StartNode, EndNode;
+        /// <summary>The floor that belongs to it: joist or beam, width, spacing.</summary>
+        public FloorField Field = new FloorField();
+        /// <summary>One end is free: no span for a floor.</summary>
+        public bool Free { get { return FreeStart || FreeEnd; } }
 
         public Vec PointAt(double x) { return Length > 0 ? Start + (x / Length) * (End - Start) : Start; }
 
@@ -98,6 +105,10 @@ namespace AxisVM_plugin.Functions
         public DeckJoist DeckJoist;
         public SpanType Type;
         public string Reference = "";          // which reference governed
+        public double EiDeck;                  // extra (EI)_L of the floor, Nm²/m
+        /// <summary>Beam without joists: the checks of a whole floor do not count, 9.3.2.2(6).</summary>
+        public bool SingleBeam;
+        public string Support1 = "", Support2 = "";   // the beams that carry the joists
         public List<string> Candidates = new List<string>();
         public double Uc { get { return Error != null ? double.NaN : Math.Max(DeflUc, double.IsNaN(VibUc) ? 0 : VibUc); } }
 
@@ -201,6 +212,7 @@ namespace AxisVM_plugin.Functions
         public void Renew() { table = null; turns.Clear(); }
         /// <summary>Tells what a long run is doing.</summary>
         public Action<string> Progress;
+        public const string NoResults = "The model has no results. Run the linear static analysis in AxisVM, then the check again.";
         private void Tell(string what) { if (Progress != null) Progress(what); }
 
         public TimberSlsBackend(IAxisVMApplication app, IAxisVMModel model) { this.app = app; this.model = model; }
@@ -224,9 +236,9 @@ namespace AxisVM_plugin.Functions
         // ------------------------------------------------------------------
 
         /// <summary>Selected beam / rib lines, including every line of every selected member.</summary>
-        public virtual List<int> SelectedLines(out int skipped)
+        public virtual List<int> SelectedLines(out int skipped, bool renew = true)
         {
-            skipped = 0; Renew();
+            skipped = 0; if (renew) Renew();
             List<int> ids = new List<int>();
             HashSet<int> seen = new HashSet<int>();
             try
@@ -283,14 +295,16 @@ namespace AxisVM_plugin.Functions
             catch { return new[] { "-", "(not found)", "", "", "" }; }
         }
 
-        public void Select(IEnumerable<int> lineIds)
+        public virtual void Select(IEnumerable<int> lineIds)
         {
             try
             {
                 model.Nodes.SelectAll(ELongBoolean.lbFalse);
                 model.Lines.SelectAll(ELongBoolean.lbFalse);
                 model.Members.SelectAll(ELongBoolean.lbFalse);
-                foreach (int l in lineIds.Distinct()) model.Lines.set_Selected(l, ELongBoolean.lbTrue);
+                // a member is one call where its lines are twenty
+                HashSet<int> members = new HashSet<int>(); List<int> all = lineIds.Distinct().ToList(); foreach (int l in all) { int m = Table.Has(l) ? Table.Member[l] : 0; if (m > 0) members.Add(m); else model.Lines.set_Selected(l, ELongBoolean.lbTrue); }
+                foreach (int m in members) model.Members.set_Selected(m, ELongBoolean.lbTrue);
                 model.Refresh();
             }
             catch (Exception ex)
@@ -427,7 +441,7 @@ namespace AxisVM_plugin.Functions
         public List<SpanInfo> BuildSpans(IList<int> lineIds, string group, GeneralSettings gs, List<string> notes)
         {
             List<SpanInfo> spans = new List<SpanInfo>();
-            HashSet<int> set = new HashSet<int>(lineIds);
+            HashSet<int> set = new HashSet<int>(lineIds.Where(Table.Has));
             HashSet<int> supported = Table.Supported;
             Dictionary<int, List<int>> atNode = new Dictionary<int, List<int>>();   // node -> selected lines
             foreach (int l in set)
@@ -438,28 +452,26 @@ namespace AxisVM_plugin.Functions
                     list.Add(l);
                 }
 
-            // Two selected lines continue through a node when they are the only selected lines there and collinear
+            // A line goes on in the line straight ahead, whatever else ends at that node: a main beam is not cut by its joists
             // (AxisVM gives every line its own design member, so members do not decide this)
-            Func<int, int, int, bool> continues = (a, b, node) =>
+            Func<int, int, HashSet<int>, int> ahead = (a, node, taken) =>
             {
-                if (gs.SpanMode == SpanMode.EachLine) return false;
-                if (atNode[node].Count != 2) return false;
-                Vec da = (Node(Other(a, node)) - Node(node)).Unit, db = (Node(Other(b, node)) - Node(node)).Unit;
-                return da.Dot(db) < -0.9995;
+                if (gs.SpanMode == SpanMode.EachLine) return 0; Vec da = (Node(Other(a, node)) - Node(node)).Unit;
+                foreach (int b in atNode[node]) if (b != a && !taken.Contains(b) && da.Dot((Node(Other(b, node)) - Node(node)).Unit) < -0.9995) return b; return 0;
             };
 
             HashSet<int> used = new HashSet<int>();
-            int chainId = 0;
+            int chainId = 0, posts = 0, gone = 0, loose = 0; string looseNames = "";
             foreach (int start in lineIds)
             {
+                if (!Table.Has(start)) { gone++; continue; }
                 if (used.Contains(start)) continue;
                 // Walk back to one end of the chain
                 int first = start, firstNode = Ends(start)[0];
                 HashSet<int> guard = new HashSet<int> { start };
                 while (true)
                 {
-                    int nxt = atNode[firstNode].FirstOrDefault(x => x != first);
-                    if (nxt == 0 || guard.Contains(nxt) || !continues(first, nxt, firstNode)) break;
+                    int nxt = ahead(first, firstNode, guard); if (nxt == 0 || used.Contains(nxt)) break;
                     guard.Add(nxt);
                     firstNode = Other(nxt, firstNode);
                     first = nxt;
@@ -474,48 +486,54 @@ namespace AxisVM_plugin.Functions
                     used.Add(cur);
                     node = Other(cur, node);
                     chainNodes.Add(node);
-                    int nxt = atNode[node].FirstOrDefault(x => x != cur);
-                    if (nxt == 0 || used.Contains(nxt) || !continues(cur, nxt, node)) break;
+                    int nxt = ahead(cur, node, used); if (nxt == 0) break;
                     cur = nxt;
                 }
                 chainId++;
 
-                // Split nodes
-                Vec dir = (Node(chainNodes[chainNodes.Count - 1]) - Node(chainNodes[0])).Unit;
-                bool chainVertical = Math.Abs(dir.Z) > 0.985;
-                Func<int, bool> isSplit = n =>
+                Vec dir = (Node(chainNodes[chainNodes.Count - 1]) - Node(chainNodes[0])).Unit; bool upright = Math.Abs(dir.Z) > 0.985; HashSet<int> own = new HashSet<int>(chainLines);
+                if (upright && gs.SkipUpright) { posts++; chainId--; continue; }
+                int last = chainNodes.Count - 1; bool[] cut = new bool[last + 1], wall = new bool[last + 1]; int[] holds = new int[last + 1]; SectionRow mine = Table.SectionOf(Table.Section[chainLines[0]]); double stiff = mine.Iy * Table.MaterialOf(Table.Material[chainLines[0]]).E;
+                for (int i = 0; i <= last; i++)
                 {
-                    if (supported.Contains(n)) return true;
-                    foreach (int other in NodeLines(n))
+                    int n = chainNodes[i]; if (supported.Contains(n)) { cut[i] = true; continue; }
+                    foreach (int o in Table.LinesAt(n))
                     {
-                        if (chainLines.Contains(other)) continue;
-                        Vec od = (Node(Other(other, n)) - Node(n)).Unit;
-                        bool column = false;
-                        ELineType t = Table.Type[other]; bool bar = t == ELineType.ltBeam || t == ELineType.ltRib || t == ELineType.ltTruss;
-                        // AxisVM counts leaning members as columns by its own rule; upright and level ones need no question
-                        if (bar && Math.Abs(od.Z) > 0.2 && Math.Abs(od.Z) <= 0.985) try { column = model.Lines.Item[other].IsColumn == ELongBoolean.lbTrue; } catch { }
-                        if (!chainVertical && Math.Abs(od.Z) > 0.985) column = true;
-                        if (gs.SplitAtColumns && column && t != ELineType.ltSpring) return true;
-                        if (gs.SplitAtBeams && !column && (t == ELineType.ltBeam || t == ELineType.ltRib)) return true;
+                        if (own.Contains(o)) continue; ELineType t = Table.Type[o]; Vec od = (Node(Other(o, n)) - Node(n)).Unit; bool bar = t == ELineType.ltBeam || t == ELineType.ltRib || t == ELineType.ltTruss;
+                        if (upright) { if (bar && Math.Abs(od.Z) < 0.985 && gs.SplitAtBeams) cut[i] = true; continue; }
+                        // only what stands below a beam holds it; what stands on it is a load
+                        if (od.Z < -0.2 && bar) { if (gs.SplitAtColumns) cut[i] = true; continue; }
+                        if (od.Z < -0.985 && t != ELineType.ltSpring) { wall[i] = true; continue; }
+                        if (!bar || t == ELineType.ltTruss || od.Z > 0.2) continue;
+                        SectionRow c = Table.SectionOf(Table.Section[o]); double their = c.Iy * Table.MaterialOf(Table.Material[o]).E; bool through = Table.LinesAt(n).Any(x => x != o && !own.Contains(x) && Table.IsMember(x) && (Node(Other(x, n)) - Node(n)).Unit.Dot(od) < -0.9995);
+                        // two beams cross: the stiffer one carries. A beam that ends here is held by this one.
+                        if (through && their > 1.2 * stiff) { if (gs.SplitAtBeams) cut[i] = true; } else if (!through || stiff > 1.2 * their) { if (RunLength(o, n) > JoistField.MostSpacing + 0.05) holds[i]++; }
                     }
-                    return false;
-                };
-                Func<int, bool> isFree = n => !supported.Contains(n) && NodeLines(n).All(x => chainLines.Contains(x));
+                }
+                // a wall below one place is a support there; a wall below many places in a row is a wall under the beam
+                bool[] along = new bool[last + 1];
+                if (gs.SplitAtColumns) for (int i = 0; i <= last; i++)
+                    {
+                        if (!wall[i]) continue; int e = i; while (e < last && wall[e + 1]) e++;
+                        if (e - i >= 2) { cut[i] = cut[e] = true; for (int k = i; k < e; k++) along[k] = true; } else for (int k = i; k <= e; k++) cut[k] = true; i = e;
+                    }
+                Func<int, bool> isFree = n => !supported.Contains(n) && Table.LinesAt(n).All(x => own.Contains(x));
 
                 List<int> cuts = new List<int> { 0 };
-                for (int i = 1; i < chainNodes.Count - 1; i++) if (isSplit(chainNodes[i])) cuts.Add(i);
-                cuts.Add(chainNodes.Count - 1);
+                for (int i = 1; i < last; i++) if (cut[i]) cuts.Add(i);
+                cuts.Add(last);
                 int nSpans = cuts.Count - 1;
                 bool freeStart = isFree(chainNodes[0]), freeEnd = isFree(chainNodes[chainNodes.Count - 1]);
                 if (nSpans == 1 && freeStart && freeEnd)
                 {
-                    notes.Add(group + ": line(s) " + string.Join(", ", chainLines) + " have no support or connection at either end and were skipped.");
+                    if (loose++ < 5) looseNames += (looseNames.Length > 0 ? "; " : "") + string.Join(", ", chainLines);
                     continue;
                 }
 
                 for (int k = 0; k < nSpans; k++)
                 {
-                    SpanInfo s = new SpanInfo { Group = group, ChainId = chainId, SpansInChain = nSpans, FreeStart = k == 0 && freeStart, FreeEnd = k == nSpans - 1 && freeEnd };
+                    SpanInfo s = new SpanInfo { Group = group, ChainId = chainId, SpansInChain = nSpans, FreeStart = k == 0 && freeStart, FreeEnd = k == nSpans - 1 && freeEnd, Upright = upright, OnWall = along[cuts[k]], StartNode = chainNodes[cuts[k]], EndNode = chainNodes[cuts[k + 1]] };
+                    for (int i = cuts[k] + 1; i < cuts[k + 1]; i++) s.Carries += holds[i];
                     for (int i = cuts[k]; i < cuts[k + 1]; i++) s.Lines.Add(chainLines[i]);
                     Vec a = Node(chainNodes[cuts[k]]), b = Node(chainNodes[cuts[k + 1]]);
                     s.Start = a;
@@ -528,7 +546,49 @@ namespace AxisVM_plugin.Functions
                     spans.Add(s);
                 }
             }
+            if (loose > 0) notes.Add(group + ": line(s) " + looseNames + (loose > 5 ? " and " + (loose - 5) + " more" : "") + " have no support or connection at either end and were skipped.");
+            if (posts > 0) notes.Add(group + ": " + Kit.Count(posts, "upright member was", "upright members were") + " left out (1 Members, Upright members).");
+            if (gone > 0) notes.Add(group + ": " + Kit.Count(gone, "line is", "lines are") + " not in the model any more. Add the members again.");
             return spans;
+        }
+
+        /// <summary>Length of a beam from this node away, over all its pieces in one line.</summary>
+        private double RunLength(int line, int node)
+        {
+            double l = 0; Vec d = (Node(Other(line, node)) - Node(node)).Unit;
+            for (int guard = 0; guard < 500; guard++) { l += Table.Length(line); node = Other(line, node); int next = Table.LinesAt(node).FirstOrDefault(x => x != line && Table.IsMember(x) && (Node(Other(x, node)) - Node(node)).Unit.Dot(d) > 0.9995); if (next == 0) break; line = next; }
+            return l;
+        }
+
+        /// <summary>Joist or beam, floor width and spacing of every span, from the beams beside it.</summary>
+        public virtual void FindFields(List<SpanInfo> spans, TimberSlsSettings st)
+        {
+            ModelTable t = Table; VibrationSettings v = st.Vibration.InUse(); bool typed = v.FieldFrom == FieldSource.Typed; List<FieldLine> beside = new List<FieldLine>(); Func<int, int[]> slabs = l => new[] { t.Domain1[l], t.Domain2[l] }.Where(d => d > 0).ToArray();
+            for (int l = 1; l <= t.Lines; l++) if (t.IsMember(l)) { Vec a = Node(t.A[l]), b = Node(t.B[l]); if (Math.Abs((b - a).Unit.Z) < 0.985) beside.Add(new FieldLine { A = new[] { a.X, a.Y, a.Z }, B = new[] { b.X, b.Y, b.Z }, Slabs = slabs(l) }); }
+            foreach (int d in spans.SelectMany(s => s.Lines.SelectMany(slabs)).Distinct()) t.SlabOf(d);
+            System.Threading.Tasks.Parallel.ForEach(spans, s =>
+            {
+                int[] on = s.Lines.SelectMany(slabs).Distinct().ToArray(); FloorField f = s.Field = JoistField.Look(new[] { s.Start.X, s.Start.Y, s.Start.Z }, new[] { s.End.X, s.End.Y, s.End.Z }, on, beside); VibOverride ov = st.VibFor(s.Lines);
+                Action<string> no = why => { f.Role = FloorRole.None; f.Why = why; };
+                if (s.Upright) no("upright"); else if (Math.Abs((s.End - s.Start).Unit.Z) > 0.1) no("slopes"); else if (s.OnWall || on.Length > 0 && on.All(d => !t.SlabOf(d).Level)) no("part of a wall"); else JoistField.Decide(f, s.Length, s.Carries);
+                if (typed && f.Role != FloorRole.None) f.Role = FloorRole.Joist; double w = ov == null ? double.NaN : ov.Width, e = ov == null ? double.NaN : ov.Spacing; if (typed) { w = VibOverride.Or(w, v.Width); e = VibOverride.Or(e, v.Spacing); }
+                JoistField.Take(f, ov == null ? FloorRole.Auto : ov.Role, w, e, v.Spacing);
+                // across the beams: the board that the model has as a domain
+                foreach (int d in on) { SlabRow b = t.SlabOf(d); if (!b.Level || !(b.T > 0) || b.Material.Kind == ETimberType.ttCLT) continue; double ei = Math.Min(b.Material.Ex, b.Material.Ey > 0 ? b.Material.Ey : b.Material.Ex) * b.T * b.T * b.T / 12; if (ei > 0 && !(ei >= f.Across)) { f.Across = ei; f.AcrossFrom = "the board in the model, " + (1000 * b.T).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " mm " + b.Material.Name; } }
+                double given = ov == null ? double.NaN : ov.EiT; if (typed && double.IsNaN(given)) given = v.EiTransverse; if (!double.IsNaN(given)) { f.Across = given; f.AcrossFrom = "typed"; } else if (double.IsNaN(f.Across)) { f.Across = v.EiTransverse; f.AcrossFrom = "usual value, no board in the model"; }
+            });
+        }
+
+        /// <summary>What a load case puts on the floor of a rib, kN/m² downwards; NaN: nothing that can be read per m².</summary>
+        private double OnSlab(SpanInfo s, int caseId, out bool part)
+        {
+            SlabLoads q = Table.LoadsOnSlabs(caseId); part = false; double sum = 0; int n = 0; bool any = false;
+            foreach (int d in s.Lines.SelectMany(l => new[] { Table.Domain1[l], Table.Domain2[l] }).Where(d => d > 0 && Table.SlabOf(d).Level).Distinct())
+            {
+                n++; double down; if (q.Down.TryGetValue(d, out down)) { sum += down; any = true; } SlabRow b = Table.SlabOf(d); if (q.Own.Contains(d)) { sum += b.T * b.Material.Rho * 9.81 / 1000; any = true; } if (q.Left.Contains(d)) part = true;
+            }
+            double all = n > 0 ? sum / n : 0; if (s.Lines.Any(l => q.RibOwn.Contains(l) || q.RibOwn.Contains(Table.Member[l]))) { all += s.Area * s.Rho * 9.81 / 1000 / s.Field.Each; any = true; }
+            return any ? all : double.NaN;
         }
 
         private int Other(int lineId, int node) { int[] e = Ends(lineId); return e[0] == node ? e[1] : e[0]; }
@@ -825,9 +885,11 @@ namespace AxisVM_plugin.Functions
             spans.AddRange(BuildSpans(st.FloorLines, "Floor", st.General, run.Notes));
             spans.AddRange(BuildSpans(st.RoofLines, "Roof", st.General, run.Notes));
             for (int i = 0; i < spans.Count; i++) spans[i].Index = i;
+            Tell("Looking for joists and floor widths"); FindFields(spans, st);
             if (spans.Count == 0) { run.Notes.Add("No members in Floor or Roof."); return run; }
             if (caseIds.Count == 0) { run.Notes.Add("No load combination to check."); return run; }
 
+            if (!whole.Analysed) { run.Notes.Clear(); run.Notes.Add(NoResults); return run; }
             // everything is read from AxisVM here; the spans after that are plain arithmetic and run side by side
             for (int i = 0; i < caseIds.Count; i++) { Tell("Reading the results, load case " + (i + 1) + " of " + caseIds.Count); whole.Moves(caseIds[i]); }
             Tell("Checking " + spans.Count + (spans.Count == 1 ? " span" : " spans"));
@@ -843,7 +905,7 @@ namespace AxisVM_plugin.Functions
                 if (axisFactor != 1.0) ad.Scale(axisFactor);
                 gone[index] = missing;
                 if (ad.X.Length < 2 || ad.W.Count == 0) r.Error = "No displacement results (run a linear static analysis).";
-                if (!s.IsTimber) notes.Add(s.Group + " " + s.Label + ": material " + s.Material + " is not timber; checked anyway.");
+                
                 r.LRep = s.Length;
                 if (r.Error == null)
                 {
@@ -891,6 +953,7 @@ namespace AxisVM_plugin.Functions
                 done[index] = r;
             });
             run.Spans.AddRange(done); foreach (List<string> n in said) run.Notes.AddRange(n); foreach (List<int> g in gone) missingAll.UnionWith(g);
+            foreach (IGrouping<string, SpanInfo> other in spans.Where(s => !s.IsTimber).GroupBy(s => s.Material)) run.Notes.Add(Kit.Count(other.Count(), "span is", "spans are") + " of " + (other.Key.Length > 0 ? other.Key : "no material") + ", not timber (" + string.Join(", ", other.Take(4).Select(s => s.Label)) + (other.Count() > 4 ? ", ..." : "") + "); checked anyway.");
             if (missingAll.Count > 0)
                 run.Notes.Add("No results for load case(s): " + string.Join(", ", missingAll.Select(i => run.Cases.ContainsKey(i) ? run.Cases[i].Name : i.ToString())) +
                     ". Treated as zero where other cases had results; run the linear static analysis.");
@@ -913,8 +976,8 @@ namespace AxisVM_plugin.Functions
         /// <summary>The joist of a span as the boards see it.</summary>
         public static DeckJoist JoistOf(SpanInfo s, TimberSlsSettings st)
         {
-            VibOverride ov = st.VibFor(s.Lines); GroupSettings g = st.Group(s.Group); string note; bool free = st.TypeOf(s.Lines) == SpanType.Cantilever || s.FreeStart || s.FreeEnd;
-            return new DeckJoist { Name = s.Group + " " + s.Label + "  " + s.Section + ", " + s.Length.ToString("0.00") + " m", E = s.E / 1e6, A = s.Area * 1e6, I = s.Iy * 1e12, B = s.Width * 1e3, H = s.Depth * 1e3, Rho = s.Rho, Kdef = Kdef(s, g, out note), Length = s.Length, Spacing = ov == null ? st.Vibration.Spacing : VibOverride.Or(ov.Spacing, st.Vibration.Spacing), ServiceClass = s.ServiceClass > 0 ? s.ServiceClass : Math.Max(1, Math.Min(3, g.ServiceClass)), Continuous = s.SpansInChain > 1, Cantilever = free };
+            GroupSettings g = st.Group(s.Group); string note; bool free = st.TypeOf(s.Lines) == SpanType.Cantilever || s.FreeStart || s.FreeEnd;
+            return new DeckJoist { Name = s.Group + " " + s.Label + "  " + s.Section + ", " + s.Length.ToString("0.00") + " m", E = s.E / 1e6, A = s.Area * 1e6, I = s.Iy * 1e12, B = s.Width * 1e3, H = s.Depth * 1e3, Rho = s.Rho, Kdef = Kdef(s, g, out note), Length = s.Length, Spacing = s.Field.Role == FloorRole.Joist && s.Field.Spacing > 0 ? s.Field.Spacing : s.Field.Strip > 0 ? s.Field.Strip : st.Vibration.InUse().Spacing, ServiceClass = s.ServiceClass > 0 ? s.ServiceClass : Math.Max(1, Math.Min(3, g.ServiceClass)), Continuous = s.SpansInChain > 1, Cantilever = free };
         }
 
         /// <summary>The stiffness of the boards for this span, where the user asked for them.</summary>
@@ -925,21 +988,32 @@ namespace AxisVM_plugin.Functions
             catch (ArgumentException ex) { notes.Add(r.Span.Group + " " + r.Span.Label + ", boards not counted: " + ex.Message); }
         }
 
+        /// <summary>The beams of both groups with their floor, before any check: what the tables and the 3D views show.</summary>
+        public virtual List<SpanInfo> Preview(TimberSlsSettings st, List<string> notes)
+        {
+            List<SpanInfo> all = BuildSpans(st.FloorLines, "Floor", st.General, notes).Concat(BuildSpans(st.RoofLines, "Roof", st.General, notes)).ToList(); for (int i = 0; i < all.Count; i++) all[i].Index = i; FindFields(all, st); return all;
+        }
+
         /// <summary>The members of both groups as joists for the window with the boards.</summary>
         public virtual List<DeckJoist> Joists(TimberSlsSettings st)
         {
-            List<string> notes = new List<string>(); return BuildSpans(st.FloorLines, "Floor", st.General, notes).Concat(BuildSpans(st.RoofLines, "Roof", st.General, notes)).Where(s => s.Area > 0 && s.Depth > 0 && s.E > 0).Select(s => JoistOf(s, st)).ToList();
+            List<string> notes = new List<string>(); List<SpanInfo> all = BuildSpans(st.FloorLines, "Floor", st.General, notes).Concat(BuildSpans(st.RoofLines, "Roof", st.General, notes)).ToList(); FindFields(all, st); return all.Where(s => s.Area > 0 && s.Depth > 0 && s.E > 0).Select(s => JoistOf(s, st)).ToList();
         }
         public virtual List<TimberMaterial> Materials() { return TimberMaterials.Load(app, model); }
 
-        /// <summary>Vibration of the Floor spans (doc §7, §8).</summary>
+        /// <summary>Vibration of the Floor spans (doc §7, §8): beams first, because the joists on them move with them.</summary>
         private void Vibration(SlsRun run, TimberSlsSettings st)
         {
-            VibrationSettings v = st.Vibration;
+            VibrationSettings v = st.Vibration.InUse();
             if (v.Method == VibrationMethod.Off) return;
-            List<SpanResult> floor = run.Spans.Where(r => r.Span.Group == "Floor" && !r.Span.Cantilever && r.Error == null).ToList();
-            if (floor.Count == 0) return;
-            double largest = floor.Max(r => r.Span.Length);
+            Func<SpanResult, bool> spans = r => r.Span.Group == "Floor" && r.Type != SpanType.Cantilever && !r.Span.Free && r.Error == null;
+            foreach (SpanResult r in run.Spans) if (r.Span.Group == "Floor" && !spans(r)) r.VibNote = r.Error != null ? "" : "cantilever"; else if (r.Span.Group == "Floor" && r.Span.Field.Role == FloorRole.None) r.VibNote = "not a floor: " + r.Span.Field.Why;
+            Func<SpanInfo, bool> onSlab = x => x.Rib && x.Lines.Any(l => Table.Domain1[l] > 0 && Table.SlabOf(Table.Domain1[l]).Level || Table.Domain2[l] > 0 && Table.SlabOf(Table.Domain2[l]).Level);
+            List<SpanResult> floor = run.Spans.Where(r => spans(r) && r.Span.Field.Role != FloorRole.None).OrderBy(r => r.Span.Field.Role == FloorRole.Beam ? 0 : 1).ToList();
+            if (floor.Count == 0) { if (run.Spans.Any(r => r.Span.Group == "Floor")) run.Notes.Add("Vibration: none of the members is a floor joist or a floor beam. Choose it under 4 Vibration if one is."); return; }
+            Dictionary<string, int> silent = new Dictionary<string, int>(); Action<string> count = why => { int k; silent.TryGetValue(why, out k); silent[why] = k + 1; };
+            Dictionary<int, SpanResult> beamAt = new Dictionary<int, SpanResult>(); foreach (SpanResult r in floor.Where(r => r.Span.Field.Role == FloorRole.Beam)) foreach (int l in r.Span.Lines) foreach (int n in Ends(l)) if (n != r.Span.StartNode && n != r.Span.EndNode) beamAt[n] = r;
+            run.Notes.Insert(0, "Vibration. " + v.Limits()); double largest = floor.Max(r => r.Span.Length);
             bool is2025 = v.Method == VibrationMethod.En1995_2025;
             double f1Axis = v.F1Source == F1Source.AxisVMVibration ? Frequency(v.VibrationCase) : double.NaN;
             if (v.F1Source == F1Source.AxisVMVibration && double.IsNaN(f1Axis))
@@ -951,39 +1025,38 @@ namespace AxisVM_plugin.Functions
                 if (wsysCase == 0) run.Notes.Add("w_sys load case '" + v.WsysLoadCase + "' not found: f1 from the formula instead.");
             }
 
-            Dictionary<int, List<SpanResult>> chains = run.Spans.Where(x => x.Span.Group == "Floor" && !x.Span.Cantilever).GroupBy(x => x.Span.ChainId).ToDictionary(g => g.Key, g => g.ToList());
+            Dictionary<int, List<SpanResult>> chains = run.Spans.Where(x => spans(x) && x.Span.Field.Role != FloorRole.None).GroupBy(x => x.Span.ChainId).ToDictionary(g => g.Key, g => g.ToList());
             foreach (SpanResult r in floor)
             {
                 SpanInfo s = r.Span;
                 double gain = r.Deck == null ? 1 : r.Deck.Ratio, ei = s.E * s.Iy * gain;   // Nm²; the boards count at once, without creep
                 if (ei <= 0) { r.VibNote = "No E·I for this section."; continue; }
-                // Floor field: the member's own values where given (tab 4 table), else the defaults
-                VibOverride ov = st.VibFor(s.Lines);
-                double width = ov == null ? v.Width : VibOverride.Or(ov.Width, v.Width);
-                double spacing = ov == null ? v.Spacing : VibOverride.Or(ov.Spacing, v.Spacing);
-                double eiT = ov == null ? v.EiTransverse : VibOverride.Or(ov.EiT, v.EiTransverse);
-                double eiDeck = ov == null ? v.EiDeckLongitudinal : VibOverride.Or(ov.EiDeckL, v.EiDeckLongitudinal);
+                FloorField field = s.Field; VibOverride ov = st.VibFor(s.Lines); r.SingleBeam = field.Role == FloorRole.Beam;
+                double width = field.Width, spacing = field.Each, eiT = field.Across, eiDeck = r.EiDeck = ov == null || double.IsNaN(ov.EiDeckL) ? v.EiDeckLongitudinal : ov.EiDeckL;
+                if (!(width > 0) || !(spacing > 0)) { r.VibNote = "floor width?"; count("no parallel beam beside it, so its floor width is not known: type it in 4 Vibration"); continue; }
                 double gPerm = ov == null ? v.PermanentLoad : VibOverride.Or(ov.PermanentLoad, v.PermanentLoad);
                 double qImp = ov == null ? v.ImposedLoad : VibOverride.Or(ov.ImposedLoad, v.ImposedLoad);
                 double massGiven = ov != null && !double.IsNaN(ov.Mass) ? ov.Mass : v.MassOverride;
-                double mass; string from;
+                double mass; string from; bool slab = onSlab(s);
                 if (massGiven > 0) { mass = massGiven; from = "typed"; }
-                else if (v.MassFrom == MassSource.LoadCases && !s.Rib && (ov == null || double.IsNaN(ov.PermanentLoad) && double.IsNaN(ov.ImposedLoad)))
+                else if (v.MassFrom == MassSource.LoadCases && (ov == null || double.IsNaN(ov.PermanentLoad) && double.IsNaN(ov.ImposedLoad)))
                 {
-                    double kN = 0; List<string> none = new List<string>();
-                    foreach (SlsLoadCase c in run.Cases.Values.Where(c => c.Mass != 0)) { double on = LoadOn(s, c.Id); if (double.IsNaN(on)) { none.Add(c.Name); continue; } r.MassLoads.Add(new KeyValuePair<SlsLoadCase, double>(c, on)); kN += c.Mass / 100 * on; }
-                    if (none.Count > 0) { r.VibNote = "No mass"; run.Notes.Add("Vibration of " + s.Label + " is not checked: no linear results for " + string.Join(", ", none) + ", so its mass is not known. Run the linear analysis for it, or take its tick away under Mass in 2 Loads."); continue; }
-                    if (kN > 0 && !r.MassLoads.Any(x => x.Key.Role == LoadRole.Permanent && x.Value > 0)) { string bare = "Vibration: the mass has no dead load on some beams (" + s.Label + "). Is the weight of the floor in a ticked load case?"; if (!run.Notes.Any(x => x.StartsWith("Vibration: the mass has no dead load"))) run.Notes.Add(bare); } mass = kN * 1000 / 9.81 / (s.Length * spacing); from = "from " + MassShare.Tell(r.MassLoads.Select(x => x.Key));
-                    if (!(mass > 0.5)) { r.VibNote = "No mass"; run.Notes.Add("Vibration of " + s.Label + " is not checked: the load cases give it no mass. Tick the loads under Mass in 2 Loads, or type the kN/m²."); continue; }
+                    // a beam: what it hands over to its ends; a rib shares that with its slab, so there the loads on the slab count
+                    double kN = 0; List<string> none = new List<string>(); bool part = false;
+                    foreach (SlsLoadCase c in run.Cases.Values.Where(c => c.Mass != 0))
+                    {
+                        double on; if (slab) { bool p; on = OnSlab(s, c.Id, out p) * s.Length * spacing; part |= p; if (double.IsNaN(on)) continue; } else { on = LoadOn(s, c.Id); if (double.IsNaN(on)) { none.Add(c.Name); continue; } }
+                        r.MassLoads.Add(new KeyValuePair<SlsLoadCase, double>(c, on)); kN += c.Mass / 100 * on;
+                    }
+                    if (none.Count > 0) { r.VibNote = "no mass"; count("no linear results for " + string.Join(", ", none) + ", so the mass is not known: run the linear analysis, or take the tick away under Mass in 2 Loads"); continue; }
+                    if (part) count("part of the load on the slab is a line, a point or a part of the area and is not in the mass");
+                    mass = kN * 1000 / 9.81 / (s.Length * spacing); from = (slab ? "from the loads on the slab: " : "from ") + MassShare.Tell(r.MassLoads.Select(x => x.Key));
+                    if (!(mass > 0.5)) { r.VibNote = "no mass"; count(slab ? "no load on its slab in the ticked load cases, so it has no mass: tick the loads under Mass in 2 Loads, or type kg/m²" : "the load cases give it no mass: tick the loads under Mass in 2 Loads, or type kg/m²"); continue; }
+                    if (!r.MassLoads.Any(x => x.Key.Role == LoadRole.Permanent && x.Value > 0)) count("the mass has no dead load. Is the weight of the floor in a ticked load case?");
                 }
-                else
-                {
-                    mass = (gPerm + (is2025 ? 0.1 * qImp : 0)) * 1000.0 / 9.81; from = "typed " + TimberSlsMath.Num(gPerm, 2) + (is2025 ? " + 10 % of " + TimberSlsMath.Num(qImp, 2) : "") + " kN/m²";
-                    if (v.MassFrom == MassSource.LoadCases && s.Rib) { string say = "Vibration: ribs share the load with their surface, so their mass is the typed kN/m², not the load cases. The Floor vibration tool takes the masses of the whole floor."; if (!run.Notes.Contains(say)) run.Notes.Add(say); }
-                }
+                else { mass = (gPerm + (is2025 ? 0.1 * qImp : 0)) * 1000.0 / 9.81; from = "typed " + TimberSlsMath.Num(gPerm, 2) + (is2025 ? " + 10 % of " + TimberSlsMath.Num(qImp, 2) : "") + " kN/m²"; }
                 r.MassFrom = from;
-                r.VibField = "b " + TimberSlsMath.Num(width, 2) + " m, s " + TimberSlsMath.Num(spacing, 2) + " m, (EI)_T " + TimberSlsMath.Sig(eiT) +
-                             " Nm²/m, m " + TimberSlsMath.Num(mass, 1) + " kg/m² " + from + (ov == null ? " (defaults)" : " (member values)") + (r.Deck == null ? "" : ", " + r.DeckNote);
+                r.VibField = (r.SingleBeam ? "beam without joists, carries b " + TimberSlsMath.Num(width, 2) + " m (" + field.WidthFrom + ")" : "joists each s " + TimberSlsMath.Num(spacing, 2) + " m (" + field.SpacingFrom + "), b " + TimberSlsMath.Num(width, 2) + " m (" + field.WidthFrom + "), (EI)_T " + TimberSlsMath.Sig(eiT) + " Nm²/m (" + field.AcrossFrom + ")") + ", m " + TimberSlsMath.Num(mass, 1) + " kg/m² " + from + (r.Deck == null ? "" : ", " + r.DeckNote);
                 // Span: own span; a two-span chain is a double span floor; more spans: largest span (9.3.2.1(3))
                 List<SpanResult> chain = chains[s.ChainId];
                 double l = s.Length, l2 = 0;
@@ -999,6 +1072,7 @@ namespace AxisVM_plugin.Functions
                 {
                     TimberSlsMath.Ec5VibInput i = new TimberSlsMath.Ec5VibInput
                     {
+                        Single = r.SingleBeam,
                         Length = l, Width = width, Spacing = spacing, EiJoist = ei, EiDeckL = eiDeck, EiB = eiT,
                         Mass = mass, Zeta = v.Damping, Boundary = v.Boundary, KDistCustom = v.KDistCustom > 0 ? v.KDistCustom : double.NaN,
                         KAmp = v.KAmp, ALimCustom = v.ALimMode == ALimMode.Custom ? v.ALimCustom : double.NaN,
@@ -1010,22 +1084,30 @@ namespace AxisVM_plugin.Functions
                 }
                 else
                 {
+                    double[] fb = { v.F1Beam1, v.F1Beam2 }, wb = { v.WBeam1, v.WBeam2 };
+                    if (v.Supports == SupportSource.Model && !r.SingleBeam) for (int e = 0; e < 2; e++)
+                        {
+                            SpanResult on; if (!beamAt.TryGetValue(e == 0 ? s.StartNode : s.EndNode, out on) || on.Vib25 == null || on.Span.ChainId == s.ChainId && on == r) continue; fb[e] = on.Vib25.F1; wb[e] = 0.5 * on.Vib25.W1kN;   // 0.5 kN on the beam
+                            if (e == 0) r.Support1 = on.Span.Label; else r.Support2 = on.Span.Label;
+                        }
                     TimberSlsMath.En2025Input i = new TimberSlsMath.En2025Input
                     {
+                        Single = r.SingleBeam,
                         Span = l, SecondSpan = l2, Width = width, EiL = ei / Math.Max(1e-6, spacing) + eiDeck, EiT = eiT,
                         Mass = mass, Zeta = v.Damping, Fw = v.WalkingFrequency, MultiFamily = v.MultiFamily,
                         Joisted = v.FloorType == FloorType.Joisted || v.FloorType == FloorType.JoistedFloating,
                         FourEdges = v.TwoWay, F1Given = f1Given,
                         WSysMm = wsysCase > 0 ? MaxAbsolute(s, wsysCase, st.General) * AxisFactor(s, st.General) / gain : double.NaN,
-                        F1Beam1 = v.F1Beam1, F1Beam2 = v.F1Beam2, EiStiffener = v.EiStiffener, WBeam1 = v.WBeam1, WBeam2 = v.WBeam2,
+                        F1Beam1 = fb[0], F1Beam2 = fb[1], EiStiffener = v.EiStiffener, WBeam1 = wb[0], WBeam2 = wb[1],
                         KRed = v.KRed, MuRes = v.MuRes, FDyn = v.FDyn, ModalMassDivisor = v.ModalMass == ModalMassEdges.Two ? 2 : 4,
                         TargetLevel = (int)v.TargetLevel, Table = v.BuildTable()
                     };
                     r.Vib25In = i; r.Vib25 = TimberSlsMath.En2025Vibration(i);
                     r.VibUc = r.Vib25.Uc;
-                    r.VibNote = "level " + (r.Vib25.AchievedLevel < 0 ? "none" : TimberSlsMath.Levels[r.Vib25.AchievedLevel]);
+                    r.VibNote = (r.SingleBeam ? "beam, " : "") + "level " + (r.Vib25.AchievedLevel < 0 ? "none" : TimberSlsMath.Levels[r.Vib25.AchievedLevel]);
                 }
             }
+            foreach (KeyValuePair<string, int> k in silent) run.Notes.Add("Vibration, " + Kit.Count(k.Value, "span", "spans") + ": " + k.Key + ".");
         }
 
         // ------------------------------------------------------------------
@@ -1035,28 +1117,17 @@ namespace AxisVM_plugin.Functions
         /// <summary>Colour scale used by the window, the overlay and the report (set from the display settings).</summary>
         public static ColourScale Scale = ColourScale.Gradient;
 
-        private static readonly double[] StopUc = { 0.0, 0.5, 0.8, 1.0, 1.25 };
-        private static readonly int[] StopRgb = { 0x1E9E4A, 0x8CC63E, 0xF2C80F, 0xF07B16, 0xD7261E };
+        private static readonly double[] StopUc = { 0.0, 0.5, 0.8, 1.0 };
+        private static readonly int[] StopRgb = { 0x1E9E4A, 0x8CC63E, 0xF2C80F, 0xF07B16 };
+        /// <summary>Everything over 1.0: not on the scale but a colour of its own, so that a fail is seen at once.</summary>
+        public const int OverRgb = 0xB3001E;
 
-        /// <summary>Colour of a utilisation, RGB: a continuous gradient through green, yellow (0.8), orange (1.0) to red, or steps.</summary>
+        /// <summary>Colour of a utilisation, RGB: from green through yellow (0.8) to orange (1.0), or steps; over 1.0 dark red.</summary>
         public static int UcRgb(double uc)
         {
-            if (double.IsNaN(uc)) return 0x8C96A0;
-            if (Scale == ColourScale.Steps)
-            {
-                if (uc <= 0.5) return 0x1E9E4A;
-                if (uc <= 0.8) return 0x8CC63E;
-                if (uc <= 1.0) return 0xF2B705;
-                if (uc <= 1.2) return 0xF07B16;
-                return 0xD7261E;
-            }
-            if (uc <= 0) return StopRgb[0];
-            for (int i = 1; i < StopUc.Length; i++)
-            {
-                if (uc > StopUc[i]) continue;
-                double t = (uc - StopUc[i - 1]) / (StopUc[i] - StopUc[i - 1]);
-                return Mix(StopRgb[i - 1], StopRgb[i], t);
-            }
+            if (double.IsNaN(uc)) return 0x8C96A0; if (uc > 1 + 1e-9) return OverRgb;
+            if (Scale == ColourScale.Steps) return uc <= 0.5 ? 0x1E9E4A : uc <= 0.8 ? 0x8CC63E : 0xF2B705;
+            for (int i = 1; i < StopUc.Length; i++) if (uc <= StopUc[i]) return Mix(StopRgb[i - 1], StopRgb[i], Math.Max(0, (uc - StopUc[i - 1]) / (StopUc[i] - StopUc[i - 1])));
             return StopRgb[StopRgb.Length - 1];
         }
 
@@ -1071,6 +1142,38 @@ namespace AxisVM_plugin.Functions
         /// <summary>One coloured piece of a span: from x0 to x1 (m), with its utilisation.</summary>
         public class Piece { public SpanInfo Span; public double X0, X1, Uc; }
 
+        /// <summary>Neighbours of nearly the same colour as one piece: AxisVM needs milliseconds for every shape. steps: colours up to 1.0.</summary>
+        public static List<Piece> Merge(IEnumerable<Piece> pieces, int steps)
+        {
+            Func<double, int> bin = uc => double.IsNaN(uc) ? -1 : uc > 1 + 1e-9 ? steps : Math.Min(steps - 1, (int)(Math.Max(0, uc) * steps)); List<Piece> r = new List<Piece>(); Piece last = null;
+            foreach (Piece p in pieces)
+            {
+                if (last != null && last.Span == p.Span && bin(last.Uc) == bin(p.Uc) && Math.Min(Math.Abs(last.X1 - p.X0), Math.Abs(last.X0 - p.X1)) < 1e-6) { double a = Math.Min(last.X0, p.X0), b = Math.Max(last.X1, p.X1); if (!double.IsNaN(p.Uc)) last.Uc = Math.Max(last.Uc, p.Uc); last.X0 = a; last.X1 = b; }
+                else r.Add(last = new Piece { Span = p.Span, X0 = p.X0, X1 = p.X1, Uc = p.Uc });
+            }
+            return r;
+        }
+
+        /// <summary>More values than this cover each other and take long to write.</summary>
+        public const int MostLabels = 200;
+
+        /// <summary>Shows or hides the coloured layer in every AxisVM window without drawing it again. False: there is no layer, or AxisVM refused.</summary>
+        public virtual bool OverlayVisible(bool on)
+        {
+            try
+            {
+                int id = 0; for (int i = model.Layers.Count; i >= 1 && id == 0; i--) try { if (model.Layers.get_Name(i) == TimberSlsFunction.LayerName) id = i; } catch { }
+                if (id == 0) return false; bool done = false;
+                for (int w = 1; w <= model.Windows.Count; w++)
+                {
+                    Array now; if (model.Windows.GetVisibleLayerIDs(w, out now) < 0) continue; List<int> ids = now == null ? new List<int>() : now.Cast<object>().Select(Convert.ToInt32).ToList(); if (on == ids.Contains(id)) { done = true; continue; }
+                    if (on) ids.Add(id); else ids.Remove(id); Array next = ids.ToArray(); if (model.Windows.SetVisibleLayerIDs(w, ref next) >= 0) done = true;
+                }
+                if (done) Redraw(); return done;
+            }
+            catch { return false; }
+        }
+
         /// <summary>Replaces the overlay layer. Returns null when it worked, otherwise a message.</summary>
         public virtual string ShowOverlay(IList<Piece> pieces, IList<KeyValuePair<SpanInfo, string>> labels, DisplaySettings display)
         {
@@ -1081,16 +1184,17 @@ namespace AxisVM_plugin.Functions
                 IAxisVMLayers layers = model.Layers;
                 int layer = layers.AddLayer(TimberSlsFunction.LayerName, Colour(0x1E9E4A), ELayerPenStyle.lpsSolid, 1.5);
                 if (layer <= 0) return "AxisVM refused to add the drawing layer (error " + layer + ").";
-                int failed = 0;
-                foreach (Piece p in pieces)
+                int failed = 0, spans = pieces.Select(p => p.Span).Distinct().Count(), at0 = 0; AxisVMLines3d poly = NewLines(); List<Piece> drawn = Merge(pieces, spans > 300 ? 5 : 10);
+                foreach (Piece p in drawn)
                 {
+                    if (at0++ % 100 == 0) Tell("Colouring AxisVM, " + at0 + " of " + drawn.Count);
                     RLayerShapeAttributes attr = new RLayerShapeAttributes { LayerIndex = layer, Colour = Colour(UcRgb(p.Uc)), PenStyle = ELayerPenStyle.lpsSolid, PenWidth = Math.Max(0.5, display.LineWidth / 2.0) };
-                    AxisVMLines3d poly = NewLines();
+                    poly.Clear();   // one list for all: a new one takes AxisVM five times as long
                     RLine3d seg = new RLine3d { LineType = ELine3dType.ltStraightLine3d, P1 = P(p.Span.PointAt(p.X0)), P2 = P(p.Span.PointAt(p.X1)) };
                     poly.Add(ref seg);
                     if (layers.AddShape(ELayerShapeType.lst3DLine, poly, ref attr) <= 0) failed++;
                 }
-                foreach (var kv in display.Labels ? labels : new List<KeyValuePair<SpanInfo, string>>())
+                foreach (var kv in display.Labels && labels.Count <= MostLabels ? labels : new List<KeyValuePair<SpanInfo, string>>())
                 {
                     SpanInfo s = kv.Key;
                     Vec t = (s.End - s.Start).Unit;

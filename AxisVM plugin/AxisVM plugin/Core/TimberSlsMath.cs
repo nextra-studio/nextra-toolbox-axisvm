@@ -508,6 +508,8 @@ namespace AxisVM_plugin.Core
             public int BMode;                        // 0 = from a (calc), 1 = from a_lim, 2 = custom
             public double BCustom = 100;
             public double F1Given = double.NaN;      // NaN = formula
+            /// <summary>One beam with the strip of floor it carries: frequency and deflection only, all of the point load on it.</summary>
+            public bool Single;
         }
 
         public class Ec5VibResult
@@ -526,7 +528,7 @@ namespace AxisVM_plugin.Core
             double lambda = Lambda(i.Boundary);
             r.F1 = double.IsNaN(i.F1Given) ? F1Beam(lambda, i.Length, r.EiL, i.Mass) : i.F1Given;
             r.F1Above8 = r.F1 > 8;
-            r.KDist = double.IsNaN(i.KDistCustom) ? KDist(i.EiB, i.Spacing) : i.KDistCustom;
+            r.KDist = i.Single ? 1 : double.IsNaN(i.KDistCustom) ? KDist(i.EiB, i.Spacing) : i.KDistCustom;
             double c = PointLoadCoefficient(i.Boundary);
             r.A = i.EiJoist > 0 ? c * 1000.0 * Math.Pow(i.Length, 3) / i.EiJoist * r.KDist * i.KAmp * 1000.0 : 0;  // mm/kN
             r.ALim = double.IsNaN(i.ALimCustom) ? ALimUk(i.Length) : i.ALimCustom;
@@ -535,7 +537,7 @@ namespace AxisVM_plugin.Core
             r.B = i.BMode == 2 ? i.BCustom : BFromA(i.BMode == 1 ? r.ALim : r.A);
             r.VLim = r.B > 0 ? Math.Pow(r.B, r.F1 * i.Zeta - 1) : 0;
             r.UcA = r.ALim > 0 ? r.A / r.ALim : 0;
-            r.UcV = r.VLim > 0 ? r.V / r.VLim : 0;
+            r.UcV = r.VLim > 0 && !i.Single ? r.V / r.VLim : 0;
             r.Uc = Math.Max(r.UcA, r.UcV);
 
             r.Lines.Add("EN 1995-1-1:2004 §7.3.3");
@@ -547,6 +549,7 @@ namespace AxisVM_plugin.Core
             r.Lines.Add(L("k_amp", i.KAmp, ""));
             r.Lines.Add(L("a = c·F·L³/EI_joist·k_dist·k_amp, c = " + Num(c, 5), r.A, "mm/kN") + "   a_lim = " + Num(r.ALim, 3) +
                 (double.IsNaN(i.ALimCustom) ? " (UK NA)" : " (custom)") + "   UC = " + Num(r.UcA, 2));
+            if (i.Single) { r.Lines.Add("One beam, not a floor of joists: no velocity check"); return r; }
             r.Lines.Add(L("n40 (7.7)", r.N40, ""));
             r.Lines.Add(L("v = 4(0.4+0.6·n40)/(m·B·L+200) (7.6)", r.V, "m/(Ns²)"));
             r.Lines.Add(L("b" + (i.BMode == 2 ? " (custom)" : i.BMode == 1 ? " from a_lim" : " from a"), r.B, "") +
@@ -613,6 +616,8 @@ namespace AxisVM_plugin.Core
             public double ModalMassDivisor = 4;   // (9.23): 4, or 2 for two edges without transverse connection
             public int TargetLevel = 3;           // index into Levels (IV)
             public Table91 Table = new Table91();
+            /// <summary>One beam with the strip of floor it carries, no floor of a room: frequency and deflection only, 9.3.2.2(6).</summary>
+            public bool Single;
         }
 
         public class En2025Result
@@ -645,7 +650,8 @@ namespace AxisVM_plugin.Core
             r.F1 = double.IsNaN(i.F1Given) ? (r.F1Rigid > 0 ? 1 / Math.Sqrt(inv) : 0) : i.F1Given;
 
             // Stiffness (9.17) - (9.20)
-            if (i.EiStiffener > 0)
+            if (i.Single) r.Bef = b;   // the load stays on the beam
+            else if (i.EiStiffener > 0)
                 r.Bef = Math.Min(1.075 * Math.Pow(l, 0.75) * Math.Pow((i.EiStiffener + 0.63 * l * i.EiT) / i.EiL, 0.25), b);
             else
                 r.Bef = Math.Min(0.95 * l * Math.Pow(i.EiT / i.EiL, 0.25), b);
@@ -681,10 +687,10 @@ namespace AxisVM_plugin.Core
                 List<KeyValuePair<string, double>> uc = new List<KeyValuePair<string, double>>
                 {
                     new KeyValuePair<string, double>("frequency", r.F1 > 0 ? fMin / r.F1 : double.PositiveInfinity),
-                    new KeyValuePair<string, double>("stiffness", r.W1kN / wLim),
-                    new KeyValuePair<string, double>("velocity", r.VRms / t.VRmsLim[k])
+                    new KeyValuePair<string, double>("stiffness", r.W1kN / wLim)
                 };
-                if (r.Resonant[k])
+                if (!i.Single) uc.Add(new KeyValuePair<string, double>("velocity", r.VRms / t.VRmsLim[k]));
+                if (r.Resonant[k] && !i.Single)
                     uc.Add(new KeyValuePair<string, double>("acceleration",
                         double.IsNaN(t.ARmsLim[k]) ? double.PositiveInfinity : r.ARms / t.ARmsLim[k]));
                 KeyValuePair<string, double> worst = uc.OrderByDescending(p => p.Value).First();
@@ -706,6 +712,7 @@ namespace AxisVM_plugin.Core
                 "   f1,lim = " + Num(r.F1Lim[tl], 2) + " Hz → " + (r.Resonant[tl] ? "resonant" : "transient"));
             r.Lines.Add(L(i.EiStiffener > 0 ? "b_ef (9.19)" : "b_ef (9.18)", r.Bef, "m"));
             r.Lines.Add(L("w_1kN (9.17)/(9.20)", r.W1kN, "mm") + "   w_lim = " + Num(t.WLim(tl, l), 3) + " mm");
+            if (i.Single) { r.Lines.Add("One beam, not the floor of a room: no velocity and acceleration, 9.3.2.2(6)"); r.Lines.Add("Reached: " + (r.AchievedLevel < 0 ? "none" : Levels[r.AchievedLevel]) + "   UC vs " + Levels[tl] + " = " + Num(r.Uc, 2) + " (" + gov + ")"); return r; }
             r.Lines.Add(L("I_mod,mean (9.21)", r.IMod, "Ns") + "   " + L("M* (9.23)", r.MStar, "kg"));
             r.Lines.Add(L("v1,peak (9.22)", r.V1Peak, "m/s") + "   " + L("k_imp (9.24)", r.KImp, "") + "   η = " + Num(r.Eta, 3));
             r.Lines.Add(L("v_tot,peak (9.26)", r.VTotPeak, "m/s") + "   " + L("v_rms (9.25)", r.VRms, "m/s") +

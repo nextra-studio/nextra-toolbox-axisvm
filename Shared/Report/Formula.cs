@@ -2,6 +2,7 @@
 // Names: a letter or word, then _ and the index ("f_m.k" prints as f with m,k below). Greek by name: rho, zeta, gamma. Functions: sqrt, min, max, ln, exp, sin, cos, abs. C# 5.
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -110,6 +111,67 @@ namespace Nextra.Report
                 case '/': return "\\frac{" + Tex(n.On[0], v) + "}{" + Tex(n.On[1], v) + "}"; case '^': return "{" + part(n.On[0], Rank(n.On[0]) < 5 || v != null && Fence(n.On[0], v)) + "}^{" + Tex(n.On[1], v) + "}";
             }
             if (n.Text == "sqrt") return "\\sqrt{" + Tex(n.On[0], v) + "}"; if (n.Text == "abs") return "\\left|" + Tex(n.On[0], v) + "\\right|"; return "\\" + n.Text + "\\left(" + string.Join(";\\, ", n.On.Select(o => Tex(o, v))) + "\\right)";
+        }
+
+        // ------------------------------------------------------------------ on the screen
+
+        /// <summary>A drawn part of a formula: width, height above and below the line it stands on.</summary>
+        internal sealed class Box
+        {
+            public float W, Up, Down; public Action<Graphics, float, float, Color> How;
+            public void Draw(Graphics g, float x, float y, Color c) { if (How != null) How(g, x, y, c); }
+        }
+        private static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+        private static Font Face(float px, bool italic) { string k = px.ToString("0.0", CultureInfo.InvariantCulture) + italic; Font f; if (!fonts.TryGetValue(k, out f)) fonts[k] = f = new Font("Cambria", Math.Max(7, px), italic ? FontStyle.Italic : FontStyle.Regular, GraphicsUnit.Pixel); return f; }
+        private static Box Letters(Graphics g, string t, float px, bool italic)
+        {
+            Font f = Face(px, italic); StringFormat s = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap }; float a = f.Size * f.FontFamily.GetCellAscent(f.Style) / f.FontFamily.GetEmHeight(f.Style);
+            return new Box { W = g.MeasureString(t, f, 10000, s).Width + (italic ? px * 0.06f : 0), Up = px * 0.78f, Down = px * 0.24f, How = (h, x, y, c) => { using (Brush b = new SolidBrush(c)) h.DrawString(t, f, b, x, y - a, s); } };
+        }
+        private static Box Row(params Box[] parts) { return new Box { W = parts.Sum(p => p.W), Up = parts.Max(p => p.Up), Down = parts.Max(p => p.Down), How = (g, x, y, c) => { foreach (Box p in parts) { p.Draw(g, x, y, c); x += p.W; } } }; }
+        private static Box Raised(Box a, Box b, float up) { return new Box { W = a.W + b.W, Up = Math.Max(a.Up, b.Up + up), Down = Math.Max(a.Down, b.Down - up), How = (g, x, y, c) => { a.Draw(g, x, y, c); b.Draw(g, x + a.W, y - up, c); } }; }
+        private static Box Fenced(Graphics g, Box a, float px, char l, char r)
+        {
+            float w = px * 0.36f, up = a.Up + px * 0.05f, down = a.Down + px * 0.05f; Action<Graphics, float, float, Color, bool> arc = (h, x, y, c, open) => { using (Pen p = new Pen(c, Math.Max(1, px * 0.07f))) { float x0 = open ? x + w * 0.78f : x + w * 0.22f, x1 = open ? x + w * 0.2f : x + w * 0.8f; if (l == '|') h.DrawLine(p, x + w / 2, y - up, x + w / 2, y + down); else h.DrawBezier(p, x0, y - up, x1, y - up * 0.5f, x1, y + down * 0.5f, x0, y + down); } };
+            return new Box { W = a.W + 2 * w, Up = up, Down = down, How = (h, x, y, c) => { arc(h, x, y, c, true); a.Draw(h, x + w, y, c); arc(h, x + w + a.W, y, c, false); } };
+        }
+        private static Box NumberBox(Graphics g, double x, float px)
+        {
+            string t = Number(x).Replace("-", "\u2212"); int e = t.IndexOf('e'); return e < 0 ? Letters(g, t, px, false) : Raised(Letters(g, t.Substring(0, e) + "\u00B710", px, false), Letters(g, t.Substring(e + 1), px * 0.68f, false), px * 0.4f);
+        }
+        public static Box NameBox(Graphics g, string name, float px)
+        {
+            int k = name.IndexOf('_'); string a = k < 0 ? name : name.Substring(0, k), b = k < 0 ? "" : name.Substring(k + 1).Replace('.', ','), l; string prime = a.EndsWith("'") ? "\u2032" : ""; a = a.TrimEnd('\''); if (Greek.TryGetValue(a, out l)) a = l;
+            Box m = Letters(g, a + prime, px, true); return b.Length == 0 ? m : Raised(m, Letters(g, string.Join(",", b.Split(',').Select(x => Greek.TryGetValue(x, out l) ? l : x)), px * 0.7f, false), -px * 0.2f);
+        }
+        private static Box See(Graphics g, Node n, IDictionary<string, double> v, float px)
+        {
+            Func<Node, bool, Box> part = (o, fence) => { Box b = See(g, o, v, px); return fence ? Fenced(g, b, px, '(', ')') : b; }; Func<string, Box> sign = t => Letters(g, t, px, false); double d;
+            switch (n.Kind)
+            {
+                case 'n': return sign(n.Text); case 'v': if (v == null || n.Text == "pi" || !v.TryGetValue(n.Text, out d)) return NameBox(g, n.Text, px); return d < 0 ? Fenced(g, NumberBox(g, d, px), px, '(', ')') : NumberBox(g, d, px);
+                case 'm': return Row(sign("\u2212"), part(n.On[0], Rank(n.On[0]) < 2)); case '+': return Row(part(n.On[0], false), sign(" + "), part(n.On[1], false)); case '-': return Row(part(n.On[0], false), sign(" \u2212 "), part(n.On[1], Rank(n.On[1]) < 2));
+                case '*': return Row(part(n.On[0], Rank(n.On[0]) < 2), sign(v != null || Digit(n) ? " \u00B7 " : "\u2009"), part(n.On[1], Rank(n.On[1]) < 2));
+                case '/':
+                    {
+                        Box a = See(g, n.On[0], v, px * 0.92f), b = See(g, n.On[1], v, px * 0.92f); float w = Math.Max(a.W, b.W) + px * 0.3f, axis = px * 0.27f, gap = px * 0.12f;
+                        return new Box { W = w + px * 0.16f, Up = axis + gap + a.Down + a.Up, Down = gap + b.Up + b.Down - axis, How = (h, x, y, c) => { x += px * 0.08f; using (Pen p = new Pen(c, Math.Max(1, px * 0.06f))) h.DrawLine(p, x, y - axis, x + w, y - axis); a.Draw(h, x + (w - a.W) / 2, y - axis - gap - a.Down, c); b.Draw(h, x + (w - b.W) / 2, y - axis + gap + b.Up, c); } };
+                    }
+                case '^': { Box a = part(n.On[0], Rank(n.On[0]) < 5 || v != null && Fence(n.On[0], v)), b = See(g, n.On[1], v, px * 0.68f); return Raised(a, b, Math.Max(px * 0.38f, a.Up - px * 0.4f)); }
+            }
+            if (n.Text == "sqrt")
+            {
+                Box a = See(g, n.On[0], v, px); float w = px * 0.62f, up = a.Up + px * 0.14f; return new Box { W = a.W + w + px * 0.1f, Up = up + 1, Down = a.Down, How = (h, x, y, c) => { using (Pen p = new Pen(c, Math.Max(1, px * 0.07f))) h.DrawLines(p, new[] { new PointF(x + px * 0.05f, y - px * 0.2f), new PointF(x + px * 0.18f, y - px * 0.28f), new PointF(x + px * 0.34f, y + a.Down), new PointF(x + w - px * 0.04f, y - up), new PointF(x + w + a.W + px * 0.06f, y - up) }); a.Draw(h, x + w, y, c); } };
+            }
+            List<Box> inside = new List<Box>(); foreach (Node o in n.On) { if (inside.Count > 0) inside.Add(sign("; ")); inside.Add(See(g, o, v, px)); } Box all = Row(inside.ToArray()); return n.Text == "abs" ? Fenced(g, all, px, '|', '|') : Row(sign(n.Text), Fenced(g, all, px, '(', ')'));
+        }
+        /// <summary>The formula, its numbers and the result, on as many lines as the room asks for; smaller where one part alone is too wide.</summary>
+        public List<Box> Lines(Graphics g, IDictionary<string, double> v, double result, string unit, float px, float room)
+        {
+            Func<float, Box> eq = p => Letters(g, " = ", p, false); Func<Func<float, Box>, float, Box> fit = (make, w) => { Box b = make(px); return b.W <= w ? b : make(Math.Max(px * 0.62f, px * w / b.W)); }; float indent = px * 1.2f;
+            Func<float, Box> symbols = p => Row(See(g, left, null, p), eq(p), See(g, right, null, p)), numbers = p => Row(eq(p), See(g, right, v, p)), end = p => Row(eq(p), NumberBox(g, result, p), Letters(g, string.IsNullOrEmpty(unit) ? "" : " " + unit, p, false));
+            List<Box> r = new List<Box>(); if (right.Kind == 'n') { r.Add(fit(p => Row(symbols(p), Letters(g, string.IsNullOrEmpty(unit) ? "" : " " + unit, p, false)), room)); return r; } if (Plain) { r.Add(fit(p => Row(symbols(p), end(p)), room)); return r; }
+            Box a = symbols(px), b2 = Row(numbers(px), end(px)); if (a.W + b2.W <= room) { r.Add(Row(a, b2)); return r; } r.Add(fit(symbols, room)); if (b2.W <= room - indent) r.Add(b2); else { r.Add(fit(numbers, room - indent)); Box last = r[r.Count - 1], e = end(px); if (last.W + e.W <= room - indent) r[r.Count - 1] = Row(last, e); else r.Add(e); } return r;
         }
 
         private bool Plain { get { return right.Kind == 'n' || right.Kind == 'v'; } }

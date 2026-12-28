@@ -19,7 +19,7 @@ Copy-Item (Join-Path $bin 'AxisBridge.rhp'), (Join-Path $bin 'Newtonsoft.Json.dl
 Copy-Item (Join-Path $root 'Rhino\AxisGrasshopper\Example\Toolbox-example.gh') $stage
 Copy-Item (Join-Path $root 'Rhino\AxisGrasshopper\bin\Release\net48\NextraAxisVM.Grasshopper.gha') $stage
 Copy-Item (Join-Path $root 'Rhino\yak\manifest.yml') $stage
-Copy-Item (Join-Path $root 'Rhino\yak\README.md') $stage
+Copy-Item (Join-Path $root 'Rhino\yak\README.md'), (Join-Path $root 'TERMS.md') $stage
 Push-Location $stage
 try { & $Yak build --platform win | Out-Host } finally { Pop-Location }
 Get-ChildItem $stage -Filter *.yak | ForEach-Object { Write-Output "Built $($_.FullName)" }

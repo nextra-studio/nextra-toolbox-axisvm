@@ -57,6 +57,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Data\joists-fji.csv"><LogicalName>joists-fji.csv</LogicalName></EmbeddedResource>
     <Compile Include="Core\ModelTable.cs" />
+    <Compile Include="Core\JoistField.cs" />
     <Compile Include="Core\ModelScene.cs" />
     <Compile Include="..\..\Shared\Ui\Kit.cs"><Link>UI\Kit.cs</Link></Compile>
     <Compile Include="..\..\Shared\Ui\View3D.cs"><Link>UI\View3D.cs</Link></Compile>
@@ -66,6 +67,9 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="UI\GridTools.cs" />
+    <Compile Include="UI\LiveTable.cs" />
+    <Compile Include="UI\SlsVibrationView.cs" />
+    <Compile Include="..\..\Shared\Report\CalcView.cs"><Link>Report\CalcView.cs</Link></Compile>
     <Compile Include="UI\TimberSlsViews.cs">
       <SubType>Component</SubType>
     </Compile>

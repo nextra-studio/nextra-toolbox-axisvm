@@ -22,10 +22,22 @@ namespace AxisVM_plugin.Checks
             Ec5VibrationSheet();
             En2025VibrationSheet();
             Ke1Table();
+            Fields();
 
             Console.WriteLine();
             Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : failures + " CHECK(S) FAILED");
             return failures;
+        }
+
+        /// <summary>Joist or beam, spacing and floor width from the lines of the model.</summary>
+        private static void Fields()
+        {
+            Func<double, FieldLine> along = y => new FieldLine { A = new[] { 0.0, y, 3 }, B = new[] { 5.0, y, 3 } }; Func<double[], double, int, FloorField> look = (ys, own, carries) => { FloorField f = JoistField.Look(new[] { 0.0, own, 3 }, new[] { 5.0, own, 3 }, new int[0], ys.Select(along).ToList()); JoistField.Decide(f, 5, carries); JoistField.Take(f, FloorRole.Auto, double.NaN, double.NaN, 0.6); return f; };
+            FloorField j = look(new[] { 0, 0.4, 0.8, 1.2, 1.6 }, 0.8, 0); CheckTrue("five beams 0.4 m apart: a joist", j.Role == FloorRole.Joist); Check("  spacing", j.Spacing, 0.4, 1e-9); Check("  floor width: over all joists", j.Width, 1.6, 1e-9);
+            FloorField b = look(new[] { 0, 3, 7.0 }, 3, 0); CheckTrue("beams 3 m and 4 m away: a beam", b.Role == FloorRole.Beam); Check("  floor width: the average", b.Width, 3.5, 1e-9); CheckTrue("  no joist spacing", double.IsNaN(b.Spacing));
+            FloorField e = look(new[] { 0, 3, 7.0 }, 0, 0); Check("edge beam, one side only: that distance", e.Width, 3, 1e-9); FloorField m = look(new[] { 0, 0.6, 1.2 }, 0.6, 3); CheckTrue("close beams, but three end on it: a beam", m.Role == FloorRole.Beam);
+            FloorField t = look(new[] { 0, 0.17, 2.27 }, 0.17, 0); CheckTrue("2.10 m and 0.17 m to the next module: a beam", t.Role == FloorRole.Beam); FloorField n = look(new[] { 0.0 }, 0, 0); CheckTrue("nothing beside it: width not known", double.IsNaN(n.Width) && n.Role == FloorRole.Beam);
+            FloorField low = JoistField.Look(new[] { 0.0, 0, 3 }, new[] { 5.0, 0, 3 }, new int[0], new List<FieldLine> { new FieldLine { A = new[] { 0.0, 1, 2 }, B = new[] { 5.0, 1, 2 } }, new FieldLine { A = new[] { 0.0, 1, 3 }, B = new[] { 5.0, 3, 3 } } }); CheckTrue("a beam of another storey and one at an angle do not count", double.IsNaN(low.Strip));
         }
 
         private static void Check(string name, double got, double want, double tol)
