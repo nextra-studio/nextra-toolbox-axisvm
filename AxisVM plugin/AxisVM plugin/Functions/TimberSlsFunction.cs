@@ -194,8 +194,14 @@ namespace AxisVM_plugin.Functions
     {
         private readonly IAxisVMApplication app;
         private readonly IAxisVMModel model;
-        private readonly Dictionary<int, Vec> nodes = new Dictionary<int, Vec>();
-        private readonly Dictionary<int, int[]> lineNodes = new Dictionary<int, int[]>();
+        private ModelTable table;
+        /// <summary>The model in bulk; read once, and again with Renew.</summary>
+        private ModelTable Table { get { return table ?? (table = new ModelTable(model)); } }
+        /// <summary>Forgets what was read: the model or its results may have changed.</summary>
+        public void Renew() { table = null; turns.Clear(); }
+        /// <summary>Tells what a long run is doing.</summary>
+        public Action<string> Progress;
+        private void Tell(string what) { if (Progress != null) Progress(what); }
 
         public TimberSlsBackend(IAxisVMApplication app, IAxisVMModel model) { this.app = app; this.model = model; }
 
@@ -206,7 +212,12 @@ namespace AxisVM_plugin.Functions
         public virtual string SaveSettings(TimberSlsSettings st) { return st.Save(ModelPath); }
 
         /// <summary>A line with its section for the 3D view; null when it is not in the model any more.</summary>
-        internal virtual Bar3 Bar(int lineId) { return ModelScene.Bar(model, lineId, true); }
+        internal virtual Bar3 Bar(int lineId)
+        {
+            ModelTable t = Table; if (!t.Has(lineId)) return null; SectionRow c = t.SectionOf(t.Section[lineId]); int a = t.A[lineId], b = t.B[lineId];
+            Bar3 bar = new Bar3(lineId, new System.Windows.Media.Media3D.Point3D(t.X[a], t.Y[a], t.Z[a]), new System.Windows.Media.Media3D.Point3D(t.X[b], t.Y[b], t.Z[b])); bar.Width = c.Width > 0 ? c.Width : 0.02; bar.Depth = c.Depth > 0 ? c.Depth : 0.02;
+            bar.Tip = (t.Type[lineId] == ELineType.ltRib ? "Rib " : "Beam ") + lineId + "\n" + (c.Name.Length > 0 ? c.Name + "\n" : "") + t.Length(lineId).ToString("0.00") + " m"; return bar;
+        }
 
         // ------------------------------------------------------------------
         // Selection
@@ -215,7 +226,7 @@ namespace AxisVM_plugin.Functions
         /// <summary>Selected beam / rib lines, including every line of every selected member.</summary>
         public virtual List<int> SelectedLines(out int skipped)
         {
-            skipped = 0;
+            skipped = 0; Renew();
             List<int> ids = new List<int>();
             HashSet<int> seen = new HashSet<int>();
             try
@@ -240,9 +251,7 @@ namespace AxisVM_plugin.Functions
             List<int> beams = new List<int>();
             foreach (int id in ids)
             {
-                ELineType t;
-                try { t = model.Lines.Item[id].LineType; } catch { skipped++; continue; }
-                if (t == ELineType.ltBeam || t == ELineType.ltRib) beams.Add(id); else skipped++;
+                if (Table.IsMember(id)) beams.Add(id); else skipped++;
             }
             return beams;
         }
@@ -252,10 +261,10 @@ namespace AxisVM_plugin.Functions
         {
             try
             {
-                IAxisVMLine l = model.Lines.Item[lineId];
                 SpanInfo tmp = new SpanInfo();
+                if (!Table.Has(lineId)) return "Line " + lineId + " (not found)";
                 ReadSection(lineId, tmp);
-                return "Line " + lineId + "   L = " + TimberSlsMath.Num(l.Length, 3) + " m   " + tmp.Material + "  " + tmp.Section;
+                return "Line " + lineId + "   L = " + TimberSlsMath.Num(Table.Length(lineId), 3) + " m   " + tmp.Material + "  " + tmp.Section;
             }
             catch { return "Line " + lineId + " (not found)"; }
         }
@@ -265,10 +274,10 @@ namespace AxisVM_plugin.Functions
         {
             try
             {
-                IAxisVMLine l = model.Lines.Item[lineId];
                 SpanInfo tmp = new SpanInfo();
+                if (!Table.Has(lineId)) return new[] { "-", "(not found)", "", "", "" };
                 ReadSection(lineId, tmp);
-                return new[] { TimberSlsMath.Num(l.Length, 3), tmp.Material, tmp.Section, tmp.KdefModel > 0 ? TimberSlsMath.Num(tmp.KdefModel, 2) : "-",
+                return new[] { TimberSlsMath.Num(Table.Length(lineId), 3), tmp.Material, tmp.Section, tmp.KdefModel > 0 ? TimberSlsMath.Num(tmp.KdefModel, 2) : "-",
                     tmp.ServiceClass > 0 ? tmp.ServiceClass.ToString() : "-" };
             }
             catch { return new[] { "-", "(not found)", "", "", "" }; }
@@ -383,56 +392,9 @@ namespace AxisVM_plugin.Functions
         // Geometry: chains and spans (doc §5.1)
         // ------------------------------------------------------------------
 
-        private Vec Node(int id)
-        {
-            Vec v;
-            if (nodes.TryGetValue(id, out v)) return v;
-            RPoint3d p = new RPoint3d();
-            try { model.Nodes.GetNodeCoord(id, ref p); } catch { }
-            v = new Vec(p.x, p.y, p.z);
-            nodes[id] = v;
-            return v;
-        }
-
-        private int[] Ends(int lineId)
-        {
-            int[] e;
-            if (lineNodes.TryGetValue(lineId, out e)) return e;
-            IAxisVMLine l = model.Lines.Item[lineId];
-            e = new[] { l.StartNode, l.EndNode };
-            lineNodes[lineId] = e;
-            return e;
-        }
-
-        private List<int> NodeLines(int nodeId)
-        {
-            List<int> r = new List<int>();
-            try
-            {
-                Array a;
-                if (model.Nodes.GetNodeLines(nodeId, out a) > 0 && a != null) foreach (object o in a) r.Add(Convert.ToInt32(o));
-            }
-            catch { }
-            return r;
-        }
-
-        private HashSet<int> SupportedNodes()
-        {
-            HashSet<int> s = new HashSet<int>();
-            try
-            {
-                IAxisVMNodesSupports ns = model.NodesSupports;
-                for (int i = 1; i <= ns.Count; i++) { try { s.Add(ns.get_NodeId(i)); } catch { } }
-            }
-            catch { }
-            try
-            {
-                IAxisVMNodalSupports ns = model.NodalSupports;
-                for (int i = 1; i <= ns.Count; i++) { try { s.Add(ns.Item[i].NodeId); } catch { } }
-            }
-            catch { }
-            return s;
-        }
+        private Vec Node(int id) { ModelTable t = Table; return id >= 1 && id <= t.Nodes ? new Vec(t.X[id], t.Y[id], t.Z[id]) : new Vec(); }
+        private int[] Ends(int lineId) { ModelTable t = Table; if (!t.Has(lineId)) throw new InvalidOperationException("Line " + lineId + " is not in the model any more."); return new[] { t.A[lineId], t.B[lineId] }; }
+        private List<int> NodeLines(int nodeId) { return Table.LinesAt(nodeId).ToList(); }
 
         internal string SectionOf(int lineId) { SpanInfo s = new SpanInfo(); ReadSection(lineId, s); return s.Section; }
 
@@ -446,8 +408,7 @@ namespace AxisVM_plugin.Functions
                     Vec d = (Node(Other(lines[i], n)) - Node(n)).Unit;
                     foreach (int o in NodeLines(n).Where(o => !have.Contains(o)).ToList())
                     {
-                        ELineType t; try { t = model.Lines.Item[o].LineType; } catch { continue; }
-                        if ((t == ELineType.ltBeam || t == ELineType.ltRib) && (Node(Other(o, n)) - Node(n)).Unit.Dot(d) < -0.9995) { have.Add(o); lines.Add(o); }
+                        if (Table.IsMember(o) && (Node(Other(o, n)) - Node(n)).Unit.Dot(d) < -0.9995) { have.Add(o); lines.Add(o); }
                     }
                 }
             return lines.Count - was;
@@ -456,48 +417,10 @@ namespace AxisVM_plugin.Functions
         /// <summary>Material, section, E, I and timber data of a line.</summary>
         private void ReadSection(int lineId, SpanInfo s)
         {
-            IAxisVMLine l = model.Lines.Item[lineId];
-            int mat = 0, sec = 0, sec2 = 0, sc = 0;
-            double kdef = 0;
-            RPoint3d e1 = new RPoint3d(), e2 = new RPoint3d();
-            bool ok = false;
-            try { ok = l.GetTimberBeamData(out mat, out sc, out kdef, out sec, out sec2, ref e1, ref e2) > 0; } catch { }
-            if (!ok) try { ok = l.GetTimberRibData(out mat, out sc, out kdef, out sec, out sec2, ref e1, ref e2) > 0; } catch { }
-            if (ok) s.IsTimber = true;
-            else
-            {
-                kdef = 0; sc = 0;
-                try { ok = l.GetBeamData(out mat, out sec, out sec2, ref e1, ref e2) > 0; } catch { }
-                if (!ok) try { ok = l.GetRibData(out mat, out sec, out sec2, ref e1, ref e2) > 0; } catch { }
-            }
-            if (kdef <= 0) try { kdef = l.Timber_kdef; } catch { }
-            if (sc <= 0) try { sc = l.Timber_ServiceClass; } catch { }
-            s.KdefModel = kdef;
-            s.ServiceClass = sc;
-            if (mat > 0)
-            {
-                try
-                {
-                    IAxisVMMaterial m = model.Materials.Item[mat];
-                    s.Material = m.Name; s.Rho = m.Rho;
-                    double ex = m.ex;
-                    // AxisVM COM works in kN and m (E in kN/m²); a value that looks like N/mm² is converted too
-                    s.E = ex > 1e5 ? ex * 1000.0 : ex * 1e6;
-                    if (m.MaterialType == EMaterialType.mtTimber) { s.IsTimber = true; s.TimberType = m.TimberType; }
-                }
-                catch { }
-            }
-            if (sec > 0)
-            {
-                try
-                {
-                    IAxisVMCrossSection c = model.CrossSections.Item[sec];
-                    s.Section = c.Name;
-                    s.Iy = c.Iy; s.Area = c.aX; s.Width = c.Hy; s.Depth = c.Hz;
-                    s.Iz = c.Iz;
-                }
-                catch { }
-            }
+            ModelTable t = Table; if (!t.Has(lineId)) return; MaterialRow m = t.MaterialOf(t.Material[lineId]); SectionRow c = t.SectionOf(t.Section[lineId]);
+            s.KdefModel = t.Kdef[lineId]; s.ServiceClass = t.ServiceClass[lineId];
+            s.Material = m.Name; s.Rho = m.Rho; s.E = m.E; s.IsTimber = m.Timber; s.TimberType = m.Kind;
+            s.Section = c.Name; s.Iy = c.Iy; s.Iz = c.Iz; s.Area = c.A; s.Width = c.Width; s.Depth = c.Depth;
         }
 
         /// <summary>Chains of the given lines, split into spans (doc §5.1).</summary>
@@ -505,7 +428,7 @@ namespace AxisVM_plugin.Functions
         {
             List<SpanInfo> spans = new List<SpanInfo>();
             HashSet<int> set = new HashSet<int>(lineIds);
-            HashSet<int> supported = SupportedNodes();
+            HashSet<int> supported = Table.Supported;
             Dictionary<int, List<int>> atNode = new Dictionary<int, List<int>>();   // node -> selected lines
             foreach (int l in set)
                 foreach (int n in Ends(l))
@@ -566,14 +489,12 @@ namespace AxisVM_plugin.Functions
                     foreach (int other in NodeLines(n))
                     {
                         if (chainLines.Contains(other)) continue;
-                        IAxisVMLine ol;
-                        try { ol = model.Lines.Item[other]; } catch { continue; }
                         Vec od = (Node(Other(other, n)) - Node(n)).Unit;
                         bool column = false;
-                        try { column = ol.IsColumn == ELongBoolean.lbTrue; } catch { }
+                        ELineType t = Table.Type[other]; bool bar = t == ELineType.ltBeam || t == ELineType.ltRib || t == ELineType.ltTruss;
+                        // AxisVM counts leaning members as columns by its own rule; upright and level ones need no question
+                        if (bar && Math.Abs(od.Z) > 0.2 && Math.Abs(od.Z) <= 0.985) try { column = model.Lines.Item[other].IsColumn == ELongBoolean.lbTrue; } catch { }
                         if (!chainVertical && Math.Abs(od.Z) > 0.985) column = true;
-                        ELineType t = ELineType.ltBeam;
-                        try { t = ol.LineType; } catch { }
                         if (gs.SplitAtColumns && column && t != ELineType.ltSpring) return true;
                         if (gs.SplitAtBeams && !column && (t == ELineType.ltBeam || t == ELineType.ltRib)) return true;
                     }
@@ -601,7 +522,7 @@ namespace AxisVM_plugin.Functions
                     s.End = b;
                     s.Length = (b - a).Length;
                     ReadSection(s.Lines[0], s);
-                    try { s.Rib = s.Lines.Any(l => model.Lines.Item[l].LineType == ELineType.ltRib); } catch { }
+                    s.Rib = s.Lines.Any(l => Table.Type[l] == ELineType.ltRib);
                     s.Label = (s.Lines.Count == 1 ? "L" + s.Lines[0] : "L" + s.Lines[0] + "–L" + s.Lines[s.Lines.Count - 1]) +
                               (nSpans > 1 ? " (span " + (k + 1) + "/" + nSpans + ")" : "");
                     spans.Add(s);
@@ -616,37 +537,11 @@ namespace AxisVM_plugin.Functions
         // Results (doc §5.1)
         // ------------------------------------------------------------------
 
-        private readonly Dictionary<long, Tuple<double[], RDisplacementValues[]>> cache = new Dictionary<long, Tuple<double[], RDisplacementValues[]>>();
-
         /// <summary>Global displacement records of a line for one load case; null when there are none.</summary>
         private Tuple<double[], RDisplacementValues[]> LineDisp(int lineId, int caseId)
         {
-            long key = ((long)lineId << 20) | (uint)caseId;
-            Tuple<double[], RDisplacementValues[]> r;
-            if (cache.TryGetValue(key, out r)) return r;
-            r = null;
-            try
-            {
-                IAxisVMDisplacements d = model.Results.Displacements;
-                d.DisplacementSystem = EDisplacementSystem.dsGlobal;
-                Array dArr, xArr;
-                int rc = d.GetLineDisplacementsByLoadCaseId(lineId, caseId, 0, EAnalysisType.atLinearStatic, ELongBoolean.lbFalse, out dArr, out xArr);
-                if (rc > 0 && dArr != null && xArr != null && dArr.Length > 0)
-                {
-                    int n = Math.Min(dArr.Length, xArr.Length);
-                    double[] x = new double[n];
-                    RDisplacementValues[] v = new RDisplacementValues[n];
-                    int dl = dArr.GetLowerBound(0), xl = xArr.GetLowerBound(0);
-                    for (int i = 0; i < n; i++) { x[i] = Convert.ToDouble(xArr.GetValue(xl + i)); v[i] = (RDisplacementValues)dArr.GetValue(dl + i); }
-                    r = Tuple.Create(x, v);
-                }
-            }
-            catch { r = null; }
-            cache[key] = r;
-            return r;
+            LineValues<RDisplacementValues> all = Table.Moves(caseId); double[] x; RDisplacementValues[] v; return all != null && all.Of(lineId, out x, out v) ? Tuple.Create(x, v) : null;
         }
-
-        public void ClearCache() { cache.Clear(); nodes.Clear(); lineNodes.Clear(); }
 
         /// <summary>Unit vector of the checked component for a span (doc settings: Direction).</summary>
         private static Vec Direction(SpanInfo s, DeflectionDirection mode)
@@ -803,6 +698,14 @@ namespace AxisVM_plugin.Functions
             return r;
         }
 
+        private readonly Dictionary<int, RMatrix3x3?> turns = new Dictionary<int, RMatrix3x3?>();
+        /// <summary>The local axes of a member; false when AxisVM does not give them.</summary>
+        private bool Turn(int member, out RMatrix3x3 m)
+        {
+            RMatrix3x3? r; if (!turns.TryGetValue(member, out r)) { RMatrix3x3 x = new RMatrix3x3(); try { r = model.Members.Item[member].GetTrMatrix(ref x) < 0 ? (RMatrix3x3?)null : x; } catch { r = null; } turns[member] = r; }
+            m = r ?? new RMatrix3x3(); return r.HasValue;
+        }
+
         /// <summary>
         /// What a load case puts on a span, in kN downwards: the vertical forces that the span gives to both its ends, from the linear results. So every kind of load counts, also one that arrives from other
         /// beams between the ends. NaN: no results. The sign of the forces is that of ConnectionLoadMath: start +, end −.
@@ -812,10 +715,10 @@ namespace AxisVM_plugin.Functions
             double sum = 0; Vec t = (s.End - s.Start).Unit;
             for (int side = 0; side < 2; side++)
             {
-                int line = side == 0 ? s.Lines[0] : s.Lines[s.Lines.Count - 1]; int[] e = Ends(line); Vec x = (Node(e[1]) - Node(e[0])).Unit; bool start = x.Dot(t) > 0 == (side == 0); Array f = null, at = null; RMatrix3x3 m = new RMatrix3x3();
-                try { if (model.Results.Forces.GetLineForcesByLoadCaseId(line, caseId, 0, EAnalysisType.atLinearStatic, out f, out at) <= 0 || f == null || f.Length == 0) return double.NaN; if (model.Members.Item[model.Lines.Item[line].MemberID].GetTrMatrix(ref m) < 0) return double.NaN; } catch { return double.NaN; }
-                int pick = 0; for (int i = 1; i < at.Length; i++) { double a = Convert.ToDouble(at.GetValue(at.GetLowerBound(0) + i)), b = Convert.ToDouble(at.GetValue(at.GetLowerBound(0) + pick)); if (start ? a < b : a > b) pick = i; }
-                RLineForceValues v = (RLineForceValues)f.GetValue(f.GetLowerBound(0) + pick); bool rows = Math.Abs(new Vec(m.e11, m.e12, m.e13).Dot(x)) > 0.999; Vec ex = rows ? new Vec(m.e11, m.e12, m.e13) : new Vec(m.e11, m.e21, m.e31); double turn = ex.Dot(x) < 0 ? -1 : 1;
+                int line = side == 0 ? s.Lines[0] : s.Lines[s.Lines.Count - 1]; int[] e = Ends(line); Vec x = (Node(e[1]) - Node(e[0])).Unit; bool start = x.Dot(t) > 0 == (side == 0); RLineForceValues[] f; double[] at; RMatrix3x3 m;
+                LineValues<RLineForceValues> all = Table.Forces(caseId); if (all == null || !all.Of(line, out at, out f) || !Turn(Table.Member[line], out m)) return double.NaN;
+                int pick = 0; for (int i = 1; i < at.Length; i++) if (start ? at[i] < at[pick] : at[i] > at[pick]) pick = i;
+                RLineForceValues v = f[pick]; bool rows = Math.Abs(new Vec(m.e11, m.e12, m.e13).Dot(x)) > 0.999; Vec ex = rows ? new Vec(m.e11, m.e12, m.e13) : new Vec(m.e11, m.e21, m.e31); double turn = ex.Dot(x) < 0 ? -1 : 1;
                 double up = v.lfvNx * turn * ex.Z + v.lfvVy * turn * (rows ? m.e23 : m.e32) + v.lfvVz * m.e33; sum += start ? up : -up;
             }
             return -sum;
@@ -910,7 +813,7 @@ namespace AxisVM_plugin.Functions
         /// <summary>Reads results and checks every span of both groups.</summary>
         public virtual SlsRun Run(TimberSlsSettings st, List<ModelLoadCase> modelCases)
         {
-            ClearCache();
+            Renew(); Tell("Reading the model"); ModelTable whole = Table;
             SlsRun run = new SlsRun { Settings = st };
             run.Cases = EffectiveCases(modelCases, st);
             run.Combinations = Combinations(st, run.Cases, run.Notes);
@@ -925,18 +828,22 @@ namespace AxisVM_plugin.Functions
             if (spans.Count == 0) { run.Notes.Add("No members in Floor or Roof."); return run; }
             if (caseIds.Count == 0) { run.Notes.Add("No load combination to check."); return run; }
 
-            HashSet<int> missingAll = new HashSet<int>();
-            foreach (SpanInfo s in spans)
+            // everything is read from AxisVM here; the spans after that are plain arithmetic and run side by side
+            for (int i = 0; i < caseIds.Count; i++) { Tell("Reading the results, load case " + (i + 1) + " of " + caseIds.Count); whole.Moves(caseIds[i]); }
+            Tell("Checking " + spans.Count + (spans.Count == 1 ? " span" : " spans"));
+            HashSet<int> missingAll = new HashSet<int>(); SpanResult[] done = new SpanResult[spans.Count]; List<string>[] said = new List<string>[spans.Count]; List<int>[] gone = new List<int>[spans.Count];
+            System.Threading.Tasks.Parallel.For(0, spans.Count, index =>
             {
+                SpanInfo s = spans[index]; List<string> notes = said[index] = new List<string>();
                 GroupSettings g = st.Group(s.Group);
                 SpanResult r = new SpanResult { Span = s, Settings = g, Type = st.TypeOf(s.Lines) };
                 List<int> missing;
                 AbsoluteDeflections ad = ReadAbsolute(s, caseIds, st.General, out missing);
-                double axisFactor = AxisFactor(s, st.General); r.Kdef = Kdef(s, g, out r.KdefNote); BoardsOn(r, st, run.Notes); if (r.Deck != null) axisFactor /= st.Deck.AfterCreep ? r.Deck.RatioAfterCreep : r.Deck.Ratio;
+                double axisFactor = AxisFactor(s, st.General); r.Kdef = Kdef(s, g, out r.KdefNote); BoardsOn(r, st, notes); if (r.Deck != null) axisFactor /= st.Deck.AfterCreep ? r.Deck.RatioAfterCreep : r.Deck.Ratio;
                 if (axisFactor != 1.0) ad.Scale(axisFactor);
-                foreach (int m in missing) missingAll.Add(m);
+                gone[index] = missing;
                 if (ad.X.Length < 2 || ad.W.Count == 0) r.Error = "No displacement results (run a linear static analysis).";
-                if (!s.IsTimber) run.Notes.Add(s.Group + " " + s.Label + ": material " + s.Material + " is not timber; checked anyway.");
+                if (!s.IsTimber) notes.Add(s.Group + " " + s.Label + ": material " + s.Material + " is not timber; checked anyway.");
                 r.LRep = s.Length;
                 if (r.Error == null)
                 {
@@ -981,12 +888,14 @@ namespace AxisVM_plugin.Functions
                     }
                     r.DeflUc = r.Governing == null ? 0 : r.Governing.Uc;
                 }
-                run.Spans.Add(r);
-            }
+                done[index] = r;
+            });
+            run.Spans.AddRange(done); foreach (List<string> n in said) run.Notes.AddRange(n); foreach (List<int> g in gone) missingAll.UnionWith(g);
             if (missingAll.Count > 0)
                 run.Notes.Add("No results for load case(s): " + string.Join(", ", missingAll.Select(i => run.Cases.ContainsKey(i) ? run.Cases[i].Name : i.ToString())) +
                     ". Treated as zero where other cases had results; run the linear static analysis.");
 
+            if (st.Vibration.Method != VibrationMethod.Off) Tell("Checking the vibration");
             Vibration(run, st);
             return run;
         }
@@ -1042,6 +951,7 @@ namespace AxisVM_plugin.Functions
                 if (wsysCase == 0) run.Notes.Add("w_sys load case '" + v.WsysLoadCase + "' not found: f1 from the formula instead.");
             }
 
+            Dictionary<int, List<SpanResult>> chains = run.Spans.Where(x => x.Span.Group == "Floor" && !x.Span.Cantilever).GroupBy(x => x.Span.ChainId).ToDictionary(g => g.Key, g => g.ToList());
             foreach (SpanResult r in floor)
             {
                 SpanInfo s = r.Span;
@@ -1075,7 +985,7 @@ namespace AxisVM_plugin.Functions
                 r.VibField = "b " + TimberSlsMath.Num(width, 2) + " m, s " + TimberSlsMath.Num(spacing, 2) + " m, (EI)_T " + TimberSlsMath.Sig(eiT) +
                              " Nm²/m, m " + TimberSlsMath.Num(mass, 1) + " kg/m² " + from + (ov == null ? " (defaults)" : " (member values)") + (r.Deck == null ? "" : ", " + r.DeckNote);
                 // Span: own span; a two-span chain is a double span floor; more spans: largest span (9.3.2.1(3))
-                List<SpanResult> chain = run.Spans.Where(x => x.Span.ChainId == s.ChainId && x.Span.Group == "Floor" && !x.Span.Cantilever).ToList();
+                List<SpanResult> chain = chains[s.ChainId];
                 double l = s.Length, l2 = 0;
                 if (v.SpanChoice == SpanChoice.LargestInGroup) l = largest;
                 else if (chain.Count == 2) { l = chain.Max(x => x.Span.Length); l2 = chain.Min(x => x.Span.Length); }
