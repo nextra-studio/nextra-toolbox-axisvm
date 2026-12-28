@@ -575,14 +575,14 @@ namespace AxisVM_plugin.Core
         }
 
         /// <summary>The same in one or two sentences, where there is little room.</summary>
-        public string ShortLimits() { return Method == VibrationMethod.En1995_2025 && Supports != SupportSource.Rigid ? "Only the supporting beams " + (Supports == SupportSource.Model ? "of the model" : "typed in the settings") + " move; other supports are rigid." : "Supports are taken as rigid: movement of main beams and other soft supports is not in it. For that use the tool Floor vibration."; }
+        public string ShortLimits() { return Method == VibrationMethod.En1995_2025 && Supports != SupportSource.Rigid ? "Only the supporting beams " + (Supports == SupportSource.Model ? "of the model" : "typed in the settings") + " move; other supports are rigid." : "Supports are taken as rigid: movement of main beams and other soft supports is not in the result of the joists. For that use the tool Floor vibration."; }
 
         /// <summary>What the vibration check leaves out; stands beside its results everywhere.</summary>
         public string Limits()
         {
             bool moves = Method == VibrationMethod.En1995_2025 && Supports != SupportSource.Rigid;
             return (moves ? "Limits of this check: only the supporting beams " + (Supports == SupportSource.Model ? "found in the model" : "typed in the settings") + " move, by (9.16) and (9.20). All other supports are taken as rigid."
-                : "Limits of this check: the supports are taken as rigid. Vibration of main beams, soft supports and connections that give way are not in it. If a floor rests on a main beam or another soft support, its real frequency is lower and it moves more than shown here: check it with the tool Floor vibration, which uses the modes of the whole model.")
+                : "Limits of this check: each beam is checked alone, on rigid supports. A main beam gets its own result, but its movement is not in the result of the joists on it. Soft supports and connections that give way are not in it either. If a floor rests on a main beam or another soft support, its real frequency is lower and it moves more than shown here: check it with the tool Floor vibration, which uses the modes of the whole model.")
                 + " Each span is checked by the formulas of the standard, not by a dynamic analysis of the building.";
         }
 

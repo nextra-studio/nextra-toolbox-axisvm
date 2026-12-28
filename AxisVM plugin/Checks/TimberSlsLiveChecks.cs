@@ -102,7 +102,7 @@ internal static class TimberSlsLiveChecks
             double want = (1 + 0.1 * 2) * 1000 / 9.81 / 0.6; Near(a.Vib25In.Mass, want, 1e-3, "A: mass from the load cases [kg/m²]"); foreach (SpanResult r in c2) Near(r.Vib25In.Mass, want, 1e-3, "C, " + r.Span.Label + ": the same mass on a continuous beam");
             CaseOverride half = new CaseOverride { Name = q.Name, Role = LoadRole.Variable, Group = q.Default.Group, Psi0 = q.Default.Psi0, Psi1 = q.Default.Psi1, Psi2 = q.Default.Psi2, Imposed = true, Mass = 50 }; st.Cases.Add(half); Near(backend.Run(st, cases).Spans.First(r => r.Span.Lines.Contains(ss)).Vib25In.Mass, (1 + 0.5 * 2) * 1000 / 9.81 / 0.6, 1e-3, "50 % of the live load by hand"); st.Cases.Clear();
 
-            Automatic(model, backend, cases);
+            Automatic(model, backend, cases); NotTimber(model, backend, cases);
 
             // Each-line mode: the two-span beam is still two spans; a forced 'span' type on the cantilever
             st.General.SpanMode = SpanMode.EachLine;
@@ -206,7 +206,7 @@ internal static class TimberSlsLiveChecks
         }
     }
 
-    private static int main0; private static readonly List<int> mains = new List<int>(), joists = new List<int>();
+    private static int steelLine, main0; private static readonly List<int> mains = new List<int>(), joists = new List<int>();
     /// <summary>Nothing typed: what is a joist, what a beam, and how much floor each has. The check leaves the results of AxisVM alone.</summary>
     private static void Automatic(IAxisVMModel model, TimberSlsBackend backend, List<ModelLoadCase> cases)
     {
@@ -216,6 +216,16 @@ internal static class TimberSlsLiveChecks
         List<SpanResult> five = run.Spans.Where(r => r.Span.Lines.Any(joists.Contains)).ToList(); Check(five.Count == 5 && five.All(r => r.Span.Field.Role == FloorRole.Joist && Math.Abs(r.Span.Length - 4) < 1e-6), "5 joists of 4 m"); Check(five.All(r => Math.Abs(r.Span.Field.Spacing - 0.6) < 1e-6 && Math.Abs(r.Span.Field.Width - 2.4) < 1e-6), "0.6 m apart, 2.4 m of floor, without typing: " + five[2].Span.Field.Spacing + ", " + five[2].Span.Field.Width);
         SpanResult alone = run.Spans.First(r => r.Span.Lines.Contains(main0)); Check(alone.Span.Field.Role == FloorRole.Beam && Math.Abs(alone.Span.Field.Width - 2) < 1e-6, "a beam 2 m from the next one: 2 m of floor on it"); Near(alone.Vib25In.Mass, 1.2 * 1000 / 9.81 / 2, 1e-3, "its floor mass [kg/m²]");
         VibOverride own = new VibOverride { Line = joists[2], Role = FloorRole.Beam, Width = 1.5 }; st.VibOverrides[joists[2]] = own; SpanResult chosen = backend.Run(st, cases).Spans.First(r => r.Span.Lines.Contains(joists[2])); Check(chosen.Span.Field.Role == FloorRole.Beam && chosen.Span.Field.Width == 1.5, "a joist called a beam by hand, with a width of its own");
+    }
+
+    /// <summary>A steel beam in the selection or in an old list is left out, not checked.</summary>
+    private static void NotTimber(IAxisVMModel m, TimberSlsBackend backend, List<ModelLoadCase> cases)
+    {
+        foreach (int l in new[] { main0, steelLine }) m.Lines.Selected[l] = ELongBoolean.lbTrue; int left; List<int> got = backend.SelectedLines(out left); foreach (int l in new[] { main0, steelLine }) m.Lines.Selected[l] = ELongBoolean.lbFalse;
+        Check(got.Count == 1 && got[0] == main0 && left == 1, "timber and steel selected: only the timber beam is taken, " + left + " left out");
+        TimberSlsSettings st = new TimberSlsSettings(); st.FloorLines.AddRange(new[] { main0, steelLine }); List<string> said = new List<string>(); List<SpanInfo> shown = backend.Preview(st, said); SlsRun run = backend.Run(st, cases);
+        Check(shown.Count == 1 && run.Spans.Count == 1 && run.Spans[0].Span.Lines.Contains(main0) && run.Notes.Concat(said).Count(n => n.Contains("not of timber")) == 2, "a steel beam in the list is not shown and not checked: " + string.Join(" ", said));
+        st.FloorLines.Remove(main0); run = backend.Run(st, cases); Check(run.Spans.Count == 0, "only steel: nothing is checked: " + string.Join(" ", run.Notes));
     }
 
     private static void Build(IAxisVMModel m, out int ss, out int cant, out int[] two, out int gCase, out int qCase)
@@ -255,6 +265,10 @@ internal static class TimberSlsLiveChecks
             int far = node(20 + 0.6 * i, 14); joists.Add(beam(at, far)); Support(m, far, true, true, true, false, false, false);
         }
         main0 = ss;
+
+        // E: a steel beam, far from the others
+        int steel = m.Materials.AddFromCatalog(ENationalDesignCode.ndcEuroCode, "S 235"); int e0 = node(40, 0), e1 = node(44, 0); RLineGeomData line0 = new RLineGeomData(); RPoint3d none = new RPoint3d();
+        steelLine = m.Lines.Add(e0, e1, ELineGeomType.lgtStraightLine, ref line0); m.Lines.Item[steelLine].DefineAsBeam(steel, sec, sec, ref none, ref none); Support(m, e0, true, true, true, false, false, true); Support(m, e1, false, true, true, false, false, false);
 
         int gg = m.LoadGroups.Add("Permanent", ELoadGroupType.lgtPermanent, ELongBoolean.lbFalse, EGroupCombinationType.gctAdditive);
         int qg = m.LoadGroups.Add("Floor A", ELoadGroupType.lgtIncidental, ELongBoolean.lbFalse, EGroupCombinationType.gctAdditive);

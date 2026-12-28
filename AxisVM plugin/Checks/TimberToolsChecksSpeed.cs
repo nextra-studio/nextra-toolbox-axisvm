@@ -9,7 +9,7 @@ using Nextra.Results;
 
 internal static partial class TimberToolsChecks
 {
-    /// <summary>What every tool reads when it opens, on a large model: the file named in NEXTRA_SPEED_MODEL, best a copy. Nothing is changed or saved.</summary>
+    /// <summary>What every tool reads when it opens, on a large model: the file named in NEXTRA_SPEED_MODEL, best a copy. Only "Send to Rhino" changes the open model (it marks what it sent); nothing is saved.</summary>
     private static void BigRead()
     {
         string file = Environment.GetEnvironmentVariable("NEXTRA_SPEED_MODEL"); if (string.IsNullOrEmpty(file)) { Console.WriteLine("      NEXTRA_SPEED_MODEL is not set: nothing to do"); return; }
@@ -70,6 +70,28 @@ internal static partial class TimberToolsChecks
             if (same < one) throw new Exception(same + " of " + one); return same + " of " + one + " the same; " + singles.Count + " members of one line, " + built.Select(l => t.Member[l]).Distinct().Count() + " members";
         });
         time("Send, loads", () => LinkLoads.Read(m).NotSent.Count); time("Send, extras", () => LinkExtras.Read(m).Hinges.Count);
+        time("Panel fastener, lines and nodes", () => new PanelFastenerFunction.Net(m).Lines.Count);
+        List<int> some = built.Where(t.IsMember).Take(40).ToList(); time("End pins, 40 lines", () => EndPinAssignFunction.Plan(m, some, new EndPinSettings(), false).Chains);
+        ConnectionLoadExtractorFunction.Scope scope = null; time("Connection loads, 6 lines", () => { scope = ConnectionLoadExtractorFunction.Prepare(m, some.Take(6).ToList(), new HashSet<int>()); return scope.Ends.Count + " ends, " + scope.Combinations.Count + " combinations"; });
+        time("its values of 3 combinations", () => scope == null || scope.Combinations.Count == 0 ? "no combinations" : ConnectionLoadExtractorFunction.Extract(m, scope, Enumerable.Range(1, Math.Min(3, scope.Combinations.Count)).ToList(), false, ForceAxes.Global, new CustomAxes(0, 0)).All.Count + " rows");
+        time("Joist check, reading 4 lines", () => JoistCheckFunction.Read(m_app, m, some.Take(4).ToList(), new List<Joist>()).Spans.Count + " spans");
+        string export = Environment.GetEnvironmentVariable("NEXTRA_SPEED_LINK"); if (!string.IsNullOrEmpty(export)) time("Load from Rhino, look at the file", () => LinkLoader.Preview(m, export, LinkLoader.UnitsOf(export), 0.001).Build.Count + " objects to build");
+        foreach (string kind in new[] { "line_forces", "displacements", "surface_forces" }) { string k = kind; time("Results, " + k + " of one case", () => live.Kinds.All(x => x.Key != k) || live.Cases.Count == 0 ? "none" : live.Table(ResultKind.Find(k), live.Cases[0]).Rows.Count + " rows"); }
+        time("steps of Timber SLS", () =>
+        {
+            System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew(); IAxisVMDisplacements d = m.Results.Displacements; d.DisplacementSystem = EDisplacementSystem.dsGlobal; Array n, v, x; int lc = 1; while (lc < m.LoadCases.Count && d.GetAllLineDisplacementsByLoadCaseId(lc, 0, EAnalysisType.atLinearStatic, ELongBoolean.lbFalse, out n, out v, out x) <= 0) lc++;
+            w.Restart(); d.GetAllLineDisplacementsByLoadCaseId(lc, 0, EAnalysisType.atLinearStatic, ELongBoolean.lbFalse, out n, out v, out x); string all = "all lines " + w.Elapsed.TotalSeconds.ToString("0.00") + " s"; int[] ask = built.Where(t.IsMember).Take(500).ToArray();
+            w.Restart(); int got = 0; limit = 40; foreach (int l in ask) if (d.GetLineDisplacementsByLoadCaseId(l, lc, 0, EAnalysisType.atLinearStatic, ELongBoolean.lbFalse, out v, out x) > 0) got++; all += ", one line " + (w.Elapsed.TotalMilliseconds / ask.Length).ToString("0.00") + " ms (" + got + " of " + ask.Length + "); " + m.LoadCases.Count + " load cases, " + built.Count(t.IsMember) + " beam lines";
+            TimberSlsBackend r = new TimberSlsBackend(m_app, m); w.Restart(); double last = 0; string step = "start"; List<string> said = new List<string>(); r.Progress = text => { double s = w.Elapsed.TotalSeconds; if (s - last > 0.4) said.Add((s - last).ToString("0.0") + " s " + step); last = s; step = text; }; SlsRun run = r.Run(st, r.ReadLoadCases()); said.Add((w.Elapsed.TotalSeconds - last).ToString("0.0") + " s " + step);
+            return all + "\n         " + run.Spans.Count + " spans, " + run.Combinations.Count + " combinations: " + string.Join("\n         ", said);
+        });
+        limit = 15; TimberSlsForm sls = null; string kept = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nextra-bigread-" + Guid.NewGuid().ToString("N")); Environment.SetEnvironmentVariable("NEXTRA_TIMBERSLS_DIR", kept); System.Reflection.BindingFlags inside = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        TimberSlsBackend own = new TimberSlsBackend(m_app, m); st.Roof = own.LoadSettings().Roof; own.SaveSettings(st);
+        time("Timber SLS, opening the window", () => { sls = new TimberSlsForm(new TimberSlsBackend(m_app, m)); sls.Show(); System.Windows.Forms.Application.DoEvents(); return ""; });
+        System.Windows.Forms.TabControl pages = sls == null ? null : (System.Windows.Forms.TabControl)typeof(TimberSlsForm).GetField("tabs", inside).GetValue(sls);
+        if (pages != null) foreach (int i in new[] { 1, 2, 3 }) time("Timber SLS, tab " + (i + 1), () => { pages.SelectedIndex = i; System.Windows.Forms.Application.DoEvents(); return pages.TabPages[i].Text; });
+        limit = 60; if (sls != null) time("Timber SLS, run of all beams with the drawing", () => { if (m.Results.get_ResultCaseCount(EAnalysisType.atLinearStatic) == 0) return "the model has no results"; typeof(TimberSlsForm).GetMethod("RunCheck", inside).Invoke(sls, null); System.Windows.Forms.Application.DoEvents(); SlsRun done = (SlsRun)typeof(TimberSlsForm).GetField("run", inside).GetValue(sls); if (done == null) throw new Exception("nothing was checked"); return done.Spans.Count + " spans"; }); limit = 15;
+        if (sls != null) time("Timber SLS, back to the vibration tab and close", () => { pages.SelectedIndex = 3; System.Windows.Forms.Application.DoEvents(); pages.SelectedIndex = 4; System.Windows.Forms.Application.DoEvents(); sls.Close(); return ""; }); try { System.IO.Directory.Delete(kept, true); } catch { }
         limit = 150; time("Send to Rhino", () => { string link = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "nextra-bigread-" + Guid.NewGuid().ToString("N") + ".json"); try { System.IO.File.WriteAllText(link, "{}"); SendResult r = RhinoLinkSender.Send(m, link); return new System.IO.FileInfo(link).Length / 1000000 + " MB"; } finally { try { System.IO.File.Delete(link); } catch { } } });
         limit = 15; time("outline of a load panel", () => { if (m.LoadPanels.Count == 0) return "no panels"; PanelBoundaryResolver.Result r; string err; PanelBoundaryResolver.TryResolve(m, 1, out r, out err); return err ?? "" + r.Segments.Count; });
     }

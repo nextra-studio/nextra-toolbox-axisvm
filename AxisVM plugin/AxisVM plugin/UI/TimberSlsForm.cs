@@ -258,9 +258,9 @@ namespace AxisVM_plugin.UI
             Cursor = Cursors.WaitCursor; try
             {
                 int skipped; List<int> ids = backend.SelectedLines(out skipped);
-                if (ids.Count == 0) { Say("Nothing to add", "Select timber beams or ribs in AxisVM first." + (skipped > 0 ? " The " + Kit.Count(skipped, "selected line is", "selected lines are") + " no beam or rib." : ""), Tone.Info); return; }
+                if (ids.Count == 0) { Say("Nothing to add", "Select timber beams or ribs in AxisVM first." + (skipped > 0 ? " The " + Kit.Count(skipped, "selected line is", "selected lines are") + " no timber beam or rib." : ""), Tone.Info); return; }
                 List<int> target = floor ? st.FloorLines : st.RoofLines, other = floor ? st.RoofLines : st.FloorLines; HashSet<int> now = new HashSet<int>(ids), had = new HashSet<int>(target); int moved = other.RemoveAll(now.Contains), added = 0; foreach (int id in ids) if (had.Add(id)) { target.Add(id); added++; }
-                FillMembers(); SetStatus(Kit.Count(added, "line", "lines") + " added to " + (floor ? "Floor" : "Roof") + (moved > 0 ? ", " + moved + " moved from the other group" : "") + (skipped > 0 ? "; " + skipped + " that are no beam or rib left out" : "") + ".");
+                FillMembers(); SetStatus(Kit.Count(added, "line", "lines") + " added to " + (floor ? "Floor" : "Roof") + (moved > 0 ? ", " + moved + " moved from the other group" : "") + (skipped > 0 ? "; " + skipped + " that are no timber beam or rib left out" : "") + ".");
             }
             finally { Cursor = Cursors.Default; }
         }
@@ -892,8 +892,7 @@ namespace AxisVM_plugin.UI
                 sb.AppendLine("References tried (critical one used):");
                 foreach (string cand in r.Candidates) sb.AppendLine("  " + cand);
             }
-            sb.AppendLine("Material " + s.Material + ",  section " + s.Section + ",  E = " + F(s.E / 1e6, 0) + " N/mm²,  Iy = " + TimberSlsMath.Sig(s.Iy * 1e12) + " mm⁴" +
-                (s.IsTimber ? "" : "   (not timber)"));
+            sb.AppendLine("Material " + s.Material + ",  section " + s.Section + ",  E = " + F(s.E / 1e6, 0) + " N/mm²,  Iy = " + TimberSlsMath.Sig(s.Iy * 1e12) + " mm⁴");
             if (r.Deck != null) sb.AppendLine("Boards: EI " + F(r.Deck.Joist / 1e9, 0) + " -> " + F(r.Deck.Together / 1e9, 0) + " kNm²,  " + r.DeckNote + ",  EN 1995-1-1 Annex B" + (double.IsNaN(r.Deck.GammaTop) ? "" : ",  γ above " + F(r.Deck.GammaTop, 2)) + (double.IsNaN(r.Deck.GammaBottom) ? "" : ",  γ below " + F(r.Deck.GammaBottom, 2)));
             sb.AppendLine("kdef = " + F(r.Kdef, 2) + " (" + r.KdefNote + "),  creep model " + r.Settings.CreepModel + ",  precamber w_c = " + F(r.Settings.PrecamberMm, 1) + " mm");
             if (r.Error != null) { sb.AppendLine(); sb.AppendLine("ERROR: " + r.Error); return sb.ToString(); }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Live checks for Functions/LoadPanelOps.cs. Needs a running AxisVM with a model open: test geometry is built
+  Live checks for Functions/LoadPanelOps.cs. Starts an AxisVM of its own: test geometry is built
   at x >= 100 m, every operation is run and checked, and everything created is deleted again. The ops file is
   compiled in by link, so these checks always test exactly what the add-on ships.
   Build:  MSBuild Checks\LoadPanelToolsLiveChecks.csproj /p:Configuration=Debug
@@ -34,12 +34,14 @@
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.Windows.Forms" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\AxisVM plugin\Functions\LoadPanelOps.cs">
       <Link>LoadPanelOps.cs</Link>
     </Compile>
     <Compile Include="LoadPanelToolsLiveChecks.cs" />
+    <Compile Include="AxisVmDialogGuard.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

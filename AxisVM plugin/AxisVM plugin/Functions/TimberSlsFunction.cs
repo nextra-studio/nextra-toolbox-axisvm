@@ -207,7 +207,7 @@ namespace AxisVM_plugin.Functions
         private readonly IAxisVMModel model;
         private ModelTable table;
         /// <summary>The model in bulk; read once, and again with Renew.</summary>
-        private ModelTable Table { get { return table ?? (table = new ModelTable(model)); } }
+        internal ModelTable Table { get { return table ?? (table = new ModelTable(model)); } }
         /// <summary>Forgets what was read: the model or its results may have changed.</summary>
         public void Renew() { table = null; turns.Clear(); }
         /// <summary>Tells what a long run is doing.</summary>
@@ -235,7 +235,7 @@ namespace AxisVM_plugin.Functions
         // Selection
         // ------------------------------------------------------------------
 
-        /// <summary>Selected beam / rib lines, including every line of every selected member.</summary>
+        /// <summary>Selected timber beam / rib lines, including every line of every selected member.</summary>
         public virtual List<int> SelectedLines(out int skipped, bool renew = true)
         {
             skipped = 0; if (renew) Renew();
@@ -263,9 +263,17 @@ namespace AxisVM_plugin.Functions
             List<int> beams = new List<int>();
             foreach (int id in ids)
             {
-                if (Table.IsMember(id)) beams.Add(id); else skipped++;
+                if (Table.IsMember(id) && IsTimber(id)) beams.Add(id); else skipped++;
             }
             return beams;
+        }
+
+        private bool IsTimber(int line) { return Table.MaterialOf(Table.Material[line]).Timber; }
+        /// <summary>The lines of a group that are of timber; steel and concrete are left out. Lines that are gone stay in, for the note about them.</summary>
+        private List<int> TimberOf(List<int> lines, List<string> notes)
+        {
+            List<int> timber = lines.Where(l => !Table.Has(l) || IsTimber(l)).ToList(); int other = lines.Count - timber.Count;
+            if (other > 0) notes.Add(Kit.Count(other, "line is", "lines are") + " not of timber and left out."); return timber;
         }
 
         /// <summary>A short description of a line for the member lists.</summary>
@@ -882,11 +890,11 @@ namespace AxisVM_plugin.Functions
             if (left.Length > 0) run.Notes.Add("Not counted, because their role is Ignore (a load case without a load group starts so): " + string.Join(", ", left) + ".");
 
             List<SpanInfo> spans = new List<SpanInfo>();
-            spans.AddRange(BuildSpans(st.FloorLines, "Floor", st.General, run.Notes));
-            spans.AddRange(BuildSpans(st.RoofLines, "Roof", st.General, run.Notes));
+            spans.AddRange(BuildSpans(TimberOf(st.FloorLines, run.Notes), "Floor", st.General, run.Notes));
+            spans.AddRange(BuildSpans(TimberOf(st.RoofLines, run.Notes), "Roof", st.General, run.Notes));
             for (int i = 0; i < spans.Count; i++) spans[i].Index = i;
             Tell("Looking for joists and floor widths"); FindFields(spans, st);
-            if (spans.Count == 0) { run.Notes.Add("No members in Floor or Roof."); return run; }
+            if (spans.Count == 0) { run.Notes.Add("No timber members in Floor or Roof."); return run; }
             if (caseIds.Count == 0) { run.Notes.Add("No load combination to check."); return run; }
 
             if (!whole.Analysed) { run.Notes.Clear(); run.Notes.Add(NoResults); return run; }
@@ -953,7 +961,6 @@ namespace AxisVM_plugin.Functions
                 done[index] = r;
             });
             run.Spans.AddRange(done); foreach (List<string> n in said) run.Notes.AddRange(n); foreach (List<int> g in gone) missingAll.UnionWith(g);
-            foreach (IGrouping<string, SpanInfo> other in spans.Where(s => !s.IsTimber).GroupBy(s => s.Material)) run.Notes.Add(Kit.Count(other.Count(), "span is", "spans are") + " of " + (other.Key.Length > 0 ? other.Key : "no material") + ", not timber (" + string.Join(", ", other.Take(4).Select(s => s.Label)) + (other.Count() > 4 ? ", ..." : "") + "); checked anyway.");
             if (missingAll.Count > 0)
                 run.Notes.Add("No results for load case(s): " + string.Join(", ", missingAll.Select(i => run.Cases.ContainsKey(i) ? run.Cases[i].Name : i.ToString())) +
                     ". Treated as zero where other cases had results; run the linear static analysis.");
@@ -991,13 +998,13 @@ namespace AxisVM_plugin.Functions
         /// <summary>The beams of both groups with their floor, before any check: what the tables and the 3D views show.</summary>
         public virtual List<SpanInfo> Preview(TimberSlsSettings st, List<string> notes)
         {
-            List<SpanInfo> all = BuildSpans(st.FloorLines, "Floor", st.General, notes).Concat(BuildSpans(st.RoofLines, "Roof", st.General, notes)).ToList(); for (int i = 0; i < all.Count; i++) all[i].Index = i; FindFields(all, st); return all;
+            List<SpanInfo> all = BuildSpans(TimberOf(st.FloorLines, notes), "Floor", st.General, notes).Concat(BuildSpans(TimberOf(st.RoofLines, notes), "Roof", st.General, notes)).ToList(); for (int i = 0; i < all.Count; i++) all[i].Index = i; FindFields(all, st); return all;
         }
 
         /// <summary>The members of both groups as joists for the window with the boards.</summary>
         public virtual List<DeckJoist> Joists(TimberSlsSettings st)
         {
-            List<string> notes = new List<string>(); List<SpanInfo> all = BuildSpans(st.FloorLines, "Floor", st.General, notes).Concat(BuildSpans(st.RoofLines, "Roof", st.General, notes)).ToList(); FindFields(all, st); return all.Where(s => s.Area > 0 && s.Depth > 0 && s.E > 0).Select(s => JoistOf(s, st)).ToList();
+            List<string> notes = new List<string>(); List<SpanInfo> all = BuildSpans(TimberOf(st.FloorLines, notes), "Floor", st.General, notes).Concat(BuildSpans(TimberOf(st.RoofLines, notes), "Roof", st.General, notes)).ToList(); FindFields(all, st); return all.Where(s => s.Area > 0 && s.Depth > 0 && s.E > 0).Select(s => JoistOf(s, st)).ToList();
         }
         public virtual List<TimberMaterial> Materials() { return TimberMaterials.Load(app, model); }
 

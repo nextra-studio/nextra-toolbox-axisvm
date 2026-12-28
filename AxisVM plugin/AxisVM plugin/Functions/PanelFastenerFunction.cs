@@ -175,13 +175,13 @@ namespace AxisVM_plugin.Functions
         }
 
         /// <summary>Nodes and straight lines of the model, read once: asking AxisVM for each of them again and again takes minutes in a large model.</summary>
-        private sealed class Net
+        internal sealed class Net
         {
             public readonly IAxisVMModel M; private readonly List<double[]> at = new List<double[]> { null }; private readonly Dictionary<string, List<int>> grid = new Dictionary<string, List<int>>(); public readonly Dictionary<int, int[]> Lines = new Dictionary<int, int[]>();
             public Net(IAxisVMModel m)
             {
                 M = m; LinkState.BeginCache(m);
-                try { for (int i = 1, n = m.Nodes.Count; i <= n; i++) Keep(LinkState.NodeXyz(m, i)); for (int l = 1, n = m.Lines.Count; l <= n; l++) if (!LinkState.IsArc(m, l)) Lines[m.Lines.get_UID(l)] = LinkState.LineNodes(m, l); }
+                try { for (int i = 1, n = m.Nodes.Count; i <= n; i++) Keep(LinkState.NodeXyz(m, i)); int count = m.Lines.Count; Array uid; if (count == 0) return; if (m.Lines.BulkGetUIDs(Enumerable.Range(1, count).ToArray(), out uid) <= 0 || uid == null || uid.Length != count) throw new InvalidOperationException("AxisVM did not give the lines."); int[] uids = ModelTable.Copy<int>(uid); for (int l = 1; l <= count; l++) if (!LinkState.IsArc(m, l)) Lines[uids[l - 1]] = LinkState.LineNodes(m, l); }
                 finally { LinkState.EndCache(); }
             }
             private static string Key(double[] p, int i, int j, int k) { return (Math.Floor(p[0] / 0.01) + i) + "," + (Math.Floor(p[1] / 0.01) + j) + "," + (Math.Floor(p[2] / 0.01) + k); }

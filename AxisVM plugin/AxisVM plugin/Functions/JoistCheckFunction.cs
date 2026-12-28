@@ -75,7 +75,7 @@ namespace AxisVM_plugin.Functions
             DesignReader.Combinations(b, j.Uls, j.Notes);
             int more = b.AddContinuing(lines); if (more > 0) j.Notes.Add(Kit.Count(more, "line", "lines") + " in line with the selected joists were added, because the forces at a support come from both sides.");
             List<SpanInfo> spans = b.BuildSpans(lines, "Joists", new GeneralSettings(), j.Notes); List<string> other = new List<string>(); ResultKind kind = ResultKind.Find("line_forces");
-            Dictionary<int, Dictionary<int, List<ResultRow>>> forces = has.Where(h => j.Cases.ContainsKey(h.Id) && j.Cases[h.Id].Load.Role != LoadRole.Ignore).ToDictionary(h => h.Id, h => live.Table(kind, h).Rows.Where(r => r.Element.What == "line").GroupBy(r => r.Element.Id).ToDictionary(g => g.Key, g => g.ToList()));
+            Dictionary<int, Dictionary<int, List<ResultRow>>> forces = live.OfLines(kind, has.Where(h => j.Cases.ContainsKey(h.Id) && j.Cases[h.Id].Load.Role != LoadRole.Ignore), spans.SelectMany(s => s.Lines)).ToDictionary(h => h.Case.Id, h => h.Rows.Where(r => r.Element.What == "line").GroupBy(r => r.Element.Id).ToDictionary(g => g.Key, g => g.ToList()));
             foreach (SpanInfo s in spans)
             {
                 string[] sections = s.Lines.Select(b.SectionOf).Distinct().ToArray(); if (sections.Length > 1) { j.Notes.Add(s.Label + " was left out: it has more than one section, " + string.Join(" and ", sections) + "."); continue; }

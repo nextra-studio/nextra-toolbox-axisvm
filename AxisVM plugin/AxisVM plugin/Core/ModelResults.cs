@@ -435,6 +435,8 @@ namespace AxisVM_plugin.Core
         /// Splits AxisVM's "one long list with the number of sections per item" into rows. <paramref name="lineOf"/> gives
         /// the line of the i-th item.
         /// </summary>
+        /// <summary>Only these lines get rows; null: all.</summary>
+        internal HashSet<int> Only;
         private void Sections(Array counts, Array values, Array pos, Func<int, int> lineOf, ResultTable t, Func<object, double[]> read)
         {
             if (counts == null || values == null || pos == null) return;
@@ -444,7 +446,7 @@ namespace AxisVM_plugin.Core
                 item++;
                 int n = Convert.ToInt32(count);
                 if (n <= 0) continue;
-                int line = lineOf(item);
+                int line = lineOf(item); if (Only != null && !Only.Contains(line)) { k += n; continue; }
                 ResultElement e = Line(line);
                 double length = Length(line);
                 for (int j = 0; j < n; j++, k++)
@@ -619,8 +621,13 @@ namespace AxisVM_plugin.Core
         private double Length(int line)
         {
             double l;
-            if (!lengths.TryGetValue(line, out l)) lengths[line] = l = Get(() => (object)model.Lines.Item[line].Length) as double? ?? 0;
-            return l;
+            if (lengths.TryGetValue(line, out l)) return l;
+            if (LinkState.Cached && !LinkState.IsArc(model, line))   // straight: from its nodes, without a call per line
+            {
+                int[] n = LinkState.LineNodes(model, line); double[] a = n == null ? null : LinkState.NodeXyz(model, Math.Abs(n[0])), b = n == null ? null : LinkState.NodeXyz(model, Math.Abs(n[1]));
+                if (a != null && b != null) return lengths[line] = Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+            }
+            return lengths[line] = Get(() => (object)model.Lines.Item[line].Length) as double? ?? 0;
         }
 
         private readonly Dictionary<int, int[]> localEnds = new Dictionary<int, int[]>();

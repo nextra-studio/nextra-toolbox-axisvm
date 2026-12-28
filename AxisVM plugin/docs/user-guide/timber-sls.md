@@ -8,7 +8,7 @@ The formulas, defaults and sources are in the [EC5 SLS specification](../referen
 
 1. Run a **linear static analysis** in AxisVM. For f1 from AxisVM, also run a vibration analysis.
 2. Open **N. Timber SLS Check (WIP)**. The window is modeless, so you can keep selecting in AxisVM while it is open.
-3. **1 Members**: select timber beams or ribs (lines or members) in AxisVM, then press **Add selection as floor** or **Add selection as roof**. The table has one row for each beam: lines behind each other are one beam. To fix how a beam is measured, choose another *Span type* in the table (see below).
+3. **1 Members**: select timber beams or ribs (lines or members) in AxisVM, then press **Add selection as floor** or **Add selection as roof**. Members that are not of timber are left out. The table has one row for each beam: lines behind each other are one beam. To fix how a beam is measured, choose another *Span type* in the table (see below).
 4. **2 Loads**: check the role (permanent / variable / ignore), group and ψ factors of each load case. They are read from the AxisVM load groups, and you can type over them. Choose the combination source:
    - *Auto* builds every SLS combination from the load groups.
    - *Existing AxisVM combinations* uses the combinations you tick.
@@ -38,7 +38,7 @@ The formulas, defaults and sources are in the [EC5 SLS specification](../referen
 
 ## Vibration
 
-> **Limits of this check.** The supports are taken as rigid. Vibration of main beams, soft supports and connections that give way is not in it. If a floor rests on a main beam, its real frequency is lower and it moves more than shown here: use [Floor vibration](floor-vibration.md), which takes the modes of the whole model.
+> **Limits of this check.** Each beam is checked alone, on rigid supports. A main beam gets its own result, but its movement is not in the result of the joists on it. Soft supports and connections that give way are not in it either. If a floor rests on a main beam, its real frequency is lower and it moves more than shown here: use [Floor vibration](floor-vibration.md), which takes the modes of the whole model. For a first look, set **Supports of the floor** to *Main beams of the model move too*: a checked beam at the end of the joists then lowers f1 by (9.16) and adds to the deflection under 1 kN by (9.20).
 
 ![Vibration tab](../images/TimberSlsForm-vibration.png)
 

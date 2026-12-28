@@ -80,12 +80,13 @@ namespace AxisVM_plugin.Functions
             Done r = new Done(); foreach (Found f in walls) Sized(like, f); if (c.Frame && c.Material == null) throw new ArgumentException("Choose the material of the studs."); ModelScene.UndoStep(m, Title); m.BeginUpdate();
             try
             {
+                Points points = new Points(m);
                 foreach (Found f in walls)
                 {
-                    StudWall w = Sized(like, f); double k = c.Foot == FootIn.Brace ? w.Total : w.Racking, ea = w.EA(k) * (c.One || c.TensionOnly ? 1 : 0.5); r.EA = ea; int[] corner = { Node(m, f.At(0, 0)), Node(m, f.At(f.B, 0)), Node(m, f.At(f.B, f.H)), Node(m, f.At(0, f.H)) };
+                    StudWall w = Sized(like, f); double k = c.Foot == FootIn.Brace ? w.Total : w.Racking, ea = w.EA(k) * (c.One || c.TensionOnly ? 1 : 0.5); r.EA = ea; int[] corner = { points.At(f.At(0, 0)), points.At(f.At(f.B, 0)), points.At(f.At(f.B, f.H)), points.At(f.At(0, f.H)) };
                     int material, section; Bar(m, ea, out material, out section);   // before anything of the wall is touched
-                    if (c.Frame) Frame(m, f, w, c, r);
-                    if (c.RemoveSheet && f.DomainUid > 0) { int d = m.Domains.get_IndexOfUID(f.DomainUid); if (d > 0) { m.Domains.set_Selected(d, ELongBoolean.lbFalse); m.Domains.Delete(d); } }   // deselect first: nothing that is gone stays selected
+                    if (c.Frame) Frame(m, points, f, w, c, r);
+                    if (c.RemoveSheet && f.DomainUid > 0) { int d = m.Domains.get_IndexOfUID(f.DomainUid); if (d > 0) { m.Domains.set_Selected(d, ELongBoolean.lbFalse); m.Domains.Delete(d); points = new Points(m); } }   // deselect first: nothing that is gone stays selected
                     foreach (int[] e in c.One ? new[] { new[] { 0, 2 } } : new[] { new[] { 0, 2 }, new[] { 1, 3 } })
                     {
                         int line = Line(m, corner[e[0]], corner[e[1]]), rc = m.Lines.Item[line].DefineAsTruss(material, section, c.TensionOnly ? ELineNonLinearity.lnlTensionOnly : ELineNonLinearity.lnlTensionAndCompression, 0);
@@ -103,10 +104,16 @@ namespace AxisVM_plugin.Functions
             return r;
         }
 
-        private static int Node(IAxisVMModel m, double[] p)
+        /// <summary>The nodes of the model, read once; the tool adds nodes and takes none away.</summary>
+        private sealed class Points
         {
-            LinkState.BeginCache(m); try { for (int i = 1, n = m.Nodes.Count; i <= n; i++) { double[] q = LinkState.NodeXyz(m, i); if (q != null && Math.Abs(q[0] - p[0]) + Math.Abs(q[1] - p[1]) + Math.Abs(q[2] - p[2]) < 0.005) return i; } } finally { LinkState.EndCache(); }
-            int id = m.Nodes.Add(p[0], p[1], p[2]); if (id <= 0) throw new InvalidOperationException("AxisVM could not add a node (error " + id + ")."); return id;
+            private readonly IAxisVMModel m; private readonly List<RPoint3d> all = new List<RPoint3d>();
+            public Points(IAxisVMModel m) { this.m = m; int n = m.Nodes.Count; Array got; if (n == 0) return; if (m.Nodes.BulkGetCoord(Enumerable.Range(1, n).ToArray(), out got) <= 0 || got == null || got.Length != n) throw new InvalidOperationException("AxisVM did not give the nodes."); foreach (object o in got) all.Add((RPoint3d)o); }
+            public int At(double[] p)
+            {
+                int i = all.FindIndex(q => Math.Abs(q.x - p[0]) + Math.Abs(q.y - p[1]) + Math.Abs(q.z - p[2]) < 0.005); if (i >= 0) return i + 1;
+                int id = m.Nodes.Add(p[0], p[1], p[2]); if (id != all.Count + 1) throw new InvalidOperationException("AxisVM could not add a node (" + id + ")."); all.Add(new RPoint3d { x = p[0], y = p[1], z = p[2] }); return id;
+            }
         }
         private static int Line(IAxisVMModel m, int a, int b)
         {
@@ -122,9 +129,9 @@ namespace AxisVM_plugin.Functions
             if (section <= 0 || Math.Abs(m.CrossSections.Item[section].aX * BraceE / ea - 1) > 0.002) throw new InvalidOperationException("AxisVM did not keep the section of the diagonals.");
         }
 
-        private static void Frame(IAxisVMModel m, Found f, StudWall w, BraceChoice c, Done r)
+        private static void Frame(IAxisVMModel m, Points points, Found f, StudWall w, BraceChoice c, Done r)
         {
-            int material, section; PanelFastenerFunction.Section(m, new JoistRow { Width = c.Width, Depth = c.Depth, Material = c.Material }, out material, out section); RPoint3d e0 = new RPoint3d(); double[] normal = { -f.U[1], f.U[0], 0 }; double kdef = JoistSectionFunction.Kdef(c.ServiceClass); List<double> studs = w.Studs; int[] low = studs.Select(u => Node(m, f.At(u, 0))).ToArray(), high = studs.Select(u => Node(m, f.At(u, f.H))).ToArray();
+            int material, section; PanelFastenerFunction.Section(m, new JoistRow { Width = c.Width, Depth = c.Depth, Material = c.Material }, out material, out section); RPoint3d e0 = new RPoint3d(); double[] normal = { -f.U[1], f.U[0], 0 }; double kdef = JoistSectionFunction.Kdef(c.ServiceClass); List<double> studs = w.Studs; int[] low = studs.Select(u => points.At(f.At(u, 0))).ToArray(), high = studs.Select(u => points.At(f.At(u, f.H))).ToArray();
             Func<int, int, int> member = (a, b) => { int l = Line(m, a, b); if (m.Lines.Item[l].DefineAsTimberBeam(material, c.ServiceClass, kdef, section, section, ref e0, ref e0) <= 0) throw new InvalidOperationException("AxisVM could not make a stud."); PanelFastenerFunction.Upright(m, l, normal); r.Members++; return l; };
             // hinged in the plane of the wall only: hinged both ways, nothing would keep the rails from turning about their own axis
             for (int i = 0; i < studs.Count; i++)

@@ -56,6 +56,13 @@ namespace AxisVM_plugin.Core
             return tables[key] = t;
         }
 
+        /// <summary>The rows of some lines for several cases, without the rest of the model.</summary>
+        internal List<ResultTable> OfLines(ResultKind kind, IEnumerable<ResultCase> of, IEnumerable<int> lines)
+        {
+            LinkState.BeginCache(Source); reader.Only = new HashSet<int>(lines);
+            try { return of.Select(c => reader.Read(kind, c)).ToList(); } finally { reader.Only = null; LinkState.EndCache(); }
+        }
+
         /// <summary>Leaves out the sorts whose elements the model does not have, so the list stays short.</summary>
         private static bool Present(IAxisVMModel m, string key)
         {

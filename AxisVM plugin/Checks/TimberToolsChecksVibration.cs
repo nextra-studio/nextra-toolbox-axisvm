@@ -10,6 +10,17 @@ using Nextra.Results;
 
 internal static partial class TimberToolsChecks
 {
+    /// <summary>The assistant: a line named as joist or beam names its whole span, also over a role of another line of it.</summary>
+    private static void SpanRoles()
+    {
+        List<List<int>> spans = new List<List<int>> { new List<int> { 10, 11 }, new List<int> { 12 }, new List<int> { 13, 14 } };
+        Dictionary<int, FloorRole> r = Nextra.Assistant.Tools.TimberSls.Roles(spans, new List<int> { 13 }, new List<int> { 11 });
+        Check(r.Count == 4 && r[10] == FloorRole.Beam && r[11] == FloorRole.Beam && r[13] == FloorRole.Joist && r[14] == FloorRole.Joist, "one line of a span names the whole span");
+        string said = ""; try { Nextra.Assistant.Tools.TimberSls.Roles(spans, new List<int> { 10 }, new List<int> { 11 }); } catch (Exception ex) { said = ex.Message; } Check(said.Contains("one span"), "joist and beam in one span is refused: " + said);
+        TimberSlsSettings st = new TimberSlsSettings(); st.VibOverrides[10] = new VibOverride { Line = 10, Width = 2.5 }; st.VibOverrides[11] = new VibOverride { Line = 11, Role = FloorRole.Beam }; VibOverride v = st.VibFor(new[] { 10, 11 });
+        Check(v.Role == FloorRole.Beam && v.Width == 2.5, "a width on one line and the role on the next both count");
+    }
+
     /// <summary>Boards on joists by Annex B, by hand and against another engine.</summary>
     private static void BoardMath()
     {

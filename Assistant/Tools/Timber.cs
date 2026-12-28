@@ -41,7 +41,7 @@ namespace Nextra.Assistant.Tools
                 if (c.Has("service_class")) g.ServiceClass = c.Whole("service_class"); if (c.Has("precamber_mm")) g.PrecamberMm = c.Num("precamber_mm");
             }
             if (c.Has("vibration")) s.Vibration.Method = c.Str("vibration") == "off" ? VibrationMethod.Off : c.Str("vibration") == "2004" ? VibrationMethod.Ec5_2004 : VibrationMethod.En1995_2025;
-            Fields(c, s); if (c.Has("permanent_kN_m2")) s.Vibration.PermanentLoad = c.Num("permanent_kN_m2");
+            Fields(c, s, b); if (c.Has("permanent_kN_m2")) s.Vibration.PermanentLoad = c.Num("permanent_kN_m2");
 
             if (c.Has("permanent_kN_m2")) { if (c.Has("mass_loads")) throw new Problem("Give mass_loads or permanent_kN_m2, not both."); s.Vibration.MassFrom = MassSource.Typed; s.Vibration.MassOverride = 0; } if (c.Has("mass_loads")) { s.Vibration.MassFrom = MassSource.LoadCases; s.Vibration.MassOverride = 0; } c.ReportFile();
             Boards(c, b, s);
@@ -66,14 +66,26 @@ namespace Nextra.Assistant.Tools
         }
 
         /// <summary>What the person gave for joists and floor width goes over what the model shows, beam by beam.</summary>
-        private static void Fields(Call c, TimberSlsSettings s)
+        private static void Fields(Call c, TimberSlsSettings s, TimberSlsBackend model)
         {
             List<int> joists = c.Ids("joists", true), beams = c.Ids("beams", true); if (joists.Intersect(beams).Any()) throw new Problem("Line " + joists.Intersect(beams).First() + " is in joists and in beams."); foreach (int l in joists.Concat(beams)) if (!s.FloorLines.Contains(l)) throw new Problem("Line " + l + " is in joists or beams, but not in floor.");
+            Dictionary<int, FloorRole> roles = joists.Count + beams.Count == 0 ? new Dictionary<int, FloorRole>() : Roles(model.Preview(s, new List<string>()).Select(x => x.Lines), joists, beams);
             foreach (int l in s.FloorLines)
             {
-                bool j = joists.Contains(l), b = beams.Contains(l); if (!j && !b && !c.Has("floor_width_m") && !c.Has("spacing_m")) continue; VibOverride o; if (!s.VibOverrides.TryGetValue(l, out o)) s.VibOverrides[l] = o = new VibOverride { Line = l };
+                FloorRole role; roles.TryGetValue(l, out role); bool j = role == FloorRole.Joist, b = role == FloorRole.Beam; if (!j && !b && !c.Has("floor_width_m") && !c.Has("spacing_m")) continue; VibOverride o; if (!s.VibOverrides.TryGetValue(l, out o)) s.VibOverrides[l] = o = new VibOverride { Line = l };
                 if (c.Has("floor_width_m")) o.Width = c.Num("floor_width_m"); if (c.Has("spacing_m") && !b) { o.Spacing = c.Num("spacing_m"); o.Role = FloorRole.Joist; } if (j) o.Role = FloorRole.Joist; if (b) { o.Role = FloorRole.Beam; o.Spacing = double.NaN; }
             }
+        }
+        /// <summary>One line named as joist or beam names the whole span that it is a part of.</summary>
+        internal static Dictionary<int, FloorRole> Roles(IEnumerable<List<int>> spans, List<int> joists, List<int> beams)
+        {
+            Dictionary<int, FloorRole> all = joists.ToDictionary(l => l, l => FloorRole.Joist); foreach (int l in beams) all[l] = FloorRole.Beam;
+            foreach (List<int> span in spans)
+            {
+                int j = span.FirstOrDefault(joists.Contains), b = span.FirstOrDefault(beams.Contains); if (j > 0 && b > 0) throw new Problem("Lines " + j + " and " + b + " are parts of one span, but line " + j + " is in joists and line " + b + " in beams.");
+                if (j > 0 || b > 0) foreach (int l in span) all[l] = j > 0 ? FloorRole.Joist : FloorRole.Beam;
+            }
+            return all;
         }
         private static string Floor(SpanResult x)
         {
