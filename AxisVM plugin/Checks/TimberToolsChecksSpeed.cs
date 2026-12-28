@@ -13,7 +13,7 @@ internal static partial class TimberToolsChecks
     private static void BigRead()
     {
         string file = Environment.GetEnvironmentVariable("NEXTRA_SPEED_MODEL"); if (string.IsNullOrEmpty(file)) { Console.WriteLine("      NEXTRA_SPEED_MODEL is not set: nothing to do"); return; }
-        if (updating) { m.EndUpdate(); updating = false; } Check(m.LoadFromFile(file) == Yes, "opened"); double limit = 15; string part = Environment.GetEnvironmentVariable("NEXTRA_SPEED_ONLY") ?? ""; Action<string, Func<object>> time = (what, run) => { if (part.Length > 0 && what.IndexOf(part) < 0 && what != "lines and nodes in bulk") return; System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew(); object o = null; string bad = null; try { o = run(); } catch (Exception ex) { bad = ex.GetType().Name + ": " + ex.Message; } double s = w.Elapsed.TotalSeconds; Check(bad == null && s < limit, s.ToString("0.00") + " s  " + what + ": " + (bad ?? "" + o)); };
+        if (updating) { m.EndUpdate(); updating = false; } Check(m.LoadFromFile(file) == Yes, "opened"); double limit = 15; string part = Environment.GetEnvironmentVariable("NEXTRA_SPEED_ONLY") ?? ""; Action<string, Func<object>> time = (what, run) => { if (part.Length > 0 && !part.Split('|').Any(x => what.IndexOf(x) >= 0) && what != "lines and nodes in bulk") return; System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew(); object o = null; string bad = null; try { o = run(); } catch (Exception ex) { bad = ex.GetType().Name + ": " + ex.Message; } double s = w.Elapsed.TotalSeconds; Check(bad == null && s < limit, s.ToString("0.00") + " s  " + what + ": " + (bad ?? "" + o)); };
         ModelTable t = null; time("lines and nodes in bulk", () => (t = new ModelTable(m)).Lines + " lines"); List<int> built = Enumerable.Range(1, t.Lines).Where(t.IsBuilt).ToList(); int joint = Enumerable.Range(1, t.Nodes).First(n => t.LinesAt(n).Count(t.IsMember) > 1);
         time("direction of local x, bulk and one by one", () =>
         {
@@ -68,6 +68,12 @@ internal static partial class TimberToolsChecks
             IAxisVMMembers ms = m.Members; IAxisVMLines ls = m.Lines; int one = 0, same = 0; List<int> singles = built.GroupBy(l => t.Member[l]).Where(g => g.Key > 0 && g.Count() == 1).Select(g => g.First()).ToList();
             for (int k = 0; k < singles.Count; k += singles.Count / 300 + 1) { one++; if (ms.Item[t.Member[singles[k]]].StartNode == ls.Item[singles[k]].StartNode) same++; }
             if (same < one) throw new Exception(same + " of " + one); return same + " of " + one + " the same; " + singles.Count + " members of one line, " + built.Select(l => t.Member[l]).Distinct().Count() + " members";
+        });
+        time("start of a member of many lines", () =>
+        {
+            LinkState.BeginCache(m); try { LinkExtras x = LinkExtras.Read(m); IAxisVMMembers ms = m.Members; int all = 0, open = 0; List<IGrouping<int, int>> many = built.GroupBy(l => t.Member[l]).Where(g => g.Key > 0 && g.Count() > 1).ToList();
+            for (int k = 0; k < many.Count; k += many.Count / 400 + 1) { int s = x.StartNode(many[k].ToList()); all++; if (s == 0) open++; else if (s != ms.Item[many[k].Key].StartNode) throw new Exception("member " + many[k].Key + " starts elsewhere"); }
+            return (all - open) + " of " + all + " the same, " + open + " asked from AxisVM"; } finally { LinkState.EndCache(); }
         });
         time("Send, loads", () => LinkLoads.Read(m).NotSent.Count); time("Send, extras", () => LinkExtras.Read(m).Hinges.Count);
         time("Panel fastener, lines and nodes", () => new PanelFastenerFunction.Net(m).Lines.Count);

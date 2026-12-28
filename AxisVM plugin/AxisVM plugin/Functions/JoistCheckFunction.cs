@@ -67,7 +67,7 @@ namespace AxisVM_plugin.Functions
 
         internal static JoistModel Read(IAxisVMApplication app, IAxisVMModel m, List<int> lines, List<Joist> table, List<TimberMaterial> wood = null)
         {
-            TimberSlsBackend b = new TimberSlsBackend(app, m); JoistModel j = new JoistModel { Path = b.ModelPath, Table = table, Wood = wood ?? new List<TimberMaterial>() }; LiveResults live = new LiveResults(m); List<ResultCase> has = live.Cases.Where(c => !c.Nonlinear && !c.Combination).ToList();
+            TimberSlsBackend b = new TimberSlsBackend(app, m); JoistModel j = new JoistModel { Path = b.ModelPath, Table = table, Wood = wood ?? new List<TimberMaterial>() }; ModelResults live = new ModelResults(m); List<ResultCase> has = live.Cases(false).Where(c => !c.Combination).ToList();
             if (has.Count == 0) { j.Notes.Add("The model has no linear results. Run the linear analysis first."); return j; }
             DesignReader.Cases(m, b, j.Cases);
             string[] none = j.Cases.Where(c => c.Value.Load.Role != LoadRole.Ignore && has.All(h => h.Id != c.Key)).Select(c => c.Value.Load.Name).ToArray(); if (none.Length > 0) { j.Notes.Add("No results for " + string.Join(", ", none) + ". Run the analysis again."); return j; }

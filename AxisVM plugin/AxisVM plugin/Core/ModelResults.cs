@@ -46,7 +46,7 @@ namespace AxisVM_plugin.Core
         {
             List<ResultCase> list = new List<ResultCase>();
             EAnalysisType analysis = nonlinear ? EAnalysisType.atNonLinearStatic : EAnalysisType.atLinearStatic;
-            if (Try(() => model.Results.get_ResultCaseCount(analysis)) <= 0) return list;
+            if (Try(() => model.Results.get_ResultCaseCount(analysis)) <= 0) return list; var results = model.Results; var ofCase = model.LoadCases; var ofCombo = model.LoadCombinations;
 
             int cases = Try(() => model.LoadCases.Count), combos = Try(() => model.LoadCombinations.Count);
             for (int i = 1; i <= cases + combos; i++)
@@ -58,17 +58,24 @@ namespace AxisVM_plugin.Core
                     if (!ResultLevels.Last(model, c.Id, combo, analysis, out c.Level, out c.LoadFactor, out c.Converged)) continue;
                     c.Levels = c.Level;
                 }
-                else if (!combo && Try(() => model.Results.get_ResultCaseOfLoadCase(analysis, c.Id)) <= 0) continue;
+                else if (!combo && Try(() => results.get_ResultCaseOfLoadCase(analysis, c.Id)) <= 0) continue;
                 try
                 {
-                    c.Name = ((combo ? model.LoadCombinations.get_Name(c.Id) : model.LoadCases.get_Name(c.Id)) ?? "").Trim();
-                    if (combo) c.Group = LinkLibrary.CombinationGroup(model.LoadCombinations.get_CombinationType(c.Id));
+                    c.Name = ((combo ? ofCombo.get_Name(c.Id) : ofCase.get_Name(c.Id)) ?? "").Trim();
+                    if (combo) c.Group = LinkLibrary.CombinationGroup(ofCombo.get_CombinationType(c.Id));
                 }
                 catch { }
                 if (c.Name.Length == 0) c.Name = (combo ? "Combination " : "Load case ") + c.Id;
                 list.Add(c);
             }
             return list;
+        }
+
+        /// <summary>The rows of some lines for several cases, without the rest of the model.</summary>
+        internal List<ResultTable> OfLines(ResultKind kind, IEnumerable<ResultCase> of, IEnumerable<int> lines)
+        {
+            LinkState.BeginCache(model); Only = new HashSet<int>(lines);
+            try { return of.Select(c => Read(kind, c)).ToList(); } finally { Only = null; LinkState.EndCache(); }
         }
 
         public ResultTable Read(ResultKind kind, ResultCase c)
@@ -86,11 +93,13 @@ namespace AxisVM_plugin.Core
         private string Creep()
         {
             if (creep != null) return creep; creep = "";
-            foreach (ResultElement e in Geometry().Where(x => x.What == "line").GroupBy(x => x.Material + "|" + x.Section).Select(g => g.First()))
+            int lines = Try(() => model.Lines.Count);
+            for (int l = 1; l <= lines; l++)
             {
-                double k = e.Kdef; if (k <= 0) continue;
+                RLineAttr a; if (!LinkState.TryLineAttr(model, l, out a) || a.LineType == ELineType.ltSimpleLine || a.LineType == ELineType.ltEdge || a.LineType == ELineType.ltHole || !IsTimber(a.MaterialIndex)) continue;
+                double k = Kdef(l); if (k <= 0) continue;
                 string one = (1 + k).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-                return creep = "Timber: these displacements include creep. AxisVM divides the stiffness of timber by 1 + kdef (line " + e.Id + ": " + one + "), for every load. A timber beam that stands alone moves " + one + " times less at first. For the limits of Eurocode 5 use the tool Timber SLS.";
+                return creep = "Timber: these displacements include creep. AxisVM divides the stiffness of timber by 1 + kdef (line " + l + ": " + one + "), for every load. A timber beam that stands alone moves " + one + " times less at first. For the limits of Eurocode 5 use the tool Timber SLS.";
             }
             return creep;
         }
@@ -594,15 +603,15 @@ namespace AxisVM_plugin.Core
                 e.Material = LinkState.MaterialName(model, a.MaterialId);
                 e.Thickness = a.Thickness;
             }
-            e.Rhino = LinkState.Guids(Get(() => model.Domains.Attachments), e.Id);
+            e.Rhino = Linked(() => model.Domains.Attachments, e.Id);
         }
 
         private void ReadDomains()
         {
             domainOfSurface = new Dictionary<int, int>();
-            int n = Try(() => model.Domains.Count);
+            var all = model.Domains; int n = Try(() => all.Count);
             for (int d = 1; d <= n; d++)
-                try { foreach (int s in LinkState.IntList(model.Domains.Item[d].MeshSurfaceIds)) domainOfSurface[s] = d; } catch { }
+                try { foreach (int s in LinkState.IntList(all.Item[d].MeshSurfaceIds)) domainOfSurface[s] = d; } catch { }
         }
 
         private ResultElement Element(string what, int id, Action<ResultElement> fill)

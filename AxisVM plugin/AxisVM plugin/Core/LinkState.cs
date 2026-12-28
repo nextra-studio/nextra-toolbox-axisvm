@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using AxisVM;
 
@@ -227,11 +228,27 @@ namespace AxisVM_plugin.Core
             cached = model;
         }
 
+        private static AxisVMAttachments lineMarks; private static IAxisVMDomains domainList; private static Dictionary<int, DomainData> domainCache;
+        private sealed class DomainData { public List<int> Contour; public List<List<int>> Holes; public RSurfaceAttr Attr; public bool HasAttr, AttrRead; }
+        /// <summary>After BeginCache, for work that does not change any domain: every contour, opening and thickness is asked once.</summary>
+        internal static void HoldDomains() { if (cached != null && domainCache == null) domainCache = new Dictionary<int, DomainData>(); }
+        private static IAxisVMDomain Domain(IAxisVMModel model, int id) { return cached == model ? (domainList ?? (domainList = model.Domains)).Item[id] : model.Domains.Item[id]; }
+        private static DomainData Held(IAxisVMModel model, int id) { if (cached != model || domainCache == null) return null; DomainData d; if (!domainCache.TryGetValue(id, out d)) domainCache[id] = d = new DomainData(); return d; }
+
+        /// <summary>What BeginCache read, to be used again for the same unchanged model.</summary>
+        internal sealed class Kept
+        {
+            internal IAxisVMModel Model; internal Dictionary<int, double[]> Nodes; internal Dictionary<int, int[]> LineNodes; internal Dictionary<int, bool> Arcs; internal Dictionary<int, RLineAttr> Attrs; internal object Slabs; internal IAxisVMDomains List;
+            internal Dictionary<int, string> Sections, Materials; internal Dictionary<KeyValuePair<AxisVMAttachments, string>, MarkIndex> Marks;
+        }
+        internal static Kept Keep() { return cached == null ? null : new Kept { Model = cached, Nodes = nodeCache, LineNodes = lineNodeCache, Arcs = arcCache, Attrs = attrCache, Sections = sectionCache, Materials = materialCache, Marks = marked, Slabs = domainCache, List = domainList }; }
+        internal static void Use(Kept k) { nodeCache = k.Nodes; lineNodeCache = k.LineNodes; arcCache = k.Arcs; attrCache = k.Attrs; sectionCache = k.Sections; materialCache = k.Materials; marked = k.Marks; domainCache = (Dictionary<int, DomainData>)k.Slabs; domainList = k.List; cached = k.Model; }
+
         public static bool Cached { get { return cached != null; } }
 
         public static void EndCache()
         {
-            cached = null; marked = null;
+            cached = null; marked = null; domainCache = null; domainList = null; lineMarks = null;
             nodeCache = null; lineNodeCache = null; arcCache = null; attrCache = null; sectionCache = null; materialCache = null;
         }
 
@@ -384,17 +401,19 @@ namespace AxisVM_plugin.Core
 
         public static List<int> ContourLines(IAxisVMModel model, int domainId)
         {
-            try { return IntList(model.Domains.Item[domainId].ContourLines); } catch { return new List<int>(); }
+            DomainData held = Held(model, domainId); if (held != null && held.Contour != null) return new List<int>(held.Contour);
+            try { List<int> lines = IntList(Domain(model, domainId).ContourLines); if (held != null) held.Contour = new List<int>(lines); return lines; } catch { return new List<int>(); }
         }
 
         public static List<List<int>> HoleLines(IAxisVMModel model, int domainId)
         {
-            List<List<int>> holes = new List<List<int>>();
+            List<List<int>> holes = new List<List<int>>(); DomainData held = Held(model, domainId); if (held != null && held.Holes != null) return held.Holes.Select(h => new List<int>(h)).ToList();
             try
             {
-                IAxisVMDomain d = model.Domains.Item[domainId];
+                IAxisVMDomain d = Domain(model, domainId);
                 int n = d.HoleCount;
                 for (int h = 1; h <= n; h++) holes.Add(IntList(d.HoleLines[h]));
+                if (held != null) held.Holes = holes.Select(h => new List<int>(h)).ToList();
             }
             catch { }
             return holes;
@@ -402,8 +421,8 @@ namespace AxisVM_plugin.Core
 
         public static bool TrySurfaceAttr(IAxisVMModel model, int domainId, out RSurfaceAttr attr)
         {
-            attr = new RSurfaceAttr();
-            try { return model.Domains.Item[domainId].GetSurfaceAttr(ref attr) > 0; } catch { return false; }
+            attr = new RSurfaceAttr(); DomainData held = Held(model, domainId); if (held != null && held.AttrRead) { attr = held.Attr; return held.HasAttr; }
+            try { bool ok = Domain(model, domainId).GetSurfaceAttr(ref attr) > 0; if (held != null) { held.Attr = attr; held.HasAttr = ok; held.AttrRead = true; } return ok; } catch { return false; }
         }
 
         // ==================================================================
@@ -621,7 +640,7 @@ namespace AxisVM_plugin.Core
             Dictionary<string, List<int>> pieces = new Dictionary<string, List<int>>();
             Dictionary<string, int> counts = new Dictionary<string, int>();
             AxisVMAttachments la = null;
-            try { la = model.Lines.Attachments; } catch { }
+            try { la = cached == model ? lineMarks ?? (lineMarks = model.Lines.Attachments) : model.Lines.Attachments; } catch { }   // one object: what was read is remembered per object
             foreach (int l in lines)
             {
                 int count;

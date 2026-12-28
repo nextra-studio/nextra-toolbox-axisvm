@@ -71,7 +71,7 @@ namespace AxisVM_plugin.Core
 
             HashSet<string> present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<KeyValuePair<AxisVMAttachments, string>, LinkState.MarkIndex> known = null;
-            LinkState.BeginCache(model);
+            LinkState.BeginCache(model); LinkState.HoldDomains();
             try
             {
                 ctx.ReadDiaphragms(RhinoDiaphragms(current));
@@ -336,7 +336,7 @@ namespace AxisVM_plugin.Core
             public int StartNode(int member)
             {
                 int n; if (memberStart.TryGetValue(member, out n)) return n; List<int> lines;
-                if (MemberLines.TryGetValue(member, out lines) && lines.Count == 1) n = Extras.StartNode(lines[0]);
+                if (MemberLines.TryGetValue(member, out lines)) n = Extras.StartNode(lines);
                 if (n == 0) n = (members ?? (members = Model.Members)).Item[member].StartNode;
                 return memberStart[member] = n;
             }
@@ -1067,7 +1067,7 @@ namespace AxisVM_plugin.Core
             try
             {
                 if (ctx.GuidMember.TryGetValue(guid, out member)) return LinkState.NodeXyz(ctx.Model, ctx.StartNode(member));
-                if (ctx.GuidLine.TryGetValue(guid, out line)) return LinkState.NodeXyz(ctx.Model, ctx.Model.Lines.Item[line].StartNode);
+                if (ctx.GuidLine.TryGetValue(guid, out line)) { RLineAttr a; int[] e; int n = LinkState.TryLineAttr(ctx.Model, line, out a) && (a.LineType == ELineType.ltBeam || a.LineType == ELineType.ltRib || a.LineType == ELineType.ltTruss) ? ctx.Extras.StartNode(line) : (e = LinkState.LineNodes(ctx.Model, line)) != null && e[0] < e[1] ? e[0] : 0; return LinkState.NodeXyz(ctx.Model, n > 0 ? n : ctx.Model.Lines.Item[line].StartNode); }
             }
             catch { }
             return null;

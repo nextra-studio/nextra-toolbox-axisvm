@@ -106,12 +106,13 @@ namespace AxisVM_plugin.Core
         }
 
         private readonly Dictionary<int, SlabRow> slabs = new Dictionary<int, SlabRow>(); private Dictionary<int, SlabLoads> slabLoads;
+        private IAxisVMDomains domainList;
         public SlabRow SlabOf(int domain)
         {
             SlabRow r; if (slabs.TryGetValue(domain, out r)) return r; r = new SlabRow();
             try
             {
-                IAxisVMDomain d = model.Domains.Item[domain]; RSurfaceAttr a = new RSurfaceAttr(); d.GetSurfaceAttr(ref a); r.T = a.Thickness; r.Material = MaterialOf(a.MaterialId); double low = double.MaxValue, high = double.MinValue;
+                IAxisVMDomain d = (domainList ?? (domainList = model.Domains)).Item[domain]; RSurfaceAttr a = new RSurfaceAttr(); d.GetSurfaceAttr(ref a); r.T = a.Thickness; r.Material = MaterialOf(a.MaterialId); double low = double.MaxValue, high = double.MinValue;
                 foreach (object o in d.ContourLines) { int l = Math.Abs(Convert.ToInt32(o)); if (!Has(l)) continue; low = Math.Min(low, Math.Min(Z[A[l]], Z[B[l]])); high = Math.Max(high, Math.Max(Z[A[l]], Z[B[l]])); } r.Level = high >= low && high - low < 0.05;
             }
             catch { }

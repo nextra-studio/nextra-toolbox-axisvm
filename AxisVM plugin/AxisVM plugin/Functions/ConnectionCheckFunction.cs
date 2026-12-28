@@ -123,13 +123,13 @@ namespace AxisVM_plugin.Functions
 
         private static void Forces(IAxisVMModel m, ConnectionModel c, ModelTable t)
         {
-            List<int> cases = c.Cases.Where(x => x.Value.Load.Role != LoadRole.Ignore).Select(x => x.Key).ToList(), none = new List<int>(); bool coarse = false; HashSet<int> held = new HashSet<int>(); try { var s = m.NodesSupports; int n = s.Count; for (int i = 1; i <= n; i++) held.Add(s.get_NodeId(i)); } catch { }
+            List<int> cases = c.Cases.Where(x => x.Value.Load.Role != LoadRole.Ignore).Select(x => x.Key).ToList(), none = new List<int>(); bool coarse = false; Dictionary<int, int[]> known = new Dictionary<int, int[]>(); Func<int, int[]> ends = l => { int[] n; if (!known.TryGetValue(l, out n)) known[l] = n = LinkState.LineNodes(m, l); return n; }; HashSet<int> held = new HashSet<int>(); try { var s = m.NodesSupports; int n = s.Count; for (int i = 1; i <= n; i++) held.Add(s.get_NodeId(i)); } catch { }
             foreach (JointEnd e in c.Joints.SelectMany(j => j.Value))
             {
                 bool rib = m.Lines.Item[e.End.LineId].LineType == ELineType.ltRib; List<int> chain = rib ? Chain(m, e.End, held) : new List<int> { e.End.LineId };
                 foreach (int k in cases)
                 {
-                    double[][] raw; double[] x; if (!Line(m, t, e.End.LineId, k, out raw, out x)) { if (!none.Contains(k)) none.Add(k); continue; } double[] at = (double[])raw[e.End.IsStart ? 0 : raw.Length - 1].Clone(); if (rib) coarse |= !Mend(m, t, e.End, chain, k, raw, x, at);
+                    double[][] raw; double[] x; if (!Line(m, t, e.End.LineId, k, out raw, out x)) { if (!none.Contains(k)) none.Add(k); continue; } double[] at = (double[])raw[e.End.IsStart ? 0 : raw.Length - 1].Clone(); if (rib) coarse |= !Mend(m, t, ends, e.End, chain, k, raw, x, at);
                     e.Forces[k] = ConnectionLoadMath.LocalToGlobal(ConnectionLoadMath.RawToNodeLocal(at, e.End.IsStart), e.End.Frame);
                 }
             }
@@ -159,14 +159,14 @@ namespace AxisVM_plugin.Functions
         /// The shear force of a rib at its end. AxisVM gives one mean value per mesh piece; the slope of it from piece to piece gives back the load inside the first
         /// (JoistDesign.Recover). The end moments lose their share q h² / 12 the same way. Changes the shear forces and moments of at; false when there is only one piece.
         /// </summary>
-        private static bool Mend(IAxisVMModel m, ModelTable t, MemberEnd e, List<int> chain, int loadCase, double[][] first, double[] firstX, double[] at)
+        private static bool Mend(IAxisVMModel m, ModelTable t, Func<int, int[]> ends, MemberEnd e, List<int> chain, int loadCase, double[][] first, double[] firstX, double[] at)
         {
             foreach (int[] pair in new[] { new[] { 4, 2 }, new[] { 5, 1 } })
             {
                 List<double> x = new List<double>(), M = new List<double>(), V = new List<double>(); List<int> from = new List<int>(), to = new List<int>(); double done = 0; int node = e.NodeId;
                 foreach (int line in chain)
                 {
-                    double[][] raw = first; double[] p = firstX; if (line != e.LineId && !Line(m, t, line, loadCase, out raw, out p)) break; int[] n = LinkState.LineNodes(m, line); bool back = line == e.LineId ? !e.IsStart : m.Lines.Item[line].StartNode != node; node = n[0] == node ? n[1] : n[0]; double length = p[p.Length - 1] - p[0]; int[] order = Enumerable.Range(0, p.Length).ToArray(); if (back) Array.Reverse(order);
+                    double[][] raw = first; double[] p = firstX; if (line != e.LineId && !Line(m, t, line, loadCase, out raw, out p)) break; int[] n = ends(line); bool back = line == e.LineId ? !e.IsStart : n[0] != node; node = n[0] == node ? n[1] : n[0]; double length = p[p.Length - 1] - p[0]; int[] order = Enumerable.Range(0, p.Length).ToArray(); if (back) Array.Reverse(order);
                     from.Add(x.Count); foreach (int i in order) { x.Add(done + (back ? p[p.Length - 1] - p[i] : p[i] - p[0])); M.Add(raw[i][pair[0]]); V.Add(raw[i][pair[1]]); } to.Add(x.Count - 1); done += length;
                 }
                 // a piece may hold several mesh pieces: break it where the shear force jumps is not needed, every line of a rib is one piece after the analysis

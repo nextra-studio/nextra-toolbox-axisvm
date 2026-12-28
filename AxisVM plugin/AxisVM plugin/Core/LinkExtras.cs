@@ -315,6 +315,14 @@ namespace AxisVM_plugin.Core
             return a.LocalXOrientation == EMemberLocXOrientation.mlxo_ji ? Math.Max(ends[0], ends[1]) : Math.Min(ends[0], ends[1]);
         }
 
+        /// <summary>The node where local x of a member starts: the free end of its chain of lines that starts a line; 0 when the lines do not say it.</summary>
+        internal int StartNode(List<int> lines)
+        {
+            if (lines.Count == 1) return StartNode(lines[0]); HashSet<int> starts = new HashSet<int>(), ends = new HashSet<int>();
+            foreach (int l in lines) { int s = StartNode(l); int[] e = LinkState.LineNodes(model, l); if (s <= 0 || e == null || !starts.Add(s) || !ends.Add(Math.Abs(e[0]) == s ? Math.Abs(e[1]) : Math.Abs(e[0]))) return 0; }
+            starts.ExceptWith(ends); foreach (int s in starts) return starts.Count == 1 ? s : 0; return 0;
+        }
+
         /// <summary>The attributes of all lines in one call; empty when AxisVM does not give them.</summary>
         private RLineAttr_V161[] AllAttrs()
         {
