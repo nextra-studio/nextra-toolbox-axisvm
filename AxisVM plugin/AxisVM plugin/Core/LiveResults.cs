@@ -78,7 +78,7 @@ namespace AxisVM_plugin.Core
         private static bool Founded(IAxisVMModel m, int domain) { try { return m.Domains.Item[domain].ElasticFoundationExists == ELongBoolean.lbTrue; } catch { return false; } }
         private static bool HasType(IAxisVMModel m, ELineType type)
         {
-            int n = Count(() => m.Lines.Count);
+            int n = Count(() => m.Lines.Count); if (n > 1500) try { return Array.IndexOf(new ModelTable(m).Type, type, 1) > 0; } catch { }
             for (int i = 1; i <= n; i++) { RLineAttr a; if (LinkState.TryLineAttr(m, i, out a) && a.LineType == type) return true; }
             return false;
         }

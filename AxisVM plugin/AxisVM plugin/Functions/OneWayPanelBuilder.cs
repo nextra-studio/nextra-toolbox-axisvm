@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using AxisVM;
+using AxisVM_plugin.Core;
 
 namespace AxisVM_plugin.Functions
 {
@@ -280,16 +281,12 @@ namespace AxisVM_plugin.Functions
             }
 
             HashSet<int> contour = new HashSet<int>(contourIds);
-            int count = model.Lines.Count;
-            for (int i = 1; i <= count; i++)
+            ModelTable t = new ModelTable(model); Func<int, RNode> node = n => new RNode { x = t.X[n], y = t.Y[n], z = t.Z[n] };
+            for (int i = 1; i <= t.Lines; i++)
             {
-                if (contour.Contains(i)) continue;
-                var line = model.Lines.Item[i];
-                ELineType type = line.LineType;
-                if (type != ELineType.ltBeam && type != ELineType.ltRib && type != ELineType.ltTruss) continue;
-                if (line.GeomType != ELineGeomType.lgtStraightLine) continue;
+                if (contour.Contains(i) || !t.IsBuilt(i) || !t.Straight[i]) continue;
 
-                RNode a = frame.Local(GetNode(model, line.StartNode)), b = frame.Local(GetNode(model, line.EndNode));
+                RNode a = frame.Local(node(t.A[i])), b = frame.Local(node(t.B[i]));
                 if (Math.Abs(a.z) > GeomTol || Math.Abs(b.z) > GeomTol) continue;
                 if (Math.Max(a.x, b.x) < minX - GeomTol || Math.Min(a.x, b.x) > maxX + GeomTol ||
                     Math.Max(a.y, b.y) < minY - GeomTol || Math.Min(a.y, b.y) > maxY + GeomTol) continue;

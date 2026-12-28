@@ -7,7 +7,7 @@ namespace AxisVM_plugin.Core
     /// <summary>One mode of the model: Hz, kg, and how far every point moves up or down (any scale, the same as in the modal mass).</summary>
     public sealed class FloorMode { public double F, Mass; public double[] Shape; }
 
-    public sealed class WalkInput { public double Zeta = 0.02, Fw = 2, Span = 5, Stride = 0.7, Weight = 700; public bool BuildUp = true; /// <summary>The short method of 9.3.2 on the modes, as in RFEM (FloorWalk), instead of Annex E.3.</summary>
+    public sealed class WalkInput { public double Zeta = 0.02, Fw = 2, Span = 5, Stride = 0.7, Weight = 700; public bool BuildUp = true; /// <summary>The short method of 9.3.2 on the modes (FloorWalk), instead of Annex E.3.</summary>
         public bool Simple; }
 
     public enum SpotKind { Soft, Surface, Panel }

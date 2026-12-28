@@ -662,7 +662,7 @@ namespace AxisVM_plugin.Core
 
     /// <summary>
     /// Floor field of one member for vibration (doc §7, §8). NaN = use the default of the Vibration tab.
-    /// Stored per AxisVM line id; a span takes the first of its lines that has one.
+    /// Stored per AxisVM line id; a span takes each value from the first of its lines that has it.
     /// </summary>
     public class VibOverride
     {
@@ -726,8 +726,9 @@ namespace AxisVM_plugin.Core
         /// <summary>The vibration override of a span: the first of its lines that has one, else null.</summary>
         public VibOverride VibFor(IEnumerable<int> lines)
         {
-            foreach (int l in lines) { VibOverride o; if (VibOverrides.TryGetValue(l, out o) && !o.IsEmpty) return o; }
-            return null;
+            List<VibOverride> all = new List<VibOverride>(); foreach (int l in lines) { VibOverride o; if (VibOverrides.TryGetValue(l, out o) && !o.IsEmpty) all.Add(o); }
+            if (all.Count < 2) return all.FirstOrDefault(); Func<Func<VibOverride, double>, double> first = get => all.Select(get).Where(v => !double.IsNaN(v)).DefaultIfEmpty(double.NaN).First();
+            return new VibOverride { Line = all[0].Line, Role = all.Select(o => o.Role).FirstOrDefault(r => r != FloorRole.Auto), Width = first(o => o.Width), Spacing = first(o => o.Spacing), EiT = first(o => o.EiT), EiDeckL = first(o => o.EiDeckL), PermanentLoad = first(o => o.PermanentLoad), ImposedLoad = first(o => o.ImposedLoad), Mass = first(o => o.Mass) };
         }
 
         /// <summary>Type of a span: its lines' own type when they agree, else the default.</summary>

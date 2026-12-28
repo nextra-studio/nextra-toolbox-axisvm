@@ -121,7 +121,7 @@ namespace AxisVM_plugin.Core
             try { if (model.LoadCases.get_LoadCount(index) > 0) return false; } catch { return false; }
             try
             {
-                for (int c = 1; c <= model.LoadCombinations.Count; c++)
+                for (int c = 1, cEnd = model.LoadCombinations.Count; c <= cEnd; c++)
                 {
                     Array factors, ids;
                     model.LoadCombinations.GetCombination(c, out factors, out ids);

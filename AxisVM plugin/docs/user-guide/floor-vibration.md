@@ -30,9 +30,27 @@ After a change of the model, calculate the modes again. The analysis is linear: 
 | Velocity | how much each point shakes after one step |
 | Acceleration | how strongly it shakes when steps meet the frequency of the floor (resonance) |
 | Mode 1, 2, ... | how the floor swings. Tick **Move it** and it moves |
-| Deflection under 1 kN | how far the middle of each bay goes down, in mm/kN. Press the button for it first |
+| Deflection under 1 kN | how far each place goes down, in mm. Press the button for it first |
 
-Under the picture are the numbers of the worst point, of the middle, or of a point that you click, each beside its limit. The diagram draws the shaking after one step, while walking, or for each walking speed.
+Under the picture are the numbers of the worst point, of the middle, or of a point that you click, each beside its limit. The diagram draws the shaking after one step, while walking, or for each walking speed. **The calculation, step by step** shows the formulas with their numbers instead.
+
+### 1 kN on the floor
+
+![1 kN on a load panel](../images/FloorPanels.png)
+
+Tick where the load of 1 kN stands, and press **Deflection under 1 kN**:
+
+| Place | |
+|---|---|
+| Middle of every surface | the middle of each level domain |
+| Middle of every load panel | a panel has no stiffness, so its 1 kN goes to the two beams that face each other with the shortest way between them, each with its part by the lever rule. The value is how far the beams let the panel go down |
+| Softest point of every beam and bay | found from the modes |
+
+- Main beams, columns, hinges and supports of the model give way too: their movement is in the values.
+- Click a row to see the load, its parts on the beams, how far each beam goes down, and what walking does at that place.
+- The bending of the board between the beams is not in the value of a load panel. Add it.
+- One analysis takes 40 points, the softest first. Select a part of the floor to see the others.
+- The limit of 9.3.2 counts with the method *9.3.2, short*. Annex E.3 has no limit for 1 kN.
 
 ### What to do when the level is not reached
 
@@ -67,7 +85,8 @@ Beams that nothing connects are rated one by one, each with its own frequency.
 
 | | [Timber SLS check](timber-sls.md) | Floor vibration |
 |---|---|---|
-| Frequency | formula for one joist | modes of the whole model |
+| Frequency | formula for one joist or beam | modes of the whole model |
+| Supports, main beams | taken as rigid | give way as in the model |
 | Rule | EN 1995-1-1:2004 7.3 or 2025 9.3 | EN 1995-1-1:2025 Annex E.3 |
 | Good for | plain joist floors | slabs, floors on beams that give way, unusual shapes |
 | Boards on joists | raises EI | model them, for example with [Panel fasteners](panel-fasteners.md) |

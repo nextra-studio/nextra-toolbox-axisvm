@@ -101,8 +101,9 @@ internal static class UiPreviewWindows
             UiPreview.Then("6guide", delegate(Form f) { UiPreview.Get<KitTabs>(f, "tabs").SelectedIndex = 5; }));
 
         UiPreview.Render("TimberTwice", delegate { return new TimberSlsForm(new FloorBackend(true)); }, UiPreview.Then("results", delegate(Form f) { typeof(TimberSlsForm).GetMethod("RunCheck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(f, null); UiPreview.Get<Segment>(f, "radVib").Checked = true; }), UiPreview.Then("deflection", delegate(Form f) { UiPreview.Get<Segment>(f, "radDefl").Checked = true; }));
-        UiPreview.Render("FloorVibration", delegate { return new FloorVibrationForm(Slab()); }, UiPreview.Then("mode", delegate(Form f) { ((FloorVibrationForm)f).Choose(4); }), UiPreview.Then("resonance", delegate(Form f) { ((FloorVibrationForm)f).Choose(1); ((FloorVibrationForm)f).Below(3); }), UiPreview.Then("rfem", delegate(Form f) { FloorVibrationForm w = (FloorVibrationForm)f; w.Method(1); w.Aim(1); w.Below(1); w.Push(); }));
+        UiPreview.Render("FloorVibration", delegate { return new FloorVibrationForm(Slab()); }, UiPreview.Then("mode", delegate(Form f) { ((FloorVibrationForm)f).Choose(4); }), UiPreview.Then("resonance", delegate(Form f) { ((FloorVibrationForm)f).Choose(1); ((FloorVibrationForm)f).Below(3); }), UiPreview.Then("short", delegate(Form f) { FloorVibrationForm w = (FloorVibrationForm)f; w.Method(1); w.Aim(1); w.Below(1); w.Push(); }));
         UiPreview.Render("FloorPanels", delegate { FloorVibrationForm w = new FloorVibrationForm(PanelFloor()); w.Method(1); w.Where(false, true, true); w.Push(); w.Below(4); return w; }, UiPreview.Then("panel", delegate(Form f) { ((FloorVibrationForm)f).PickPlace(5); }));
+        UiPreview.Render("Terms", delegate { return new AgreementForm(); });
         UiPreview.Render("FloorVibrationLevels", delegate { return new LevelGuideForm(); });
         UiPreview.Render("BoardsOnJoists", delegate
         {

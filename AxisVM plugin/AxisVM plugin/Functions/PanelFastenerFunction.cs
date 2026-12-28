@@ -305,7 +305,7 @@ namespace AxisVM_plugin.Functions
             /// <summary>A link that is there already gets the new stiffness.</summary>
             private bool Linked(int master, int slave, double slip)
             {
-                for (int i = 1; i <= M.LinkElements.Count; i++) { if (M.LinkElements.LinkElementType[i] != ELinkElementType.letLL) continue; RLinkElementRec x = new RLinkElementRec(); if (M.LinkElements.GetRec(i, ref x) > 0 && x.LLLinkElementRec.MasterLine == master && x.LLLinkElementRec.SlaveLine == slave) { x.LLLinkElementRec.Stiffnesses.x = x.LLLinkElementRec.Stiffnesses.y = slip; if (M.LinkElements.SetRec(i, ref x) <= 0) throw new InvalidOperationException("AxisVM refused the new stiffness of the link of member " + slave + "."); return true; } } return false;
+                for (int i = 1, iEnd = M.LinkElements.Count; i <= iEnd; i++) { if (M.LinkElements.LinkElementType[i] != ELinkElementType.letLL) continue; RLinkElementRec x = new RLinkElementRec(); if (M.LinkElements.GetRec(i, ref x) > 0 && x.LLLinkElementRec.MasterLine == master && x.LLLinkElementRec.SlaveLine == slave) { x.LLLinkElementRec.Stiffnesses.x = x.LLLinkElementRec.Stiffnesses.y = slip; if (M.LinkElements.SetRec(i, ref x) <= 0) throw new InvalidOperationException("AxisVM refused the new stiffness of the link of member " + slave + "."); return true; } } return false;
             }
 
             /// <summary>Members along the edges that have none yet (plates of a wall, rim of a floor), from joist end to joist end.</summary>
@@ -321,9 +321,10 @@ namespace AxisVM_plugin.Functions
             public void Edges(Sheet s, double k, HashSet<int> below)
             {
                 int domain = M.Domains.get_IndexOfUID(s.Uid);
+                HashSet<int> shared = new HashSet<int>(); for (int i = 1, iEnd = M.Domains.Count; i <= iEnd; i++) if (i != domain) shared.UnionWith(LinkState.ContourLines(M, i));
                 foreach (int l in LinkState.ContourLines(M, domain))
                 {
-                    bool other = false; for (int i = 1; i <= M.Domains.Count && !other; i++) if (i != domain && LinkState.ContourLines(M, i).Contains(l)) other = true;
+                    bool other = shared.Contains(l);
                     if (!other && !Member(M.Lines.Item[l].LineType) && !below.Contains(M.Lines.get_UID(l))) { loose++; continue; }
                     for (int i = M.EdgeConnections.Count; i >= 1; i--) { REdgeConnectionRec old = new REdgeConnectionRec(); if (M.EdgeConnections.GetRec(i, ref old) > 0 && old.LineId == l && old.DomainId == domain && M.EdgeConnections.Delete(i) > 0) replaced++; }
                     REdgeConnectionRec h = new REdgeConnectionRec { LineId = l, DomainId = domain, Stiffnesses = new RStiffnesses { x = k, y = k, z = Rigid, xx = 0, yy = Rigid, zz = Rigid } }; int id = M.EdgeConnections.Add(ref h);

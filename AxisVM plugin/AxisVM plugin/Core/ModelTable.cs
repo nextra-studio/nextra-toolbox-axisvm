@@ -37,7 +37,7 @@ namespace AxisVM_plugin.Core
         /// <summary>Per node id (1 = first; index 0 is empty), m.</summary>
         public readonly double[] X, Y, Z;
         /// <summary>Per line id.</summary>
-        public readonly int[] A, B, Material, Section, ServiceClass, Domain1, Domain2, Member; public readonly ELineType[] Type; public readonly double[] Kdef;
+        public readonly int[] A, B, Material, Section, ServiceClass, Domain1, Domain2, Member; public readonly ELineType[] Type; public readonly double[] Kdef; public readonly bool[] Straight;
         private readonly int[] firstLine, lineAt;
         private readonly Dictionary<int, MaterialRow> materials = new Dictionary<int, MaterialRow>(); private readonly Dictionary<int, SectionRow> sections = new Dictionary<int, SectionRow>();
         private readonly Dictionary<int, LineValues<RDisplacementValues>> moves = new Dictionary<int, LineValues<RDisplacementValues>>(); private readonly Dictionary<int, LineValues<RLineForceValues>> forces = new Dictionary<int, LineValues<RLineForceValues>>();
@@ -46,13 +46,13 @@ namespace AxisVM_plugin.Core
         public ModelTable(IAxisVMModel model)
         {
             this.model = model; Nodes = model.Nodes.Count; Lines = model.Lines.Count; X = new double[Nodes + 1]; Y = new double[Nodes + 1]; Z = new double[Nodes + 1];
-            A = new int[Lines + 1]; B = new int[Lines + 1]; Material = new int[Lines + 1]; Section = new int[Lines + 1]; ServiceClass = new int[Lines + 1]; Domain1 = new int[Lines + 1]; Domain2 = new int[Lines + 1]; Member = new int[Lines + 1]; Type = new ELineType[Lines + 1]; Kdef = new double[Lines + 1];
-            if (Nodes > 0) { Array c; if (model.Nodes.BulkGetCoord(Ids(Nodes), out c) <= 0) throw new InvalidOperationException("AxisVM did not give the nodes."); RPoint3d[] p = Copy<RPoint3d>(c); for (int i = 0; i < p.Length; i++) { X[i + 1] = p[i].x; Y[i + 1] = p[i].y; Z[i + 1] = p[i].z; } }
+            A = new int[Lines + 1]; B = new int[Lines + 1]; Material = new int[Lines + 1]; Section = new int[Lines + 1]; ServiceClass = new int[Lines + 1]; Domain1 = new int[Lines + 1]; Domain2 = new int[Lines + 1]; Member = new int[Lines + 1]; Type = new ELineType[Lines + 1]; Kdef = new double[Lines + 1]; Straight = new bool[Lines + 1];
+            if (Nodes > 0) { Array c; if (model.Nodes.BulkGetCoord(Ids(Nodes), out c) <= 0) throw new InvalidOperationException("AxisVM did not give the nodes."); RPoint3d[] p = Copy<RPoint3d>(c); Whole(p.Length, Nodes, "nodes"); for (int i = 0; i < p.Length; i++) { X[i + 1] = p[i].x; Y[i + 1] = p[i].y; Z[i + 1] = p[i].z; } }
             if (Lines > 0)
             {
                 Array d, t, m; int[] ids = Ids(Lines); if (model.Lines.BulkGetLineData(ids, out d) <= 0 || model.Lines.BulkGetAttr(ids, out t) <= 0) throw new InvalidOperationException("AxisVM did not give the lines.");
-                RLineData[] data = Copy<RLineData>(d); for (int i = 0; i < data.Length; i++) { A[i + 1] = Math.Abs(data[i].NodeId1); B[i + 1] = Math.Abs(data[i].NodeId2); }
-                RLineAttr[] attr = Copy<RLineAttr>(t); for (int i = 0; i < attr.Length; i++) { RLineAttr r = attr[i]; int k = i + 1; Type[k] = r.LineType; Material[k] = r.MaterialIndex; Section[k] = r.StartCrossSectionIndex; ServiceClass[k] = r.ServiceClass; Kdef[k] = Math.Round(r.kdef, 6); Domain1[k] = r.Domain1; Domain2[k] = r.Domain2; }
+                RLineData[] data = Copy<RLineData>(d); Whole(data.Length, Lines, "lines"); for (int i = 0; i < data.Length; i++) { A[i + 1] = Math.Abs(data[i].NodeId1); B[i + 1] = Math.Abs(data[i].NodeId2); Straight[i + 1] = data[i].GeomType == ELineGeomType.lgtStraightLine; }
+                RLineAttr[] attr = Copy<RLineAttr>(t); Whole(attr.Length, Lines, "lines"); for (int i = 0; i < attr.Length; i++) { RLineAttr r = attr[i]; int k = i + 1; Type[k] = r.LineType; Material[k] = r.MaterialIndex; Section[k] = r.StartCrossSectionIndex; ServiceClass[k] = r.ServiceClass; Kdef[k] = Math.Round(r.kdef, 6); Domain1[k] = r.Domain1; Domain2[k] = r.Domain2; }
                 if (model.Lines.BulkGetMemberIds(ids, out m) > 0 && m != null) { int[] of = Copy<int>(m); for (int i = 0; i < of.Length; i++) Member[i + 1] = of[i]; }
             }
             // lines at each node
@@ -60,12 +60,15 @@ namespace AxisVM_plugin.Core
             lineAt = new int[2 * Lines]; int[] next = (int[])firstLine.Clone(); for (int i = 1; i <= Lines; i++) { lineAt[next[A[i]]++] = i; lineAt[next[B[i]]++] = i; }
         }
 
+        private static void Whole(int got, int all, string what) { if (got != all) throw new InvalidOperationException("AxisVM gave " + got + " of " + all + " " + what + ". Try again when it is not busy."); }
         private static int[] Ids(int n) { int[] a = new int[n]; for (int i = 0; i < n; i++) a[i] = i + 1; return a; }
         /// <summary>AxisVM's arrays start at 1; these start at 0.</summary>
         internal static T[] Copy<T>(Array a) { T[] r = new T[a == null ? 0 : a.Length]; if (r.Length > 0) Array.Copy(a, a.GetLowerBound(0), r, 0, r.Length); return r; }
 
         public bool Has(int line) { return line >= 1 && line <= Lines; }
         public bool IsMember(int line) { return Has(line) && (Type[line] == ELineType.ltBeam || Type[line] == ELineType.ltRib); }
+        /// <summary>A beam, rib or truss: anything that is built, not an edge or a line of the mesh.</summary>
+        public bool IsBuilt(int line) { return Has(line) && (Type[line] == ELineType.ltBeam || Type[line] == ELineType.ltRib || Type[line] == ELineType.ltTruss); }
         public int Other(int line, int node) { return A[line] == node ? B[line] : A[line]; }
         public IEnumerable<int> LinesAt(int node) { if (node < 1 || node > Nodes) yield break; for (int i = firstLine[node]; i < firstLine[node + 1]; i++) yield return lineAt[i]; }
         public double Length(int line) { double x = X[A[line]] - X[B[line]], y = Y[A[line]] - Y[B[line]], z = Z[A[line]] - Z[B[line]]; return Math.Sqrt(x * x + y * y + z * z); }
@@ -96,8 +99,8 @@ namespace AxisVM_plugin.Core
             get
             {
                 if (supported != null) return supported; HashSet<int> s = new HashSet<int>();
-                try { IAxisVMNodesSupports ns = model.NodesSupports; for (int i = 1; i <= ns.Count; i++) { try { s.Add(ns.get_NodeId(i)); } catch { } } } catch { }
-                try { IAxisVMNodalSupports ns = model.NodalSupports; for (int i = 1; i <= ns.Count; i++) { try { s.Add(ns.Item[i].NodeId); } catch { } } } catch { }
+                try { IAxisVMNodesSupports ns = model.NodesSupports; for (int i = 1, n = ns.Count; i <= n; i++) { try { s.Add(ns.get_NodeId(i)); } catch { } } } catch { }
+                try { IAxisVMNodalSupports ns = model.NodalSupports; for (int i = 1, n = ns.Count; i <= n; i++) { try { s.Add(ns.Item[i].NodeId); } catch { } } } catch { }
                 return supported = s;
             }
         }

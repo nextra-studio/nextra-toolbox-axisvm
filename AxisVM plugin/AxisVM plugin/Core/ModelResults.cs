@@ -526,17 +526,40 @@ namespace AxisVM_plugin.Core
             if (!timber.TryGetValue(material, out yes)) { try { yes = model.Materials.Item[material].MaterialType == EMaterialType.mtTimber; } catch { } timber[material] = yes; }
             return yes;
         }
-        private double Kdef(int line) { try { double k = model.Lines.Item[line].Timber_kdef; return k > 0 && k <= 100 ? k : 0; } catch { return 0; } }
+        private double Kdef(int line)
+        {
+            RLineAttr a; if (LinkState.Cached && LinkState.TryLineAttr(model, line, out a)) return a.kdef > 0 && a.kdef <= 100 ? Math.Round(a.kdef, 6) : 0;
+            try { double k = model.Lines.Item[line].Timber_kdef; return k > 0 && k <= 100 ? k : 0; } catch { return 0; }
+        }
 
         /// <summary>
         /// Local z of a member in global axes, from its member's matrix. Whether the axes are the rows or the columns is
         /// decided by which x runs along the line (see ConnectionLoadExtractorFunction.ResolveFrames). Null when unknown.
         /// </summary>
+        private readonly Dictionary<string, double[]> zOf = new Dictionary<string, double[]>();
         private double[] LocalZ(int line, List<double[]> points)
+        {
+            if (!ReadDirections(line) || !ByDirection(references[line]) || points.Count != 2) return AskLocalZ(line, points);
+            // one question for each reference and direction
+            double[] a = points[0], b = points[1], d = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }; double l = Math.Sqrt(d.Sum(v => v * v)); double[] z;
+            if (l < 1e-9) return AskLocalZ(line, points);
+            string key = references[line] + ": " + string.Join(" ", d.Select(v => (Math.Round(v / l, 5) + 0.0).ToString("0.00000", CultureInfo.InvariantCulture)));
+            if (!zOf.TryGetValue(key, out z)) { z = AskLocalZ(line, points); if (z != null) zOf[key] = z; }
+            return z;
+        }
+        private readonly Dictionary<int, bool> byDirection = new Dictionary<int, bool>();
+        /// <summary>True when the axes of a member with this reference follow from its direction alone: no reference, a vector or an angle. With a point or an axis they also depend on where the member is.</summary>
+        private bool ByDirection(int reference)
+        {
+            bool yes; if (reference == 0) return true; if (byDirection.TryGetValue(reference, out yes)) return yes;
+            try { RReference r = new RReference(); yes = model.References.GetItem(reference, ref r) > 0 && (r.ReferenceType == EReferenceType.rtVector || r.ReferenceType == EReferenceType.rtBeta); } catch { }
+            return byDirection[reference] = yes;
+        }
+        private double[] AskLocalZ(int line, List<double[]> points)
         {
             try
             {
-                int member = model.Lines.Item[line].MemberID;
+                int member = memberOf != null && line < memberOf.Length ? memberOf[line] : model.Lines.Item[line].MemberID;
                 RMatrix3x3 m = new RMatrix3x3();
                 if (member <= 0 || points.Count < 2 || model.Members.Item[member].GetTrMatrix(ref m) < 0) return null;
                 double[] a = points[0], b = points[points.Count - 1], d = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
@@ -601,6 +624,28 @@ namespace AxisVM_plugin.Core
         }
 
         private readonly Dictionary<int, int[]> localEnds = new Dictionary<int, int[]>();
+        private bool[] turned; private int[] references, memberOf;
+        /// <summary>Reads which way local x runs on all lines, once. AxisVM says it as "from the lower node number to the higher" or the other way.</summary>
+        private bool ReadDirections(int line)
+        {
+            if (turned == null)
+            {
+                turned = new bool[0]; references = new int[0];
+                try
+                {
+                    int n = model.Lines.Count; int[] ids = Enumerable.Range(1, n).ToArray(); Array got, of;
+                    if (n > 0 && model.Lines.BulkGetAttr_V161(ids, out got) > 0 && got != null && got.Length == n)
+                    {
+                        bool[] t = new bool[n + 1]; int[] r = new int[n + 1]; int i = 1;
+                        foreach (object o in got) { RLineAttr_V161 a = (RLineAttr_V161)o; t[i] = a.LocalXOrientation == EMemberLocXOrientation.mlxo_ji; r[i++] = a.Reference; }
+                        references = r; turned = t;
+                        if (model.Lines.BulkGetMemberIds(ids, out of) > 0 && of != null && of.Length == n) { int[] m = new int[n + 1]; Array.Copy(of, of.GetLowerBound(0), m, 1, n); memberOf = m; }
+                    }
+                }
+                catch { turned = new bool[0]; references = new int[0]; memberOf = null; }
+            }
+            return line > 0 && line < turned.Length;
+        }
 
         /// <summary>
         /// The end nodes in the direction of local x, which is how AxisVM counts the positions of results. The bulk cache of
@@ -610,6 +655,14 @@ namespace AxisVM_plugin.Core
         {
             int[] e;
             if (localEnds.TryGetValue(line, out e)) return e;
+            RLineAttr type; int[] drawn;
+            if (LinkState.Cached && LinkState.TryLineAttr(model, line, out type) && ReadDirections(line) && (drawn = LinkState.LineNodes(model, line)) != null
+                && (type.LineType == ELineType.ltBeam || type.LineType == ELineType.ltRib || type.LineType == ELineType.ltTruss || Math.Abs(drawn[0]) < Math.Abs(drawn[1])))   // a mesh or edge line runs as it was drawn
+            {
+                int i = Math.Min(Math.Abs(drawn[0]), Math.Abs(drawn[1])), j = Math.Max(Math.Abs(drawn[0]), Math.Abs(drawn[1]));
+                bool plain = type.LineType != ELineType.ltBeam && type.LineType != ELineType.ltRib && type.LineType != ELineType.ltTruss;
+                return localEnds[line] = turned[line] && !plain ? new[] { j, i } : new[] { i, j };
+            }
             try { IAxisVMLine l = model.Lines.Item[line]; e = new[] { l.StartNode, l.EndNode }; }
             catch { e = LinkState.LineNodes(model, line); }
             return localEnds[line] = e;

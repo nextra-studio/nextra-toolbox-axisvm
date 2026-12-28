@@ -1048,7 +1048,7 @@ namespace AxisVM_plugin.Core
                 linesByGuid = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
                 AxisVMAttachments la = TryGet(() => model.Lines.Attachments);
                 int n = SafeLineCount();
-                for (int i = 1; i <= n && la != null; i++)
+                foreach (int i in LinkState.With(la, n, LinkState.Guid))
                     foreach (string g in LinkState.Guids(la, i))
                     {
                         List<int> l;
@@ -1062,7 +1062,7 @@ namespace AxisVM_plugin.Core
             AxisVMAttachments da = TryGet(() => model.Domains.Attachments);
             HashSet<string> keptSet = new HashSet<string>(guids, StringComparer.OrdinalIgnoreCase);
             int nd = TryCount(() => model.Domains.Count);
-            for (int i = 1; i <= nd && da != null; i++)
+            foreach (int i in LinkState.With(da, nd, LinkState.Guid))
                 if (LinkState.Guids(da, i).Exists(keptSet.Contains))
                 {
                     foreach (int l in LinkState.ContourLines(model, i)) members.Add(l);

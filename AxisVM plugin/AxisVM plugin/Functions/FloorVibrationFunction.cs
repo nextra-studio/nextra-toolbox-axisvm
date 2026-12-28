@@ -219,7 +219,7 @@ namespace AxisVM_plugin.Functions
             for (int i = 1; i < ends.Length; i++) { ends[i] = new[] { t.A[i] - 1, t.B[i] - 1 }; if (!t.IsMember(i)) continue; f.Lines.Add(ends[i]); if (pick.Contains(i)) only.UnionWith(ends[i]); if (Math.Abs(f.Points[ends[i][0]].Z - f.Points[ends[i][1]].Z) < 0.02) flat.UnionWith(ends[i]); }
             if (m.Surfaces.Count > 0)
             {
-                Array ids = Array.CreateInstance(typeof(int), new[] { m.Surfaces.Count }, new[] { 1 }), all; for (int i = 1; i <= m.Surfaces.Count; i++) ids.SetValue(i, i);
+                Array ids = Array.CreateInstance(typeof(int), new[] { m.Surfaces.Count }, new[] { 1 }), all; for (int i = 1, iEnd = m.Surfaces.Count; i <= iEnd; i++) ids.SetValue(i, i);
                 if (m.Surfaces.BulkGetSurfaces(ids, out all) > 0 && all != null) foreach (object o in all)
                 {
                     RSurface s = (RSurface)o; List<int[]> e = new[] { s.LineIndex1, s.LineIndex2, s.LineIndex3, s.LineIndex4 }.Where(l => l > 0 && l < ends.Length && ends[l] != null).Select(l => ends[l]).ToList(); if (e.Count < 3) continue;
@@ -228,8 +228,8 @@ namespace AxisVM_plugin.Functions
                 }
             }
             // what carries the floors: supports that hold up, columns and walls that go down
-            HashSet<int> firm = new HashSet<int>(f.Faces.SelectMany(w => w)); for (int i = 1; i <= m.NodalSupports.Count; i++) try { IAxisVMNodalSupport s = m.NodalSupports.Item[i]; RStiffnesses k = new RStiffnesses(); if (s.GetStiffnesses(ref k) > 0 && k.z > 0) { f.Held.Add(new[] { f.Points[s.NodeId - 1], f.Points[s.NodeId - 1] }); firm.Add(s.NodeId - 1); } } catch { }
-            for (int i = 1; i <= m.LineSupports.Count; i++) try { RStiffnesses k = new RStiffnesses(); if (m.LineSupports.Item[i].GetStiffnesses(ref k) > 0 && k.z > 0) { int[] e = ends[m.LineSupports.get_LineId(i)]; f.Held.Add(new[] { f.Points[e[0]], f.Points[e[1]] }); firm.UnionWith(e); } } catch { }
+            HashSet<int> firm = new HashSet<int>(f.Faces.SelectMany(w => w)); for (int i = 1, iEnd = m.NodalSupports.Count; i <= iEnd; i++) try { IAxisVMNodalSupport s = m.NodalSupports.Item[i]; RStiffnesses k = new RStiffnesses(); if (s.GetStiffnesses(ref k) > 0 && k.z > 0) { f.Held.Add(new[] { f.Points[s.NodeId - 1], f.Points[s.NodeId - 1] }); firm.Add(s.NodeId - 1); } } catch { }
+            for (int i = 1, iEnd = m.LineSupports.Count; i <= iEnd; i++) try { RStiffnesses k = new RStiffnesses(); if (m.LineSupports.Item[i].GetStiffnesses(ref k) > 0 && k.z > 0) { int[] e = ends[m.LineSupports.get_LineId(i)]; f.Held.Add(new[] { f.Points[e[0]], f.Points[e[1]] }); firm.UnionWith(e); } } catch { }
             // a column counts when its foot stands on something firm; a post of a truss does not
             foreach (int[] l in f.Lines.Select(l => f.Points[l[0]].Z < f.Points[l[1]].Z ? l : new[] { l[1], l[0] }).OrderBy(l => f.Points[l[0]].Z)) { Point3D low = f.Points[l[0]], top = f.Points[l[1]]; if (top.Z - low.Z > 0.8 * (top - low).Length && firm.Contains(l[0])) { firm.Add(l[1]); f.Held.Add(new[] { top, top }); } }
             foreach (int[] w in f.Faces) { double top = w.Max(c => f.Points[c].Z), low = w.Min(c => f.Points[c].Z); if (top - low < 0.02) continue; int[] up = w.Where(c => top - f.Points[c].Z < 0.02).ToArray(); if (up.Length == 2) f.Held.Add(new[] { f.Points[up[0]], f.Points[up[1]] }); }
@@ -243,7 +243,7 @@ namespace AxisVM_plugin.Functions
             Dictionary<int, List<int[]>> meet = f.Lines.SelectMany(l => l.Select(p => new { p, l })).GroupBy(x => x.p).ToDictionary(g => g.Key, g => g.Select(x => x.l).ToList()); Func<int, int, Vector3D> way = (p, q) => { Vector3D v = f.Points[q] - f.Points[p]; v.Normalize(); return v; };
             Func<int[], int, bool> goesOn = (l, i) => meet[l[i]].Any(o => o != l && Vector3D.DotProduct(way(l[i], l[1 - i]), way(l[i], o[0] == l[i] ? o[1] : o[0])) < -0.999);
             foreach (int[] l in f.Lines) if (Math.Abs(f.Points[l[0]].Z - f.Points[l[1]].Z) < 0.02 && !goesOn(l, 0) && !goesOn(l, 1)) f.Whole.Add(l); int single = f.Whole.Count; ReadPanels(m, f, ends); if (single > 0) f.Notes.Add(Kit.Count(single, "level beam has", "level beams have") + " points at the ends only, so nothing is known of the middle of the span. Divide them, or mesh them with 4 pieces or more, and calculate the modes again.");
-            int cases = m.LoadCases.Count; for (int i = 1; i <= cases; i++) f.Masses.Add(new KeyValuePair<string, int>("Load case " + m.LoadCases.get_Name(i), i)); for (int i = 1; i <= m.LoadCombinations.Count; i++) f.Masses.Add(new KeyValuePair<string, int>("Combination " + m.LoadCombinations.get_Name(i), cases + i));
+            int cases = m.LoadCases.Count; for (int i = 1; i <= cases; i++) f.Masses.Add(new KeyValuePair<string, int>("Load case " + m.LoadCases.get_Name(i), i)); for (int i = 1, iEnd = m.LoadCombinations.Count; i <= iEnd; i++) f.Masses.Add(new KeyValuePair<string, int>("Combination " + m.LoadCombinations.get_Name(i), cases + i));
             TimberSlsBackend b = new TimberSlsBackend(null, m); f.Path = b.ModelPath; TimberSlsSettings st = b.LoadSettings(); List<ModelLoadCase> loads = b.ReadLoadCases(); f.Shares = TimberSlsBackend.EffectiveCases(loads, st).Values.OrderBy(c => c.Id).ToList(); f.Weigh = delegate { int load = Weigh(m, f.Shares); f.WeighedLoad = load; f.Weighed = f.Shares.Select(c => new[] { c.Name, MassShare.Kind(c), (double.IsNaN(c.Mass) ? 0 : c.Mass).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " %" }).ToList(); TimberSlsSettings now = b.LoadSettings(); now.TakeShares(f.Shares); b.SaveSettings(now); return load; };
             int have = 0; try { have = m.Results.get_ResultCaseCount(First); } catch { } for (int i = 1; i <= have; i++) try { ModeSet s = Modes(m, i, f.Points.Count); if (s != null) f.Sets.Add(s); } catch (InvalidOperationException ex) { f.Notes.Add(ex.Message); }
             f.Calculate = (load, count, own) => Solve(m, load, count, own, f.Points.Count); f.Flex = g => Press(m, g, f); HashSet<int> heavy = null; f.OwnWeight = s => { if (heavy == null) heavy = Heavy(m); return Weight(s.Own, Cases(m, s.Case).Any(heavy.Contains)); }; return f;
@@ -281,7 +281,7 @@ namespace AxisVM_plugin.Functions
         /// <summary>The load cases that hold a self weight load of AxisVM.</summary>
         private static HashSet<int> Heavy(IAxisVMModel m)
         {
-            HashSet<int> r = new HashSet<int>(); for (int i = 1; i <= m.LoadCases.Count; i++) if (m.LoadCases.get_LoadCaseType(i) == ELoadCaseType.lctSelfWeight) r.Add(i);
+            HashSet<int> r = new HashSet<int>(); for (int i = 1, iEnd = m.LoadCases.Count; i <= iEnd; i++) if (m.LoadCases.get_LoadCaseType(i) == ELoadCaseType.lctSelfWeight) r.Add(i);
             ELoadType[] own = { ELoadType.ltBeamSelfWeight, ELoadType.ltRibSelfWeight, ELoadType.ltTrussSelfWeight, ELoadType.ltDomainSelfWeight, ELoadType.ltSurfaceSelfWeight }; int n = m.Loads.Count; for (int i = 1; i <= n && r.Count < m.LoadCases.Count; i++) if (own.Contains(m.Loads.get_LoadType(i))) r.Add(m.Loads.get_LoadCaseId(i)); return r;
         }
         /// <summary>The load cases that count in a load case or combination of a vibration result.</summary>
@@ -298,7 +298,7 @@ namespace AxisVM_plugin.Functions
         {
             List<SlsLoadCase> on = shares.Where(c => c.Mass > 0).ToList(); if (on.Count == 0) throw new InvalidOperationException("Tick at least one load case: without mass nothing vibrates."); if (on.Count == 1 && on[0].Mass == 100) return on[0].Id;
             Array factor = Array.CreateInstance(typeof(double), new[] { on.Count }, new[] { 1 }), id = Array.CreateInstance(typeof(int), new[] { on.Count }, new[] { 1 }); for (int i = 0; i < on.Count; i++) { factor.SetValue(on[i].Mass / 100, i + 1); id.SetValue(on[i].Id, i + 1); }
-            for (int i = 1; i <= m.LoadCombinations.Count; i++) if (m.LoadCombinations.get_Name(i) == MassName) { int rc = m.LoadCombinations.SetCombination(i, factor, id); if (rc <= 0) throw new InvalidOperationException("AxisVM did not change the combination \"" + MassName + "\" (code " + rc + ")."); return m.LoadCases.Count + i; }
+            for (int i = 1, iEnd = m.LoadCombinations.Count; i <= iEnd; i++) if (m.LoadCombinations.get_Name(i) == MassName) { int rc = m.LoadCombinations.SetCombination(i, factor, id); if (rc <= 0) throw new InvalidOperationException("AxisVM did not change the combination \"" + MassName + "\" (code " + rc + ")."); return m.LoadCases.Count + i; }
             int made = m.LoadCombinations.Add(MassName, ECombinationType.ctOther, factor, id); if (made <= 0) throw new InvalidOperationException("AxisVM did not take the combination \"" + MassName + "\" (code " + made + "). Close its open tables and try again."); return m.LoadCases.Count + made;
         }
 
@@ -313,7 +313,7 @@ namespace AxisVM_plugin.Functions
         {
             List<int> at = groups.SelectMany(g => g).Distinct().ToList(); if (at.Count > FloorModel.MostNodes && groups.Count > 1) { int cut = groups.Count / 2; return Press(m, groups.Take(cut).ToList(), f).Concat(Press(m, groups.Skip(cut).ToList(), f)).ToArray(); }
             int points = f.Points.Count; List<int> beside = at.Select(p => f.Lines.Concat(f.Faces).Where(e => e.Contains(p)).SelectMany(e => e).Where(q => !at.Contains(q)).DefaultIfEmpty(-1).First()).Where(q => q >= 0).Distinct().Take(6).ToList();
-            string name; int number = 0; HashSet<string> had = new HashSet<string>(); for (int i = 1; i <= m.LoadCases.Count; i++) had.Add(m.LoadCases.get_Name(i)); do name = "Nextra 1 kN " + ++number; while (had.Contains(name));
+            string name; int number = 0; HashSet<string> had = new HashSet<string>(); for (int i = 1, iEnd = m.LoadCases.Count; i <= iEnd; i++) had.Add(m.LoadCases.get_Name(i)); do name = "Nextra 1 kN " + ++number; while (had.Contains(name));
             int load = m.LoadCases.Add(name, ELoadCaseType.lctStandard); if (load <= 0) throw new InvalidOperationException("AxisVM did not take a load case for the 1 kN (code " + load + "). Close its open tables and windows and try again."); ModeSet s = null; string file = m.FileName ?? ""; Func<DateTime> written = () => { try { return System.IO.File.Exists(file) ? System.IO.File.GetLastWriteTimeUtc(file) : DateTime.MinValue; } catch { return DateTime.MinValue; } }; DateTime before = written();
             try
             {

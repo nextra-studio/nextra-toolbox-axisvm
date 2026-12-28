@@ -136,7 +136,7 @@ namespace AxisVM_plugin.Functions
 
         private static void Spring(IAxisVMModel m, int node, double kz, Done r)
         {
-            for (int i = 1; i <= m.NodalSupports.Count; i++) if (m.NodalSupports.Item[i].NodeId == node) { r.Notes.Add("Node " + node + " has a support already; the hold-down spring was not added. Give that support " + (kz / 1000).ToString("0.0") + " kN/mm along z."); return; }
+            for (int i = 1, iEnd = m.NodalSupports.Count; i <= iEnd; i++) if (m.NodalSupports.Item[i].NodeId == node) { r.Notes.Add("Node " + node + " has a support already; the hold-down spring was not added. Give that support " + (kz / 1000).ToString("0.0") + " kN/mm along z."); return; }
             RStiffnesses s = new RStiffnesses { x = Rigid, y = Rigid, z = kz }; RNonLinearity nl = new RNonLinearity(); RResistances rs = new RResistances(); if (m.NodalSupports.AddNodalGlobal(ref s, ref nl, ref rs, node) > 0) r.Springs++; else r.Notes.Add("AxisVM refused the spring at node " + node + ".");
         }
     }

@@ -19,14 +19,15 @@ namespace Nextra.Assistant.Tools
                 Arg.Choice("loads", "load_groups: combinations made from the load groups and the roles below. sls_combinations: the SLS combinations of the model. Left out: as set in the window.", "load_groups", "sls_combinations"),
                 new Arg("permanent", Kind.Texts, "Load cases that are permanent; needed for cases without a load group."), new Arg("variable", Kind.Texts, "Load cases that are variable; needed for cases without a load group."),
                 new Arg("psi", Kind.Numbers, "psi0, psi1, psi2 of the cases named in variable, such as [0.7, 0.5, 0.3]. Needed with variable: ask the person for the category, do not guess."),
-                Arg.Choice("vibration", "Floor vibration by the edition of EN 1995-1-1. Left out: as set in the window, 2025 at the start.", "off", "2004", "2025"), new Arg("floor_width_m", Kind.Number, "Vibration: width of the floor field.").Between(0.1, 100), new Arg("spacing_m", Kind.Number, "Vibration: distance between the beams.").Between(0.05, 10),
+                Arg.Choice("vibration", "Floor vibration by the edition of EN 1995-1-1. Left out: as set in the window, 2025 at the start.", "off", "2004", "2025"), new Arg("floor_width_m", Kind.Number, "Vibration: width of floor, for all floor beams. Left out: found in the model for each beam, from the distance to the parallel beams beside it.").Between(0.1, 100), new Arg("spacing_m", Kind.Number, "Vibration: all floor beams are joists at this distance. Left out: joists and their distance are found in the model.").Between(0.05, 10),
+                new Arg("joists", Kind.Ids, "Vibration: these floor beams are joists. Left out: found in the model.") { Of = "lines", Default = "none" }, new Arg("beams", Kind.Ids, "Vibration: these floor beams carry the floor without joists. Left out: found in the model.") { Of = "lines", Default = "none" },
                 new Arg("permanent_kN_m2", Kind.Number, "Vibration: type the permanent load of the floor instead of taking the masses from the load cases.").Between(0, 50),
                 Arg.Choice("boards", "Boards fixed to the joists raise their EI: deflection goes down in that ratio and the vibration uses the higher EI. on: as given here, or as set in the window. off: joists alone. Only when the model has the joists without boards.", "off", "on"),
                 new Arg("board_above", Kind.Text, "Material of the board above, such as OSB3-18 or a plywood of the list."), new Arg("board_above_mm", Kind.Number, "Its thickness.").Between(1, 200), new Arg("board_below", Kind.Text, "Material of the board below, if there is one."), new Arg("board_below_mm", Kind.Number, "Its thickness.").Between(1, 200),
                 new Arg("board_fastener", Kind.Text, "Screw or nail of the boards, such as \"Screw 4.5x60\", or \"glued\"."), new Arg("board_spacing_mm", Kind.Number, "Distance of the fasteners along the joist.").Between(20, 2000), new Arg("boards_after_creep", Kind.Flag, "true: deflection with the smaller gain after creep."), new Arg("limit", Kind.Whole, "Beams shown, the worst first.").Or("30").Between(1, 1000), Arg.MassLoads()
             }.Concat(Arg.Report("span")).ToArray();
-            Examples = new[] { new Example("Floor beams 3 to 8", "{\"floor\": \"3-8\"}"), new Example("With vibration for joists 0.6 m apart", "{\"floor\": \"3-8\", \"vibration\": \"2025\", \"floor_width_m\": 5, \"spacing_m\": 0.6, \"mass_loads\": [\"G\", \"Q: 10\"]}"), new Example("The same as a PDF for the appendix", "{\"floor\": \"3-8\", \"vibration\": \"2025\", \"floor_width_m\": 5, \"spacing_m\": 0.6, \"report\": \"C:\\\\Projects\\\\floor.pdf\"}") };
-            Notes = new[] { "It starts from what the person set in the Timber SLS window for this model and does not change those settings; the answer says what was used.", "It reads the linear results per load case and adds creep itself." };
+            Examples = new[] { new Example("Floor beams 3 to 8", "{\"floor\": \"3-8\"}"), new Example("With vibration; joists and floor width come from the model", "{\"floor\": \"3-8\", \"vibration\": \"2025\", \"mass_loads\": [\"G\", \"Q: 10\"]}"), new Example("The same as a PDF for the appendix", "{\"floor\": \"3-8\", \"vibration\": \"2025\", \"report\": \"C:\\\\Projects\\\\floor.pdf\"}") };
+            Notes = new[] { "It starts from what the person set in the Timber SLS window for this model and does not change those settings; the answer says what was used.", "It reads the linear results per load case and adds creep itself.", "The vibration check takes the supports as rigid: a floor on main beams that give way moves more than it says. For that use floor_vibration." };
         }
 
         public override void Run(Call c)
@@ -40,7 +41,7 @@ namespace Nextra.Assistant.Tools
                 if (c.Has("service_class")) g.ServiceClass = c.Whole("service_class"); if (c.Has("precamber_mm")) g.PrecamberMm = c.Num("precamber_mm");
             }
             if (c.Has("vibration")) s.Vibration.Method = c.Str("vibration") == "off" ? VibrationMethod.Off : c.Str("vibration") == "2004" ? VibrationMethod.Ec5_2004 : VibrationMethod.En1995_2025;
-            if (c.Has("floor_width_m")) s.Vibration.Width = c.Num("floor_width_m"); if (c.Has("spacing_m")) s.Vibration.Spacing = c.Num("spacing_m"); if (c.Has("permanent_kN_m2")) s.Vibration.PermanentLoad = c.Num("permanent_kN_m2");
+            Fields(c, s); if (c.Has("permanent_kN_m2")) s.Vibration.PermanentLoad = c.Num("permanent_kN_m2");
 
             if (c.Has("permanent_kN_m2")) { if (c.Has("mass_loads")) throw new Problem("Give mass_loads or permanent_kN_m2, not both."); s.Vibration.MassFrom = MassSource.Typed; s.Vibration.MassOverride = 0; } if (c.Has("mass_loads")) { s.Vibration.MassFrom = MassSource.LoadCases; s.Vibration.MassOverride = 0; } c.ReportFile();
             Boards(c, b, s);
@@ -53,15 +54,30 @@ namespace Nextra.Assistant.Tools
                 throw new Problem("No load case has a role, because none is in a load group: " + string.Join(", ", r.Cases.Values.Select(x => x.Name)) + ". Give them with permanent, variable and psi, or put the cases in load groups in AxisVM.");
             if (r.Spans.Count == 0) throw new Problem("Nothing could be checked. " + string.Join(" ", r.Notes));
             Func<double, string> f = v => double.IsNaN(v) ? "-" : Call.F(Math.Round(v, 3));
-            c.Say(Call.Count(r.Spans.Count, "span", "spans") + ", " + r.Spans.Count(x => x.Status == "OK") + " OK. " + Call.Count(r.Combinations.Count, "combination", "combinations") + "; creep: " + s.Floor.CreepModel + "; loads: " + s.LoadSource + "; vibration: " + (s.Vibration.Method == VibrationMethod.Off ? "not checked" : s.Vibration.Method + ", floor " + Call.F(s.Vibration.Width) + " m wide, beams each " + Call.F(s.Vibration.Spacing) + " m, mass " + (s.Vibration.MassFrom == MassSource.LoadCases ? MassShare.Tell(r.Cases.Values) : Call.F(s.Vibration.PermanentLoad) + " kN/m²" + (s.Vibration.Method == VibrationMethod.En1995_2025 ? " + 10 % of " + Call.F(s.Vibration.ImposedLoad) : ""))) + ".");
-            c.Table(new[] { "lines", "group", "length m", "section", "kdef", "result", "utilisation", "governing check", "deflection mm", "limit mm", "combination", "vibration" },
+            c.Say(Call.Count(r.Spans.Count, "span", "spans") + ", " + r.Spans.Count(x => x.Status == "OK") + " OK. " + Call.Count(r.Combinations.Count, "combination", "combinations") + "; creep: " + s.Floor.CreepModel + "; loads: " + s.LoadSource + "; vibration: " + (s.Vibration.Method == VibrationMethod.Off ? "not checked" : s.Vibration.Method + ", mass " + (s.Vibration.MassFrom == MassSource.LoadCases ? MassShare.Tell(r.Cases.Values) : Call.F(s.Vibration.PermanentLoad) + " kN/m²" + (s.Vibration.Method == VibrationMethod.En1995_2025 ? " + 10 % of " + Call.F(s.Vibration.ImposedLoad) : ""))) + ".");
+            c.Table(new[] { "lines", "group", "length m", "section", "kdef", "result", "utilisation", "governing check", "deflection mm", "limit mm", "combination", "floor", "vibration" },
                 r.Spans.OrderByDescending(x => double.IsNaN(x.Uc) ? 1e9 : x.Uc).Select(x => new[]
                 {
                     Find.Ranges(x.Span.Lines), x.Span.Group, f(x.Span.Length), x.Span.Section + " " + x.Span.Material, f(x.Kdef), x.Error ?? x.Status, f(x.Uc), x.Governing == null ? "-" : TimberSlsMath.QuantityName(x.Governing.Row.Quantity) + ", " + x.Reference,
-                    x.Governing == null ? "-" : f(x.Governing.W), x.Governing == null ? "-" : f(x.Governing.Limit), x.Governing == null ? "-" : x.Governing.Combination, double.IsNaN(x.VibUc) ? "-" : f(x.VibUc) + " " + x.VibNote
+                    x.Governing == null ? "-" : f(x.Governing.W), x.Governing == null ? "-" : f(x.Governing.Limit), x.Governing == null ? "-" : x.Governing.Combination, Floor(x), double.IsNaN(x.VibUc) ? "-" : f(x.VibUc) + " " + x.VibNote
                 }), c.Whole("limit"));
             if (s.Deck.On) c.Table(new[] { "boards on lines", "effect" }, r.Spans.Where(x => x.Deck != null).Select(x => new[] { Find.Ranges(x.Span.Lines), x.DeckNote }), c.Whole("limit"));
             c.Notes(r.Notes); c.Report(every => TimberSlsReport.Build(r, every, b.ModelPath, null));
+        }
+
+        /// <summary>What the person gave for joists and floor width goes over what the model shows, beam by beam.</summary>
+        private static void Fields(Call c, TimberSlsSettings s)
+        {
+            List<int> joists = c.Ids("joists", true), beams = c.Ids("beams", true); if (joists.Intersect(beams).Any()) throw new Problem("Line " + joists.Intersect(beams).First() + " is in joists and in beams."); foreach (int l in joists.Concat(beams)) if (!s.FloorLines.Contains(l)) throw new Problem("Line " + l + " is in joists or beams, but not in floor.");
+            foreach (int l in s.FloorLines)
+            {
+                bool j = joists.Contains(l), b = beams.Contains(l); if (!j && !b && !c.Has("floor_width_m") && !c.Has("spacing_m")) continue; VibOverride o; if (!s.VibOverrides.TryGetValue(l, out o)) s.VibOverrides[l] = o = new VibOverride { Line = l };
+                if (c.Has("floor_width_m")) o.Width = c.Num("floor_width_m"); if (c.Has("spacing_m") && !b) { o.Spacing = c.Num("spacing_m"); o.Role = FloorRole.Joist; } if (j) o.Role = FloorRole.Joist; if (b) { o.Role = FloorRole.Beam; o.Spacing = double.NaN; }
+            }
+        }
+        private static string Floor(SpanResult x)
+        {
+            FloorField q = x.Span.Field; if (x.Span.Group != "Floor" || q == null || double.IsNaN(x.VibUc)) return "-"; Func<double, string> n = v => double.IsNaN(v) ? "?" : Call.F(Math.Round(v, 3)); return (q.Role == FloorRole.Joist ? "joist each " + n(q.Spacing) + " m, " : "beam, ") + n(q.Width) + " m of floor";
         }
 
         private static void Boards(Call c, TimberSlsBackend b, TimberSlsSettings s)

@@ -42,6 +42,7 @@ Every tool has the same name and arguments everywhere. Below only `tool {args}` 
 5. Report each number with unit, load case or combination and place, and pass on the notes of the tool. "open" is not "ok". Check one number by hand (qL²/8, sum of reactions = load). Then read `references/lessons.md`.
 
 Drawing members, supports, loads, meshing, analysis and steel design are done by nextra.axisvm or the person, not by these tools.
+The checks are an aid: the engineer in charge is responsible for input, method and result. Say so once when a result is used for design. Never accept the terms of use for the person.
 Never invent a load category, a hold-down, a product or its strength: ask.
 
 ## 4. Which tool
@@ -54,8 +55,8 @@ Never invent a load category, a hold-down, a product or its strength: ask.
 | EA, EI, GA, strengths of members | `properties {lines}` |
 | Loads of a joint | `find` the members at the node → `connection_loads {lines, nodes}`: six values that act together. Never mix maxima of different combinations |
 | Design a timber joint | `connection_check {kind, node}`. By the second generation of Eurocode 5; `edition: "2004"` for the older one. Say which one was used. A joint that has to carry moment, a gusset or a truss node: `kind: "plates"`; the only kind that checks steel plates. Two members end to end at an angle with screws (ridge, knee, mitre): `"butt"`; it takes a moment only while the cut stays pressed. Foot of a post on steel: `"base"`; ask for the values of the foot and its anchors. An open check is not a pass |
-| Joists: deflection and vibration by formula | `timber_sls {floor}`; boards screwed on: `board_above`, `board_below` |
-| Floor vibration with the modes of the whole model (slabs, joists on beams that give way) | `floor_vibration {mass_loads}` |
+| Joists and floor beams: deflection and vibration by formula | `timber_sls {floor}`; joists, their distance and the floor width are found in the model, so do not ask for them; the column "floor" shows what was found. Wrong: `joists`, `beams`, `floor_width_m`, `spacing_m`. Supports count as rigid: when the floor rests on main beams, say so and offer `floor_vibration`. Boards screwed on: `board_above`, `board_below` |
+| Floor vibration with the modes of the whole model (slabs, joists on beams that give way) | `floor_vibration {mass_loads}`; deflection under 1 kN in the middle of every surface and beam: `under_1kN: true`; in the middle of load panels as well, on their beams: `panels_1kN: true` |
 | I-joists | `joist_section {}` lists them → `joist_section {joist, lines}` → analyse → `joist_check {lines}`. Not in the list: ask for the table |
 | Slip of nails or screws between sheets and joists or studs | `panel_fasteners` |
 | Stud wall as diagonals | `wall_brace {dry_run: true}` first |

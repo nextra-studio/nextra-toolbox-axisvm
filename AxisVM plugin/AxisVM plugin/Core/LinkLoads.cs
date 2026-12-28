@@ -51,12 +51,13 @@ namespace AxisVM_plugin.Core
             LinkLoads r = new LinkLoads();
             Dictionary<int, string> cases = new Dictionary<int, string>();
             int count = 0;
-            try { count = model.Loads.Count; } catch { }
+            IAxisVMLoads all = null;
+            try { all = model.Loads; count = all.Count; } catch { }
             for (int i = 1; i <= count; i++)
             {
                 int type;
-                try { type = (int)model.Loads.get_LoadType(i); } catch { continue; }
-                byte[] raw = Raw(model, i);
+                try { type = (int)all.get_LoadType(i); } catch { continue; }
+                byte[] raw = Raw(all, i);
                 if (raw == null) { r.Skip("unreadable"); continue; }
                 Func<int, string> caseName = id =>
                 {
@@ -70,7 +71,7 @@ namespace AxisVM_plugin.Core
                 };
 
                 // AxisVM 2027 gives panel loads types of their own (X8: -1); 34 is also a domain's linear load.
-                if (type == 51 || (type == 34 && OnLoadPanel(model, i))) type = PanelLoadType;
+                if (type == 51 || (type == 34 && OnLoadPanel(all, i))) type = PanelLoadType;
 
                 switch (type)
                 {
@@ -113,7 +114,7 @@ namespace AxisVM_plugin.Core
                         break;
                     default:
                         string name;
-                        try { name = model.Loads.get_LoadType(i).ToString(); } catch { name = "type " + type; }
+                        try { name = all.get_LoadType(i).ToString(); } catch { name = "type " + type; }
                         r.Skip(name.StartsWith("lt", StringComparison.Ordinal) ? name.Substring(2) : name);
                         break;
                 }
@@ -121,10 +122,10 @@ namespace AxisVM_plugin.Core
             return r;
         }
 
-        private static bool OnLoadPanel(IAxisVMModel model, int index)
+        private static bool OnLoadPanel(IAxisVMLoads all, int index)
         {
             Array domains = null, surfaces = null, panels = null;
-            try { return model.Loads.GetDomains_Surfaces_LoadPanels(index, out domains, out surfaces, out panels) > 0 && panels != null && panels.Length > 0; }
+            try { return all.GetDomains_Surfaces_LoadPanels(index, out domains, out surfaces, out panels) > 0 && panels != null && panels.Length > 0; }
             catch { return false; }
         }
 
@@ -182,11 +183,12 @@ namespace AxisVM_plugin.Core
 
         private readonly Dictionary<int, double> memberLengths = new Dictionary<int, double>();
 
+        private IAxisVMMembers members;
         private double MemberLength(IAxisVMModel model, int member)
         {
             double len;
             if (memberLengths.TryGetValue(member, out len)) return len;
-            try { len = model.Members.Item[member].Length; } catch { len = 0; }
+            try { len = (members ?? (members = model.Members)).Item[member].Length; } catch { len = 0; }
             memberLengths[member] = len;
             return len;
         }
@@ -230,10 +232,10 @@ namespace AxisVM_plugin.Core
             NotSent[what] = n + 1;
         }
 
-        private static byte[] Raw(IAxisVMModel model, int index)
+        private static byte[] Raw(IAxisVMLoads all, int index)
         {
             Array data;
-            try { model.Loads.GetLoad(index, out data); } catch { return null; }
+            try { all.GetLoad(index, out data); } catch { return null; }
             if (data == null || data.Length == 0) return null;
             byte[] raw = new byte[data.Length];
             int lower = data.GetLowerBound(0);
