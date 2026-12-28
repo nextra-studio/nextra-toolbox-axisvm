@@ -102,6 +102,7 @@ internal static class UiPreviewWindows
 
         UiPreview.Render("TimberTwice", delegate { return new TimberSlsForm(new FloorBackend(true)); }, UiPreview.Then("results", delegate(Form f) { typeof(TimberSlsForm).GetMethod("RunCheck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(f, null); UiPreview.Get<Segment>(f, "radVib").Checked = true; }), UiPreview.Then("deflection", delegate(Form f) { UiPreview.Get<Segment>(f, "radDefl").Checked = true; }));
         UiPreview.Render("FloorVibration", delegate { return new FloorVibrationForm(Slab()); }, UiPreview.Then("mode", delegate(Form f) { ((FloorVibrationForm)f).Choose(4); }), UiPreview.Then("resonance", delegate(Form f) { ((FloorVibrationForm)f).Choose(1); ((FloorVibrationForm)f).Below(3); }), UiPreview.Then("rfem", delegate(Form f) { FloorVibrationForm w = (FloorVibrationForm)f; w.Method(1); w.Aim(1); w.Below(1); w.Push(); }));
+        UiPreview.Render("FloorPanels", delegate { FloorVibrationForm w = new FloorVibrationForm(PanelFloor()); w.Method(1); w.Where(false, true, true); w.Push(); w.Below(4); return w; }, UiPreview.Then("panel", delegate(Form f) { ((FloorVibrationForm)f).PickPlace(5); }));
         UiPreview.Render("FloorVibrationLevels", delegate { return new LevelGuideForm(); });
         UiPreview.Render("BoardsOnJoists", delegate
         {
@@ -141,11 +142,20 @@ internal static class UiPreviewWindows
         });
     }
 
+    /// <summary>Four beams of 5 m under three load panels, with a mode for each beam.</summary>
+    private static FloorModel PanelFloor()
+    {
+        FloorModel m = new FloorModel(); FloorLevel l = new FloorLevel { Height = 3, Span = 5 }; double[] ys = { 0, 1.8, 3.6, 5.0 }; for (int b = 0; b < 4; b++) for (int i = 0; i <= 8; i++) { l.Points.Add(m.Points.Count); m.Points.Add(new System.Windows.Media.Media3D.Point3D(i * 0.625, ys[b], 3)); if (i > 0) m.Lines.Add(new[] { b * 9 + i - 1, b * 9 + i }); } l.Part = l.Points.Select(p => p / 9).ToArray(); m.Levels.Add(l);
+        for (int b = 0; b < 3; b++) { FloorPanel p = new FloorPanel { Id = b + 1, Outline = new[] { new[] { 0, ys[b], 3 }, new[] { 5, ys[b], 3 }, new[] { 5, ys[b + 1], 3 }, new[] { 0, ys[b + 1], 3 } } }; p.Beams.AddRange(m.Lines.Where(e => e[0] / 9 == b || e[0] / 9 == b + 1)); m.Panels.Add(p); }
+        double[] soft = { 1.1, 0.7, 0.8, 1.2 }; m.Flex = g => g.Select(on => { double[,] w = new double[on.Length, on.Length]; for (int x = 0; x < on.Length; x++) for (int y = 0; y < on.Length; y++) w[x, y] = on[x] / 9 == on[y] / 9 ? soft[on[x] / 9] : 0; return w; }).ToArray(); m.Calculate = delegate { return null; }; m.Masses.Add(new KeyValuePair<string, int>("Load case G", 1));
+        ModeSet s = new ModeSet { Name = "G", F = new[] { 7.2, 7.9, 8.6, 9.0 }, TotalMass = 2400, Mass = new[] { 300.0, 300, 300, 300 }, Complete = true }; s.Z = Enumerable.Range(0, 4).Select(k => m.Points.Select((p, i) => i / 9 == k ? System.Math.Sin(System.Math.PI * p.X / 5) : 0).ToArray()).ToArray(); m.Sets.Add(s); return m;
+    }
+
     /// <summary>A slab of 6 x 8 m on two walls, with the modes of a plate.</summary>
     private static FloorModel Slab()
     {
         FloorModel m = new FloorModel(); m.Shares = new List<SlsLoadCase> { new SlsLoadCase { Id = 1, Name = "Self-weight", Role = LoadRole.Permanent, Mass = 100 }, new SlsLoadCase { Id = 2, Name = "Finishes", Role = LoadRole.Permanent, Mass = 100 }, new SlsLoadCase { Id = 3, Name = "Live load homes", Role = LoadRole.Variable, Imposed = true, Psi0 = 0.7, Psi1 = 0.5, Psi2 = 0.3, Mass = 10 }, new SlsLoadCase { Id = 4, Name = "Live load roof", Role = LoadRole.Variable, Imposed = true }, new SlsLoadCase { Id = 5, Name = "Snow", Role = LoadRole.Variable, Psi0 = 0.5, Psi1 = 0.2 } }; foreach (SlsLoadCase c in m.Shares) if (double.IsNaN(c.Mass)) c.Mass = MassShare.Of(c); m.Weigh = delegate { return 1; }; int a = 24, b = 32; FloorLevel l = new FloorLevel { Height = 3, Span = 6 }; for (int j = 0; j <= b; j++) for (int i = 0; i <= a; i++) { l.Points.Add(m.Points.Count); m.Points.Add(new System.Windows.Media.Media3D.Point3D(i * 6.0 / a, j * 8.0 / b, 3)); }
-        for (int j = 0; j < b; j++) for (int i = 0; i < a; i++) { int p = j * (a + 1) + i; m.Faces.Add(new[] { p, p + 1, p + a + 2, p + a + 1 }); } m.Levels.Add(l); m.Masses.Add(new KeyValuePair<string, int>("Combination Vibration", 1)); m.Calculate = delegate { return null; }; m.Push = at => at.Select(p => 0.62 * System.Math.Sin(System.Math.PI * m.Points[p].X / 6)).ToArray();
+        for (int j = 0; j < b; j++) for (int i = 0; i < a; i++) { int p = j * (a + 1) + i; m.Faces.Add(new[] { p, p + 1, p + a + 2, p + a + 1 }); } m.Levels.Add(l); m.Masses.Add(new KeyValuePair<string, int>("Combination Vibration", 1)); m.Calculate = delegate { return null; }; m.Flex = g => g.Select(on => { double[,] w = new double[on.Length, on.Length]; for (int x = 0; x < on.Length; x++) for (int y = 0; y < on.Length; y++) w[x, y] = (x == y ? 0.62 : 0.3) * System.Math.Sin(System.Math.PI * m.Points[on[x]].X / 6); return w; }).ToArray(); FloorSheet one = new FloorSheet { Id = 1 }; one.Faces.AddRange(m.Faces); m.Sheets.Add(one);
         double[] hz = { 6.1, 7.4, 12.2, 21.5 }; ModeSet s = new ModeSet { Name = "Vibration", F = hz, TotalMass = 15500, Mass = new[] { 7750.0, 3900, 3900, 3900 } }; s.Z = System.Linq.Enumerable.Range(0, 4).Select(k => m.Points.Select(p => System.Math.Sin(System.Math.PI * p.X / 6) * System.Math.Cos(k * System.Math.PI * p.Y / 8)).ToArray()).ToArray(); m.Sets.Add(s); return m;
     }
 

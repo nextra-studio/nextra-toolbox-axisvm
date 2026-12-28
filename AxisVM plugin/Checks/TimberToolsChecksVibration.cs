@@ -61,7 +61,7 @@ internal static partial class TimberToolsChecks
 
     private static void FloorMath()
     {
-        RfemExample(); SpanByHand(); MassKinds();
+        RfemExample(); SpanByHand(); PanelByHand(); MassKinds();
         // a stiffer joist in a whole model: alone, half of the flexibility from the supports, a tenth of the stiffness
         Near(PanelDeck.Frequency(8, 8, 1.44), 9.6, 1e-9, "the joist alone: root of the gain [Hz]"); Near(PanelDeck.Frequency(8 / Math.Sqrt(2), 8, 2), 1 / Math.Sqrt(1.5 / 64), 1e-9, "supports as soft as the joist [Hz]"); Near(PanelDeck.Frequency(5, Math.Sqrt(2.5), 4), 5 * Math.Sqrt(1.3), 1e-9, "a joist with a tenth of the stiffness [Hz]");
         WalkInput w = new WalkInput { Zeta = 0.04, Fw = 2, Span = 4.6 }; FloorMode one = new FloorMode { F = 7.36, Mass = 1659, Shape = new[] { 1.0, 0.5 } }, two = new FloorMode { F = 9.1, Mass = 1500, Shape = new[] { 0.8, 1.0 } }, high = new FloorMode { F = 16, Mass = 1000, Shape = new[] { 1.0, 1.0 } }; List<FloorMode> all = new List<FloorMode> { one, two, high };
@@ -129,6 +129,16 @@ internal static partial class TimberToolsChecks
     {
         Func<string, string, double> of = (name, group) => MassShare.Of(new SlsLoadCase { Name = name, Group = group, Role = LoadRole.Variable, Imposed = true, Psi0 = 0.7, Psi1 = 0.5, Psi2 = 0.3 });
         foreach (string s in new[] { "Snow", "Wind Y", "ST_wind+x", "Schnee", "雪荷重", "Live roof" }) Check(of(s, "Variable") == 0, s + " does not count as mass"); Check(of("Q1", "Snow loads") == 0, "nor a case in a group of snow"); foreach (string s in new[] { "Live", "Q homes", "Window side", "Winding room" }) Check(of(s, "Variable") == 10, s + " counts 10 %");
+    }
+
+    /// <summary>Where 1 kN in the middle of a load panel goes: no AxisVM in it.</summary>
+    private static void PanelByHand()
+    {
+        Func<double, double, double, double, double[][]> beam = (a, b, c, d) => new[] { new[] { a, b }, new[] { c, d } }; double[] share; double[][] at; double[] mid = PanelLoad.Middle(new[] { new double[] { 10, 5, 3 }, new double[] { 14, 5, 3 }, new double[] { 14, 7, 3 }, new double[] { 10, 7, 3 } }); Near(mid[0], 12, 1e-9, "middle of a panel, x [m]"); Near(mid[1], 6, 1e-9, "and y [m]");
+        Check(PanelLoad.Middle(new[] { new double[] { 0, 0, 0 }, new double[] { 5, 0, 0 }, new double[] { 5, 5, 0 }, new double[] { 4.8, 5, 0 }, new double[] { 4.8, 0.2, 0 }, new double[] { 0, 0.2, 0 } }) == null, "the centre of an L lies outside it: no place for the load");
+        int[] on = PanelLoad.Carry(new[] { 2.0, 0.5 }, new[] { beam(0, 0, 4, 0), beam(0, 2, 4, 2), beam(0, 0, 0, 2), beam(4, 0, 4, 2) }, out share, out at); Check(on.SequenceEqual(new[] { 0, 1 }), "four beams around it: the two with the short way between them"); Near(share[0], 0.75, 1e-9, "0.5 m from one and 1.5 m from the other: lever rule"); Near(share.Sum(), 1, 1e-12, "all of the 1 kN");
+        on = PanelLoad.Carry(new[] { 2.0, 0.5 }, new[] { beam(0, 0, 4, 0), beam(0, 2, 4, 2), beam(0, 0.9, 4, 0.9) }, out share, out at); Check(on.SequenceEqual(new[] { 0, 2 }), "a beam under the panel takes the load before the far edge"); Check(PanelLoad.Carry(new[] { 2.0, 2.0 }, new[] { beam(0, 0, 4, 0), beam(0, 2, 4, 2) }, out share, out at).Single() == 1 && share[0] == 1, "on a beam: all on that one"); Check(PanelLoad.Carry(new[] { 2.0, 1.0 }, new double[0][][], out share, out at).Length == 0, "no beams: nothing carries it");
+        LoadSpot s = new LoadSpot { Nodes = new[] { 4, 9 }, Share = new[] { 0.75, 0.25 } }; s.Move(new[,] { { 1.0, 0.2 }, { 0.2, 2.0 } }); Near(s.NodeMm[0], 0.8, 1e-12, "first beam under both loads [mm]"); Near(s.Mm, 0.75 * 0.8 + 0.25 * 0.65, 1e-12, "and the panel between them [mm]");
     }
 
     /// <summary>The span of floors made by hand: no AxisVM in it.</summary>
@@ -199,6 +209,12 @@ internal static partial class TimberToolsChecks
         RLoadPanelLinear v = new RLoadPanelLinear { LoadCaseId = p, LoadPanelId = panel, Component = EAxis.aZ, P1 = -2, P2 = -2, P3 = -2, x1 = 20, y1 = 0, z1 = 3, x2 = 24, y2 = 0, z2 = 3, x3 = 20, y3 = 1, z3 = 3 }; Check(m.Loads.AddLoadPanelLinear(ref v) > 0, "panel load");
         f = FloorVibrationFunction.Read(m); all = f.Levels.First(l => Math.Abs(l.Height - 3) < 0.01); Check(all.Points.Count == 18 && all.Part.Distinct().Count() == 2, "beams and a load panel: " + all); set = f.Calculate(f.Masses.First(x => x.Key == "Load case Gp").Value, 20, false); r = f.Rate(set, all, w, false);
         Near(set.TotalMass, 2 * 3.5 / 9.81 * 1000, 0.01, "the load on the panel is mass on the beams [kg]"); Check(r.Still == 0 && r.F1.All(x => x > 0), "both beams under the panel are rated: f1 " + r.F1[4].ToString("0.00") + " and " + r.F1[13].ToString("0.00") + " Hz");
+        // 1 kN in the middle of the panel: on both beams, and how two points of one beam move each other; by hand
+        Func<double, double, double, double> beamUnder = (L, a, x) => { double y = x <= a ? x : L - x, far = x <= a ? L - a : a; return 1000 * far * y * (L * L - far * far - y * y) / (6 * E * I * L); };   // mm at x under 1 kN at a
+        double[,] both = f.Flex(new[] { new[] { from + 2, from + 5 } })[0]; Near(both[0, 0], beamUnder(4, 1, 1), 0.005, "1 kN at 1 m of a beam of 4 m [mm]"); Near(both[0, 1], beamUnder(4, 2.5, 1), 0.005, "at 1 m under 1 kN at 2.5 m [mm]"); Near(both[1, 0], both[0, 1], 1e-9, "and the other way round");
+        List<string> told = new List<string>(); FloorPanel fp = f.Panels.Single(); List<LoadSpot> three = f.Load(f.Places(all, r.Modes, true, true, true, told)); LoadSpot mp = three.Single(z => z.Kind == SpotKind.Panel); Check(told.Count == 0 && three.Count == 3 && f.Sheets.Count == 0, "places: two beams and the panel, " + mp.Name + ", " + FloorVibrationReport.Carried(mp)); Near(mp.Share.Sum(), 1, 1e-12, "its shares together");
+        double by = 0; for (int k = 0; k < 2; k++) { int b = mp.Nodes[k] < from + 9 ? 0 : 1; double x = f.Points[mp.Nodes[k]].X - 20; by += mp.Share[k] * mp.Share[k] * beamUnder(spans[b], x, x); } Near(mp.Mm, by, 0.005, "the middle of the panel goes down with both beams [mm]"); Check(m.LoadCases.Count == cases + 1, "the load cases of the 1 kN are gone again");
+        f.Sets.Clear(); f.Sets.Add(set); using (FloorVibrationForm win = new FloorVibrationForm(f)) { win.Method(1); win.Where(false, true, true); win.Push(); Check(win.Pushed.Count == 3 && win.Problem.Length == 0, "the window: " + win.Outcome); win.Below(4); for (int k = 0; k < 3; k++) win.PickPlace(k); Paper(win.Paper(true), "vibration-panel", true); }
         int x1 = m.Nodes.Add(20, 5, 3), x2 = m.Nodes.Add(24, 5, 3), whole = Line(x1, x2); m.Lines.Item[whole].DefineAsBeam(c24, sec, sec, ref e0, ref e0); Check(FloorVibrationFunction.Read(m).Notes.Any(n => n.StartsWith("1 level beam has")), "a beam in one piece gives a warning");
         int own0 = beams[0][0]; Check(FloorVibrationFunction.Weight(false, true) == "" && FloorVibrationFunction.Weight(true, false) == "" && f.OwnWeight(set).StartsWith("No self weight") && FloorVibrationFunction.Weight(true, true).Contains("twice"), "own weight: told when it is missing or counts twice"); m.Loads.AddBeamSelfWeight(own0, set.Case); Check(FloorVibrationFunction.Read(m).OwnWeight(set) == "", "a self weight load in the case is seen"); 
         m.LoadFromFile(twin); Check(m.LoadCases.Count == cases && !Enumerable.Range(1, m.LoadCases.Count).Any(i => m.LoadCases.get_Name(i).StartsWith("Nextra")), "the file on disk has no load case of the 1 kN either");

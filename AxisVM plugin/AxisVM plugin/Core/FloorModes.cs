@@ -10,6 +10,55 @@ namespace AxisVM_plugin.Core
     public sealed class WalkInput { public double Zeta = 0.02, Fw = 2, Span = 5, Stride = 0.7, Weight = 700; public bool BuildUp = true; /// <summary>The short method of 9.3.2 on the modes, as in RFEM (FloorWalk), instead of Annex E.3.</summary>
         public bool Simple; }
 
+    public enum SpotKind { Soft, Surface, Panel }
+    /// <summary>A place that is loaded with 1 kN. On a surface that is one point; the load on a load panel goes to the points of the beams beside it, each with its share.</summary>
+    public sealed class LoadSpot
+    {
+        public SpotKind Kind; public string Name = ""; public double X, Y, Z; /// <summary>Points of the model from 0, and the part of the 1 kN on each.</summary>
+        public int[] Nodes = new int[0]; public double[] Share = new double[0]; /// <summary>The corners of the panel, for the picture.</summary>
+        public double[][] Outline; /// <summary>How far the place goes down under its 1 kN, mm; and each of the points under that same load.</summary>
+        public double Mm = double.NaN; public double[] NodeMm = new double[0]; /// <summary>Not exact: how the points move each other is not known, the most is taken.</summary>
+        public bool Most;
+        /// <summary>From the flexibility of the points, mm per kN: the place moves with its beams, in the same shares as they carry it.</summary>
+        public void Move(double[,] f)
+        {
+            int n = Nodes.Length; NodeMm = new double[n]; Mm = 0; for (int i = 0; i < n; i++) { for (int j = 0; j < n; j++) NodeMm[i] += f[i, j] * Share[j]; Mm += Share[i] * NodeMm[i]; }
+        }
+    }
+
+    /// <summary>Where the load in the middle of a load panel goes, in plan.</summary>
+    public static class PanelLoad
+    {
+        /// <summary>Centre of area of a level outline; null: the outline has no area, or the centre lies outside it.</summary>
+        public static double[] Middle(IList<double[]> o)
+        {
+            double a = 0, x = 0, y = 0; for (int i = 0; i < o.Count; i++) { double[] p = o[i], q = o[(i + 1) % o.Count]; double c = (p[0] - o[0][0]) * (q[1] - o[0][1]) - (q[0] - o[0][0]) * (p[1] - o[0][1]); a += c; x += c * (p[0] + q[0] + o[0][0]) / 3; y += c * (p[1] + q[1] + o[0][1]) / 3; }
+            if (Math.Abs(a) < 1e-6) return null; double[] m = { x / a, y / a, o.Average(p => p[2]) }; return Inside(m, o) ? m : null;
+        }
+        public static bool Inside(double[] m, IList<double[]> o) { bool r = false; for (int i = 0, j = o.Count - 1; i < o.Count; j = i++) if (o[i][1] > m[1] != o[j][1] > m[1] && m[0] < (o[j][0] - o[i][0]) * (m[1] - o[i][1]) / (o[j][1] - o[i][1]) + o[i][0]) r = !r; return r; }
+
+        /// <summary>
+        /// The two beams that carry a point: those that face each other with the shortest way between them, each with its part by the lever rule. On a beam: that one alone. Only one beam: all on it. at: the places on the beams.
+        /// </summary>
+        public static int[] Carry(double[] m, IList<double[][]> beams, out double[] share, out double[][] at)
+        {
+            int best = -1, other = -1, close = -1; double gap = double.MaxValue, near = double.MaxValue, da = 0, db = 0; double[] fa = null, fb = null, fc = null;
+            for (int k = 0; k < beams.Count; k++)
+            {
+                double[] a = beams[k][0], b = beams[k][1]; double dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy; if (l2 < 1e-12) continue; double u = ((m[0] - a[0]) * dx + (m[1] - a[1]) * dy) / l2, c = Math.Max(0, Math.Min(1, u)); double[] f = { a[0] + c * dx, a[1] + c * dy }; double ox = m[0] - f[0], oy = m[1] - f[1], d = Math.Sqrt(ox * ox + oy * oy);
+                if (d < near) { near = d; close = k; fc = f; } if (d < 0.02 || Math.Abs(u - c) > 1e-9) continue; ox /= d; oy /= d;
+                for (int j = 0; j < beams.Count; j++)
+                {
+                    if (j == k) continue; double[] p = beams[j][0], q = beams[j][1]; double ex = q[0] - p[0], ey = q[1] - p[1], cross = ox * ey - oy * ex; if (Math.Abs(cross) < 1e-9) continue; double px = p[0] - m[0], py = p[1] - m[1], t = (px * ey - py * ex) / cross, s = (px * oy - py * ox) / cross;
+                    if (t > 0.02 && s > -1e-6 && s < 1 + 1e-6 && d + t < gap - 1e-6) { gap = d + t; best = k; other = j; da = d; db = t; fa = f; fb = new[] { m[0] + t * ox, m[1] + t * oy }; }
+                }
+            }
+            if (close < 0) { share = new double[0]; at = new double[0][]; return new int[0]; }
+            if (near < 0.02 || best < 0) { share = new[] { 1.0 }; at = new[] { fc }; return new[] { close }; }
+            share = new[] { db / gap, da / gap }; at = new[] { fa, fb }; return new[] { best, other };
+        }
+    }
+
     /// <summary>What a person feels who stands where another one walks.</summary>
     public struct WalkResult { public double V, A, Rv, Ra; /// <summary>Walking frequency of the largest acceleration.</summary>
         public double AtFw; }
