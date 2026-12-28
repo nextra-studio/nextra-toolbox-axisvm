@@ -42,6 +42,11 @@ namespace AxisVM_plugin.Functions
         public int Worst { get { return Enumerable.Range(0, At.Length).OrderByDescending(i => Level[i]).ThenByDescending(i => At[i].V).First(); } }
     }
 
+    /// <summary>A level domain with its elements.</summary>
+    internal sealed class FloorSheet { public int Id; public readonly List<int[]> Faces = new List<int[]>(); }
+    /// <summary>A level load panel: corners, and the pieces of beam, wall or slab edge that can carry it.</summary>
+    internal sealed class FloorPanel { public int Id; public double[][] Outline; public readonly List<int[]> Beams = new List<int[]>(); }
+
     /// <summary>What the window needs of the model. Points count from 0 (node id - 1).</summary>
     internal class FloorModel
     {
@@ -56,8 +61,58 @@ namespace AxisVM_plugin.Functions
         public Func<int, int, bool, ModeSet> Calculate;
         /// <summary>What is wrong with the own weight in the masses of a result: missing or twice; "" when it is there once. null: not known here.</summary>
         public Func<ModeSet, string> OwnWeight;
-        /// <summary>Deflection in mm of points (from 0) under 1 kN on each alone, without creep, by one more vibration analysis of the whole model; null: not possible here.</summary>
-        public Func<IList<int>, double[]> Push;
+        /// <summary>For groups of points (from 0): how far each goes down under 1 kN on each other one of its group, mm, without creep, by one more vibration analysis of the whole model; null: not possible here.</summary>
+        public Func<IList<int[]>, double[][,]> Flex;
+        /// <summary>Deflection in mm of points under 1 kN on each alone.</summary>
+        public double[] Push(IList<int> points) { return Flex(points.Select(p => new[] { p }).ToList()).Select(f => f[0, 0]).ToArray(); }
+
+        /// <summary>The domains and load panels of the model that lie level.</summary>
+        public readonly List<FloorSheet> Sheets = new List<FloorSheet>(); public readonly List<FloorPanel> Panels = new List<FloorPanel>();
+        /// <summary>Level beams without a point between their ends: nothing is known of their middle.</summary>
+        public readonly HashSet<int[]> Whole = new HashSet<int[]>();
+        /// <summary>One analysis takes this many points.</summary>
+        public const int MostNodes = 40;
+
+        /// <summary>
+        /// Where the 1 kN goes: the middle of every surface, the middle of every load panel, the softest point of every beam or bay. By the modes the softest come first; what is more than one analysis takes is left out and told in notes.
+        /// </summary>
+        public List<LoadSpot> Places(FloorLevel level, IList<FloorMode> modes, bool surfaces, bool panels, bool soft, List<string> notes)
+        {
+            Dictionary<int, int> place = new Dictionary<int, int>(); for (int i = 0; i < level.Points.Count; i++) place[level.Points[i]] = i; List<LoadSpot> all = new List<LoadSpot>(); HashSet<int> used = new HashSet<int>();
+            if (surfaces) foreach (FloorSheet s in Sheets)
+                {
+                    List<int[]> on = s.Faces.Where(f => f.All(place.ContainsKey)).ToList(); if (on.Count == 0) continue; double area = 0, x = 0, y = 0;
+                    foreach (int[] f in on) for (int i = 2; i < f.Length; i++) { Point3D a = Points[f[0]], b = Points[f[i - 1]], c = Points[f[i]]; double t = Math.Abs((b.X - a.X) * (c.Y - a.Y) - (c.X - a.X) * (b.Y - a.Y)); area += t; x += t * (a.X + b.X + c.X) / 3; y += t * (a.Y + b.Y + c.Y) / 3; }
+                    if (area < 1e-9) continue; x /= area; y /= area; int at = on.SelectMany(f => f).Distinct().OrderBy(p => (Points[p].X - x) * (Points[p].X - x) + (Points[p].Y - y) * (Points[p].Y - y)).First(); if (used.Add(at)) all.Add(Spot(SpotKind.Surface, "Surface " + s.Id, at));
+                }
+            int bare = 0, loose = 0; if (panels) foreach (FloorPanel p in Panels)
+                {
+                    if (Math.Abs(p.Outline.Average(c => c[2]) - level.Height) > 0.3 && !level.All) continue; double[] m = PanelLoad.Middle(p.Outline); List<int[]> beams = p.Beams.Where(b => b.All(place.ContainsKey)).ToList(); if (beams.Count == 0) { if (p.Beams.Count == 0) loose++; continue; } if (m == null) { loose++; continue; }
+                    double[] share; double[][] foot; int[] on = PanelLoad.Carry(m, beams.Select(b => b.Select(q => new[] { Points[q].X, Points[q].Y }).ToArray()).ToList(), out share, out foot); if (on.Any(k => Whole.Contains(beams[k]))) { bare++; continue; }
+                    int[] nodes = on.Select((k, i) => beams[k].OrderBy(q => Math.Pow(Points[q].X - foot[i][0], 2) + Math.Pow(Points[q].Y - foot[i][1], 2)).First()).ToArray(); if (nodes.Length == 2 && nodes[0] == nodes[1]) { nodes = new[] { nodes[0] }; share = new[] { 1.0 }; }
+                    all.Add(new LoadSpot { Kind = SpotKind.Panel, Name = "Load panel " + p.Id, X = m[0], Y = m[1], Z = m[2], Nodes = nodes, Share = share, Outline = p.Outline });
+                }
+            if (bare > 0) notes.Add(Kit.Count(bare, "load panel is", "load panels are") + " left out: a beam beside it has points at its ends only. Mesh or divide the beams and calculate again."); if (loose > 0) notes.Add(Kit.Count(loose, "load panel is", "load panels are") + " left out: no beams are found beside it, or its middle lies outside it.");
+            if (soft) foreach (int i in Spots(level, modes, MostNodes)) if (used.Add(level.Points[i])) all.Add(Spot(SpotKind.Soft, "Softest, node " + (level.Points[i] + 1), level.Points[i]));
+            Func<LoadSpot, double> gives = s => modes.Sum(k => { double z = s.Nodes.Select((q, i) => k.Shape[place[q]] * s.Share[i]).Sum(); return z * z / k.Mass / k.F / k.F; }); List<LoadSpot> take = new List<LoadSpot>(); HashSet<int> nodesNow = new HashSet<int>(); int left = 0;
+            foreach (LoadSpot s in all.OrderByDescending(gives)) { if (nodesNow.Union(s.Nodes).Count() > MostNodes) { left++; continue; } nodesNow.UnionWith(s.Nodes); take.Add(s); }
+            if (left > 0) notes.Add("1 kN stands on the " + take.Count + " places that give way most by the modes; " + left + " stiffer ones are left out. Select a part of the floor in AxisVM to see those."); return take;
+        }
+        private LoadSpot Spot(SpotKind kind, string name, int node) { return new LoadSpot { Kind = kind, Name = name, X = Points[node].X, Y = Points[node].Y, Z = Points[node].Z, Nodes = new[] { node }, Share = new[] { 1.0 } }; }
+
+        /// <summary>1 kN on every place in one analysis; the softest first.</summary>
+        public List<LoadSpot> Load(List<LoadSpot> spots)
+        {
+            if (spots.Count == 0) return spots; double[][,] f = Flex(spots.Select(s => s.Nodes).ToList()); for (int i = 0; i < f.Length; i++) { int n = spots[i].Nodes.Length; for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) if (double.IsNaN(f[i][a, b])) { f[i][a, b] = Math.Sqrt(f[i][a, a] * f[i][b, b]); spots[i].Most = true; } spots[i].Move(f[i]); }
+            return spots.OrderByDescending(s => s.Mm).ToList();
+        }
+
+        /// <summary>Walking at a place: between two beams it moves with both, in their shares.</summary>
+        public WalkResult Walk(ModeSet s, FloorLevel level, FloorRating q, LoadSpot at, WalkInput w, bool homes, out double f1, out int reached)
+        {
+            int[] here = at.Nodes.Select(n => level.Points.IndexOf(n)).ToArray(); List<FloorMode> modes = here.SelectMany(i => q.Near(level, i, s.TotalMass)).Distinct().OrderBy(k => k).Select(k => new FloorMode { F = q.Modes[k].F, Mass = q.Modes[k].Mass, Shape = new[] { here.Select((i, j) => q.Modes[k].Shape[i] * at.Share[j]).Sum() } }).ToList();
+            if (modes.Count == 0) { f1 = double.NaN; reached = -1; return new WalkResult(); } f1 = modes.Min(m => m.F); WalkResult r = FloorModes.At(modes, 0, w); reached = FloorModes.Level(f1, r.V, r.A, w.Fw, homes); return r;
+        }
 
         /// <summary>The points that give way most, one in the middle of every beam or bay, softest first: places in the list of points. By the modes, φ² / (M ω²).</summary>
         public List<int> Spots(FloorLevel level, IList<FloorMode> modes, int most)
@@ -75,7 +130,7 @@ namespace AxisVM_plugin.Functions
             {
                 int[] own = part.ToArray(); List<int> count = Enumerable.Range(0, s.F.Length).Where(k => { double here = own.Max(i => Math.Abs(s.Z[k][level.Points[i]])); return s.Mass[k] > 0 && here * here / s.Mass[k] * s.TotalMass >= 0.1; }).ToList(); if (count.Count == 0) { r.Still++; continue; } used.UnionWith(count);
                 List<FloorMode> modes = count.Select(k => new FloorMode { F = s.F[k], Mass = s.Mass[k], Shape = own.Select(i => s.Z[k][level.Points[i]]).ToArray() }).ToList(); double f1 = modes.Min(m => m.F), needs = Math.Min(2 * f1, 25); if (f1 < Math.Max(8, 4 * w.Fw)) needs = Math.Max(needs, 15); if (w.Simple) needs = FloorWalk.Top; r.Needs = Math.Max(r.Needs, needs); if (!(r.Lowest <= f1)) r.Lowest = f1;
-                for (int i = 0; i < own.Length; i++) { WalkResult x = r.At[own[i]] = FloorModes.At(modes, i, w); r.F1[own[i]] = f1; r.Level[own[i]] = FloorModes.Level(f1, x.V, x.A, w.Fw, homes); }
+                System.Threading.Tasks.Parallel.For(0, own.Length, i => { WalkResult x = r.At[own[i]] = FloorModes.At(modes, i, w); r.F1[own[i]] = f1; r.Level[own[i]] = FloorModes.Level(f1, x.V, x.A, w.Fw, homes); });
             }
             foreach (int k in used.OrderBy(k => k)) { r.Numbers.Add(k + 1); r.Modes.Add(new FloorMode { F = s.F[k], Mass = s.Mass[k], Shape = level.Points.Select(p => s.Z[k][p]).ToArray() }); } return r;
         }
@@ -118,7 +173,9 @@ namespace AxisVM_plugin.Functions
             foreach (int[] l in Lines) if (Math.Abs(Points[l[0]].Z - z) < 0.06 && Math.Abs(Points[l[1]].Z - z) < 0.06) held.Add(new[] { Points[l[0]], Points[l[1]] });   // beams carry a slab too; their own span is counted above
             List<int> sheet = Faces.Where(e => e.All(on.Contains)).SelectMany(e => e).Distinct().ToList(); if (sheet.Count > 0 && held.Count > 0)
             {
-                double most = -1; Point3D mid = new Point3D(), foot = mid; foreach (int p in sheet) { double d = double.MaxValue; Point3D to = mid; foreach (Point3D[] h in held) { Point3D q = Near(Points[p], h); double x = (q - Points[p]).Length; if (x < d) { d = x; to = q; } } if (d > most) { most = d; mid = Points[p]; foot = to; } }
+                double most = -1; Point3D mid = new Point3D(), foot = mid; Point3D[][] props = held.ToArray(); double[] away = new double[sheet.Count]; int[] by = new int[sheet.Count];
+                System.Threading.Tasks.Parallel.For(0, sheet.Count, i => { Point3D c = Points[sheet[i]]; double d = double.MaxValue; for (int h = 0; h < props.Length; h++) { double x = (Near(c, props[h]) - c).LengthSquared; if (x < d) { d = x; by[i] = h; } } away[i] = Math.Sqrt(d); });
+                for (int i = 0; i < sheet.Count; i++) if (away[i] > most) { most = away[i]; mid = Points[sheet[i]]; foot = Near(mid, props[by[i]]); }
                 if (most > 0.01) { Vector3D way = mid - foot; way.Normalize(); double other = double.MaxValue; foreach (Point3D[] h in held) { double x = Hit(mid, way, h); if (x > 0) other = Math.Min(other, x); } best = Math.Max(best, most + (other < double.MaxValue ? other : most)); }
             }
             if (best > 0) return best; double wide = points.Max(p => Points[p].X) - points.Min(p => Points[p].X), deep = points.Max(p => Points[p].Y) - points.Min(p => Points[p].Y); return Math.Max(wide, deep);
@@ -158,21 +215,21 @@ namespace AxisVM_plugin.Functions
         internal static FloorModel Read(IAxisVMModel m, List<int> lines = null, List<int> domains = null)
         {
             HashSet<int> only = new HashSet<int>(), pick = new HashSet<int>(lines ?? new List<int>()), sheets = new HashSet<int>(domains ?? new List<int>());
-            FloorModel f = new FloorModel(); for (int i = 1; i <= m.Nodes.Count; i++) f.Points.Add(ModelScene.Node(m, i)); int[][] ends = new int[m.Lines.Count + 1][]; HashSet<int> flat = new HashSet<int>();
-            for (int i = 1; i < ends.Length; i++) try { IAxisVMLine l = m.Lines.Item[i]; ends[i] = new[] { l.StartNode - 1, l.EndNode - 1 }; ELineType t = l.LineType; if (t != ELineType.ltBeam && t != ELineType.ltRib) continue; f.Lines.Add(ends[i]); if (pick.Contains(i)) only.UnionWith(ends[i]); if (Math.Abs(f.Points[ends[i][0]].Z - f.Points[ends[i][1]].Z) < 0.02) flat.UnionWith(ends[i]); } catch { }
+            FloorModel f = new FloorModel(); ModelTable t = new ModelTable(m); for (int i = 1; i <= t.Nodes; i++) f.Points.Add(new Point3D(t.X[i], t.Y[i], t.Z[i])); int[][] ends = new int[t.Lines + 1][]; HashSet<int> flat = new HashSet<int>(); Dictionary<int, FloorSheet> sheet = new Dictionary<int, FloorSheet>();
+            for (int i = 1; i < ends.Length; i++) { ends[i] = new[] { t.A[i] - 1, t.B[i] - 1 }; if (!t.IsMember(i)) continue; f.Lines.Add(ends[i]); if (pick.Contains(i)) only.UnionWith(ends[i]); if (Math.Abs(f.Points[ends[i][0]].Z - f.Points[ends[i][1]].Z) < 0.02) flat.UnionWith(ends[i]); }
             if (m.Surfaces.Count > 0)
             {
-                Array ids = Array.CreateInstance(typeof(int), new[] { m.Surfaces.Count }, new[] { 1 }), all; for (int i = 1; i <= m.Surfaces.Count; i++) ids.SetValue(i, i);
+                Array ids = Array.CreateInstance(typeof(int), new[] { m.Surfaces.Count }, new[] { 1 }), all; for (int i = 1, iEnd = m.Surfaces.Count; i <= iEnd; i++) ids.SetValue(i, i);
                 if (m.Surfaces.BulkGetSurfaces(ids, out all) > 0 && all != null) foreach (object o in all)
                 {
                     RSurface s = (RSurface)o; List<int[]> e = new[] { s.LineIndex1, s.LineIndex2, s.LineIndex3, s.LineIndex4 }.Where(l => l > 0 && l < ends.Length && ends[l] != null).Select(l => ends[l]).ToList(); if (e.Count < 3) continue;
                     int at = e[1].Contains(e[0][1]) ? e[0][0] : e[0][1]; List<int> corners = new List<int> { at }; foreach (int[] x in e.Take(e.Count - 1)) { at = x[0] == at ? x[1] : x[0]; corners.Add(at); }
-                    if (sheets.Contains(s.DomainIndex)) only.UnionWith(corners); f.Faces.Add(corners.ToArray()); if (corners.Max(c => f.Points[c].Z) - corners.Min(c => f.Points[c].Z) < 0.02) flat.UnionWith(corners);
+                    if (sheets.Contains(s.DomainIndex)) only.UnionWith(corners); f.Faces.Add(corners.ToArray()); if (corners.Max(c => f.Points[c].Z) - corners.Min(c => f.Points[c].Z) < 0.02) { flat.UnionWith(corners); FloorSheet own; if (!sheet.TryGetValue(s.DomainIndex, out own)) { sheet[s.DomainIndex] = own = new FloorSheet { Id = s.DomainIndex }; f.Sheets.Add(own); } own.Faces.Add(f.Faces[f.Faces.Count - 1]); }
                 }
             }
             // what carries the floors: supports that hold up, columns and walls that go down
-            HashSet<int> firm = new HashSet<int>(f.Faces.SelectMany(w => w)); for (int i = 1; i <= m.NodalSupports.Count; i++) try { IAxisVMNodalSupport s = m.NodalSupports.Item[i]; RStiffnesses k = new RStiffnesses(); if (s.GetStiffnesses(ref k) > 0 && k.z > 0) { f.Held.Add(new[] { f.Points[s.NodeId - 1], f.Points[s.NodeId - 1] }); firm.Add(s.NodeId - 1); } } catch { }
-            for (int i = 1; i <= m.LineSupports.Count; i++) try { RStiffnesses k = new RStiffnesses(); if (m.LineSupports.Item[i].GetStiffnesses(ref k) > 0 && k.z > 0) { int[] e = ends[m.LineSupports.get_LineId(i)]; f.Held.Add(new[] { f.Points[e[0]], f.Points[e[1]] }); firm.UnionWith(e); } } catch { }
+            HashSet<int> firm = new HashSet<int>(f.Faces.SelectMany(w => w)); for (int i = 1, iEnd = m.NodalSupports.Count; i <= iEnd; i++) try { IAxisVMNodalSupport s = m.NodalSupports.Item[i]; RStiffnesses k = new RStiffnesses(); if (s.GetStiffnesses(ref k) > 0 && k.z > 0) { f.Held.Add(new[] { f.Points[s.NodeId - 1], f.Points[s.NodeId - 1] }); firm.Add(s.NodeId - 1); } } catch { }
+            for (int i = 1, iEnd = m.LineSupports.Count; i <= iEnd; i++) try { RStiffnesses k = new RStiffnesses(); if (m.LineSupports.Item[i].GetStiffnesses(ref k) > 0 && k.z > 0) { int[] e = ends[m.LineSupports.get_LineId(i)]; f.Held.Add(new[] { f.Points[e[0]], f.Points[e[1]] }); firm.UnionWith(e); } } catch { }
             // a column counts when its foot stands on something firm; a post of a truss does not
             foreach (int[] l in f.Lines.Select(l => f.Points[l[0]].Z < f.Points[l[1]].Z ? l : new[] { l[1], l[0] }).OrderBy(l => f.Points[l[0]].Z)) { Point3D low = f.Points[l[0]], top = f.Points[l[1]]; if (top.Z - low.Z > 0.8 * (top - low).Length && firm.Contains(l[0])) { firm.Add(l[1]); f.Held.Add(new[] { top, top }); } }
             foreach (int[] w in f.Faces) { double top = w.Max(c => f.Points[c].Z), low = w.Min(c => f.Points[c].Z); if (top - low < 0.02) continue; int[] up = w.Where(c => top - f.Points[c].Z < 0.02).ToArray(); if (up.Length == 2) f.Held.Add(new[] { f.Points[up[0]], f.Points[up[1]] }); }
@@ -185,12 +242,37 @@ namespace AxisVM_plugin.Functions
             // a level beam that nothing continues in its line is one piece: AxisVM then has no point between its ends
             Dictionary<int, List<int[]>> meet = f.Lines.SelectMany(l => l.Select(p => new { p, l })).GroupBy(x => x.p).ToDictionary(g => g.Key, g => g.Select(x => x.l).ToList()); Func<int, int, Vector3D> way = (p, q) => { Vector3D v = f.Points[q] - f.Points[p]; v.Normalize(); return v; };
             Func<int[], int, bool> goesOn = (l, i) => meet[l[i]].Any(o => o != l && Vector3D.DotProduct(way(l[i], l[1 - i]), way(l[i], o[0] == l[i] ? o[1] : o[0])) < -0.999);
-            int single = f.Lines.Count(l => Math.Abs(f.Points[l[0]].Z - f.Points[l[1]].Z) < 0.02 && !goesOn(l, 0) && !goesOn(l, 1)); if (single > 0) f.Notes.Add(Kit.Count(single, "level beam has", "level beams have") + " points at the ends only, so nothing is known of the middle of the span. Divide them, or mesh them with 4 pieces or more, and calculate the modes again.");
-            int cases = m.LoadCases.Count; for (int i = 1; i <= cases; i++) f.Masses.Add(new KeyValuePair<string, int>("Load case " + m.LoadCases.get_Name(i), i)); for (int i = 1; i <= m.LoadCombinations.Count; i++) f.Masses.Add(new KeyValuePair<string, int>("Combination " + m.LoadCombinations.get_Name(i), cases + i));
+            foreach (int[] l in f.Lines) if (Math.Abs(f.Points[l[0]].Z - f.Points[l[1]].Z) < 0.02 && !goesOn(l, 0) && !goesOn(l, 1)) f.Whole.Add(l); int single = f.Whole.Count; ReadPanels(m, f, ends); if (single > 0) f.Notes.Add(Kit.Count(single, "level beam has", "level beams have") + " points at the ends only, so nothing is known of the middle of the span. Divide them, or mesh them with 4 pieces or more, and calculate the modes again.");
+            int cases = m.LoadCases.Count; for (int i = 1; i <= cases; i++) f.Masses.Add(new KeyValuePair<string, int>("Load case " + m.LoadCases.get_Name(i), i)); for (int i = 1, iEnd = m.LoadCombinations.Count; i <= iEnd; i++) f.Masses.Add(new KeyValuePair<string, int>("Combination " + m.LoadCombinations.get_Name(i), cases + i));
             TimberSlsBackend b = new TimberSlsBackend(null, m); f.Path = b.ModelPath; TimberSlsSettings st = b.LoadSettings(); List<ModelLoadCase> loads = b.ReadLoadCases(); f.Shares = TimberSlsBackend.EffectiveCases(loads, st).Values.OrderBy(c => c.Id).ToList(); f.Weigh = delegate { int load = Weigh(m, f.Shares); f.WeighedLoad = load; f.Weighed = f.Shares.Select(c => new[] { c.Name, MassShare.Kind(c), (double.IsNaN(c.Mass) ? 0 : c.Mass).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " %" }).ToList(); TimberSlsSettings now = b.LoadSettings(); now.TakeShares(f.Shares); b.SaveSettings(now); return load; };
             int have = 0; try { have = m.Results.get_ResultCaseCount(First); } catch { } for (int i = 1; i <= have; i++) try { ModeSet s = Modes(m, i, f.Points.Count); if (s != null) f.Sets.Add(s); } catch (InvalidOperationException ex) { f.Notes.Add(ex.Message); }
-            f.Calculate = (load, count, own) => Solve(m, load, count, own, f.Points.Count); f.Push = p => Press(m, p, f); HashSet<int> heavy = null; f.OwnWeight = s => { if (heavy == null) heavy = Heavy(m); return Weight(s.Own, Cases(m, s.Case).Any(heavy.Contains)); }; return f;
+            f.Calculate = (load, count, own) => Solve(m, load, count, own, f.Points.Count); f.Flex = g => Press(m, g, f); HashSet<int> heavy = null; f.OwnWeight = s => { if (heavy == null) heavy = Heavy(m); return Weight(s.Own, Cases(m, s.Case).Any(heavy.Contains)); }; return f;
         }
+        /// <summary>The level load panels, and what can carry each: the lines that AxisVM loads, else its edges and the beams inside it. Lines with nothing on them carry nothing.</summary>
+        private static void ReadPanels(IAxisVMModel m, FloorModel f, int[][] ends)
+        {
+            int n = 0; try { n = m.LoadPanels.Count; } catch { } if (n == 0) return; HashSet<int> stiff = new HashSet<int>(f.Faces.SelectMany(x => x)); foreach (int[] l in f.Lines) stiff.UnionWith(l); HashSet<int[]> bars = new HashSet<int[]>(f.Lines); List<int[]> level = f.Lines.Where(l => Math.Abs(f.Points[l[0]].Z - f.Points[l[1]].Z) < 0.05).ToList();
+            Func<Array, List<int>> lines = a => a == null ? new List<int>() : a.Cast<object>().Select(o => Math.Abs(Convert.ToInt32(o))).Where(l => l > 0 && l < ends.Length).ToList();
+            for (int i = 1; i <= n; i++) try
+                {
+                    IAxisVMLoadPanel p = m.LoadPanels.Item[i]; List<double[][]> edge = new List<double[][]>(); Array ids = null; List<int> rim = p.GetContourLineIDs(ref ids) > 0 ? lines(ids) : new List<int>(); Func<Point3D, double[]> v = q => new[] { q.X, q.Y, q.Z };
+                    if (rim.Count >= 3) edge.AddRange(rim.Select(l => ends[l].Select(q => v(f.Points[q])).ToArray())); else { AxisVMLines3d poly; if (p.GetContourPolygon(out poly) < 3 || poly == null) continue; for (int k = 1; k <= poly.Count; k++) { RLine3d s = new RLine3d(); poly.GetItem(k, ref s); edge.Add(new[] { new[] { s.P1.x, s.P1.y, s.P1.z }, new[] { s.P2.x, s.P2.y, s.P2.z } }); } }
+                    List<double[]> outline = Ring(edge); if (outline == null || outline.Max(c => c[2]) - outline.Min(c => c[2]) > 0.05) continue; FloorPanel panel = new FloorPanel { Id = i, Outline = outline.ToArray() };
+                    Array loaded = null; try { p.GetLines(out loaded); } catch { } List<int> on = lines(loaded); double z = outline.Average(c => c[2]), x0 = outline.Min(c => c[0]), x1 = outline.Max(c => c[0]), y0 = outline.Min(c => c[1]), y1 = outline.Max(c => c[1]);
+                    if (on.Count > 0) panel.Beams.AddRange(on.Select(l => ends[l]).Where(l => bars.Contains(l) || l.All(stiff.Contains)));
+                    if (panel.Beams.Count == 0) { panel.Beams.AddRange(rim.Select(l => ends[l]).Where(l => bars.Contains(l) || l.All(stiff.Contains))); foreach (int[] l in level) { Point3D a = f.Points[l[0]], b = f.Points[l[1]]; if (Math.Abs(a.Z - z) > 0.05 || Math.Max(a.X, b.X) < x0 - 0.01 || Math.Min(a.X, b.X) > x1 + 0.01 || Math.Max(a.Y, b.Y) < y0 - 0.01 || Math.Min(a.Y, b.Y) > y1 + 0.01) continue; double[] mid = { (a.X + b.X) / 2, (a.Y + b.Y) / 2, z }; if (!panel.Beams.Contains(l) && (PanelLoad.Inside(mid, panel.Outline) || edge.Any(e => Off(mid, e) < 0.01))) panel.Beams.Add(l); } }
+                    f.Panels.Add(panel);
+                }
+                catch { }
+        }
+        private static double Off(double[] p, double[][] e) { double dx = e[1][0] - e[0][0], dy = e[1][1] - e[0][1], l2 = dx * dx + dy * dy, u = l2 < 1e-12 ? 0 : Math.Max(0, Math.Min(1, ((p[0] - e[0][0]) * dx + (p[1] - e[0][1]) * dy) / l2)); return Math.Sqrt(Math.Pow(e[0][0] + u * dx - p[0], 2) + Math.Pow(e[0][1] + u * dy - p[1], 2)); }
+        /// <summary>Edges, drawn in any direction, as one ring of corners; null: they do not close.</summary>
+        internal static List<double[]> Ring(List<double[][]> edges)
+        {
+            Func<double[], double[], bool> same = (a, b) => Math.Abs(a[0] - b[0]) + Math.Abs(a[1] - b[1]) + Math.Abs(a[2] - b[2]) < 0.003; List<double[][]> left = new List<double[][]>(edges.Skip(1)); List<double[]> r = new List<double[]> { edges[0][0] }; double[] end = edges[0][1];
+            while (left.Count > 0) { int k = left.FindIndex(e => same(e[0], end) || same(e[1], end)); if (k < 0) return null; r.Add(end); end = same(left[k][0], end) ? left[k][1] : left[k][0]; left.RemoveAt(k); if (same(end, r[0])) break; } return same(end, r[0]) && r.Count > 2 ? r : null;
+        }
+
         internal static string Weight(bool added, bool loaded)
         {
             return added && loaded ? "The own weight counts twice: it is in the loads, and the analysis added it. Take away \"own weight\" and calculate again."
@@ -199,7 +281,7 @@ namespace AxisVM_plugin.Functions
         /// <summary>The load cases that hold a self weight load of AxisVM.</summary>
         private static HashSet<int> Heavy(IAxisVMModel m)
         {
-            HashSet<int> r = new HashSet<int>(); for (int i = 1; i <= m.LoadCases.Count; i++) if (m.LoadCases.get_LoadCaseType(i) == ELoadCaseType.lctSelfWeight) r.Add(i);
+            HashSet<int> r = new HashSet<int>(); for (int i = 1, iEnd = m.LoadCases.Count; i <= iEnd; i++) if (m.LoadCases.get_LoadCaseType(i) == ELoadCaseType.lctSelfWeight) r.Add(i);
             ELoadType[] own = { ELoadType.ltBeamSelfWeight, ELoadType.ltRibSelfWeight, ELoadType.ltTrussSelfWeight, ELoadType.ltDomainSelfWeight, ELoadType.ltSurfaceSelfWeight }; int n = m.Loads.Count; for (int i = 1; i <= n && r.Count < m.LoadCases.Count; i++) if (own.Contains(m.Loads.get_LoadType(i))) r.Add(m.Loads.get_LoadCaseId(i)); return r;
         }
         /// <summary>The load cases that count in a load case or combination of a vibration result.</summary>
@@ -216,7 +298,7 @@ namespace AxisVM_plugin.Functions
         {
             List<SlsLoadCase> on = shares.Where(c => c.Mass > 0).ToList(); if (on.Count == 0) throw new InvalidOperationException("Tick at least one load case: without mass nothing vibrates."); if (on.Count == 1 && on[0].Mass == 100) return on[0].Id;
             Array factor = Array.CreateInstance(typeof(double), new[] { on.Count }, new[] { 1 }), id = Array.CreateInstance(typeof(int), new[] { on.Count }, new[] { 1 }); for (int i = 0; i < on.Count; i++) { factor.SetValue(on[i].Mass / 100, i + 1); id.SetValue(on[i].Id, i + 1); }
-            for (int i = 1; i <= m.LoadCombinations.Count; i++) if (m.LoadCombinations.get_Name(i) == MassName) { int rc = m.LoadCombinations.SetCombination(i, factor, id); if (rc <= 0) throw new InvalidOperationException("AxisVM did not change the combination \"" + MassName + "\" (code " + rc + ")."); return m.LoadCases.Count + i; }
+            for (int i = 1, iEnd = m.LoadCombinations.Count; i <= iEnd; i++) if (m.LoadCombinations.get_Name(i) == MassName) { int rc = m.LoadCombinations.SetCombination(i, factor, id); if (rc <= 0) throw new InvalidOperationException("AxisVM did not change the combination \"" + MassName + "\" (code " + rc + ")."); return m.LoadCases.Count + i; }
             int made = m.LoadCombinations.Add(MassName, ECombinationType.ctOther, factor, id); if (made <= 0) throw new InvalidOperationException("AxisVM did not take the combination \"" + MassName + "\" (code " + made + "). Close its open tables and try again."); return m.LoadCases.Count + made;
         }
 
@@ -225,11 +307,13 @@ namespace AxisVM_plugin.Functions
         /// Instead a load case with 1 kN at every point becomes the only mass of a vibration analysis, which has no creep. n masses have n modes, and with all of them φ² / (M ω²) adds up to the exact flexibility of each point.
         /// AxisVM 2027 finds one mode less than there are masses that can move, so a few neighbours get 1 N: their own modes are far above and carry nothing.
         /// All modes of a point are there when its parts of the modal masses, m φ² / M, add up to 1.
+        /// How far a point goes down under 1 kN on another one is Σ φ_a φ_b / (M ω²) of the same modes: that is needed where a load stands on two beams.
         /// </summary>
-        private static double[] Press(IAxisVMModel m, IList<int> at, FloorModel f)
+        private static double[][,] Press(IAxisVMModel m, IList<int[]> groups, FloorModel f)
         {
+            List<int> at = groups.SelectMany(g => g).Distinct().ToList(); if (at.Count > FloorModel.MostNodes && groups.Count > 1) { int cut = groups.Count / 2; return Press(m, groups.Take(cut).ToList(), f).Concat(Press(m, groups.Skip(cut).ToList(), f)).ToArray(); }
             int points = f.Points.Count; List<int> beside = at.Select(p => f.Lines.Concat(f.Faces).Where(e => e.Contains(p)).SelectMany(e => e).Where(q => !at.Contains(q)).DefaultIfEmpty(-1).First()).Where(q => q >= 0).Distinct().Take(6).ToList();
-            string name; int number = 0; HashSet<string> had = new HashSet<string>(); for (int i = 1; i <= m.LoadCases.Count; i++) had.Add(m.LoadCases.get_Name(i)); do name = "Nextra 1 kN " + ++number; while (had.Contains(name));
+            string name; int number = 0; HashSet<string> had = new HashSet<string>(); for (int i = 1, iEnd = m.LoadCases.Count; i <= iEnd; i++) had.Add(m.LoadCases.get_Name(i)); do name = "Nextra 1 kN " + ++number; while (had.Contains(name));
             int load = m.LoadCases.Add(name, ELoadCaseType.lctStandard); if (load <= 0) throw new InvalidOperationException("AxisVM did not take a load case for the 1 kN (code " + load + "). Close its open tables and windows and try again."); ModeSet s = null; string file = m.FileName ?? ""; Func<DateTime> written = () => { try { return System.IO.File.Exists(file) ? System.IO.File.GetLastWriteTimeUtc(file) : DateTime.MinValue; } catch { return DateTime.MinValue; } }; DateTime before = written();
             try
             {
@@ -239,9 +323,10 @@ namespace AxisVM_plugin.Functions
                 foreach (int ask in at.Count > 1 ? new[] { at.Count } : new[] { 1, -2, -1 }) { try { s = Solve(m, load, Math.Abs(ask), false, points, double.MaxValue, true, ask < 0); } catch (InvalidOperationException) { s = null; } if (s != null && at.All(p => Enumerable.Range(0, s.F.Length).Sum(k => 1000 / 9.81 * s.Z[k][p] * s.Z[k][p] / s.Mass[k]) > 0.99)) break; s = null; }
             }
             finally { for (int i = m.LoadCases.Count; i >= 1; i--) if (m.LoadCases.get_Name(i) == name) { m.LoadCases.Delete(i); break; } if (written() > before) m.SaveToFile(file, ELongBoolean.lbTrue); }   // AxisVM saves the model when it calculates, here with the load case of the 1 kN: once more without it
-            if (s != null) return at.Select(p => 1e6 * Enumerable.Range(0, s.F.Length).Sum(k => s.Z[k][p] * s.Z[k][p] / s.Mass[k] / Math.Pow(2 * Math.PI * s.F[k], 2))).ToArray();
-            if (at.Count == 1) throw new InvalidOperationException("AxisVM found no deflection under 1 kN at node " + (at[0] + 1) + "."); int half = at.Count / 2;   // a mode is missing: fewer points at a time
-            return Press(m, at.Take(half).ToList(), f).Concat(Press(m, at.Skip(half).ToList(), f)).ToArray();
+            if (s != null) return groups.Select(g => { double[,] w = new double[g.Length, g.Length]; for (int a = 0; a < g.Length; a++) for (int b = 0; b < g.Length; b++) w[a, b] = 1e6 * Enumerable.Range(0, s.F.Length).Sum(k => s.Z[k][g[a]] * s.Z[k][g[b]] / s.Mass[k] / Math.Pow(2 * Math.PI * s.F[k], 2)); return w; }).ToArray();
+            if (at.Count == 1) throw new InvalidOperationException("AxisVM found no deflection under 1 kN at node " + (at[0] + 1) + "."); // a mode is missing: fewer points at a time
+            if (groups.Count == 1) { double[] own = Press(m, at.Select(p => new[] { p }).ToList(), f).Select(x => x[0, 0]).ToArray(); double[,] w = new double[at.Count, at.Count]; for (int a = 0; a < at.Count; a++) for (int b = 0; b < at.Count; b++) w[a, b] = a == b ? own[a] : double.NaN; return new[] { w }; }
+            int half = groups.Count / 2; return Press(m, groups.Take(half).ToList(), f).Concat(Press(m, groups.Skip(half).ToList(), f)).ToArray();
         }
 
         /// <summary>Vibration analysis with the vertical masses of a load case or combination.</summary>

@@ -56,6 +56,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Core\ModelScene.cs" />
+    <Compile Include="Core\ModelTable.cs" />
     <Compile Include="..\..\Shared\Ui\Kit.cs"><Link>UI\Kit.cs</Link></Compile>
     <Compile Include="..\..\Shared\Ui\View3D.cs"><Link>UI\View3D.cs</Link></Compile>
     <Compile Include="Addons\ResultsAddon.cs" />

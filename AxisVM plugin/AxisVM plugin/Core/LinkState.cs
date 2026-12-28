@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using AxisVM;
 
@@ -35,6 +36,8 @@ namespace AxisVM_plugin.Core
         public static string Read(AxisVMAttachments attachments, string name, int itemIndex)
         {
             if (attachments == null) return null;
+            MarkIndex x = IndexOf(attachments, name); string text = null;
+            if (x != null) { if (x.Texts.TryGetValue(itemIndex, out text)) return text; if (!x.MayHave(attachments, name, itemIndex)) return null; }
             try
             {
                 Array data;
@@ -42,22 +45,87 @@ namespace AxisVM_plugin.Core
                 byte[] bytes = new byte[data.Length];
                 int k = 0;
                 foreach (object b in data) bytes[k++] = Convert.ToByte(b);
-                return Encoding.UTF8.GetString(bytes);
+                text = Encoding.UTF8.GetString(bytes);
             }
             catch { return null; }
+            if (x != null) x.Texts[itemIndex] = text;
+            return text;
+        }
+
+        // One read of an attachment takes AxisVM about 5 ms: ten minutes for the lines of a meshed building. Which items carry
+        // one is a single call. While the read cache is open, Read asks for that after a few reads of the same attachment
+        // and skips the items without. An index may name items that lost theirs since: those are read, and give nothing.
+        // It also keeps the texts it read or wrote. Everything that changes a mark goes through Write and Remove.
+        internal sealed class MarkIndex
+        {
+            private int asks; private bool asked;
+            public HashSet<int> Items; public readonly Dictionary<int, string> Texts = new Dictionary<int, string>();
+            public bool MayHave(AxisVMAttachments a, string name, int item)
+            {
+                if (!asked) { if (++asks < 20) return true; asked = true; Items = Having(a, name); }
+                return Items == null || Items.Contains(item);
+            }
+        }
+        private static Dictionary<KeyValuePair<AxisVMAttachments, string>, MarkIndex> marked;
+
+        private static MarkIndex IndexOf(AxisVMAttachments a, string name)
+        {
+            if (marked == null) return null;
+            KeyValuePair<AxisVMAttachments, string> key = new KeyValuePair<AxisVMAttachments, string>(a, name); MarkIndex x;
+            if (!marked.TryGetValue(key, out x)) marked[key] = x = new MarkIndex();
+            return x;
+        }
+
+        /// <summary>The item's text changes: no index may answer with the old one, also not one of the same marks reached through another object.</summary>
+        private static void Forget(string name, int item)
+        {
+            if (marked != null) foreach (KeyValuePair<KeyValuePair<AxisVMAttachments, string>, MarkIndex> kv in marked)
+                    if (kv.Key.Value == name) { kv.Value.Texts.Remove(item); if (kv.Value.Items != null) kv.Value.Items.Add(item); }
+        }
+
+        /// <summary>Takes one attachment away.</summary>
+        public static void Remove(AxisVMAttachments attachments, string name, int itemIndex)
+        {
+            Forget(name, itemIndex);
+            try { attachments.Delete(name, itemIndex); } catch { }
+        }
+
+        /// <summary>The marks read and written since BeginCache, to hand to a BeginCache that follows with no change of the model in between.</summary>
+        internal static Dictionary<KeyValuePair<AxisVMAttachments, string>, MarkIndex> KnownMarks { get { return marked; } }
+
+        /// <summary>The items that carry one of these attachments, in one call each; null when AxisVM does not say (then any may).</summary>
+        public static HashSet<int> Having(AxisVMAttachments a, params string[] names)
+        {
+            HashSet<int> all = new HashSet<int>();
+            if (a == null) return all;
+            foreach (string name in names)
+                try { Array ids; int n = a.GetIndexesByName(name, out ids); if (n < 0 || (n > 0 && ids == null)) return null; all.UnionWith(IntList(ids)); } catch { return null; }
+            return all;
+        }
+
+        /// <summary>The items 1 to count that may carry one of these attachments, in order.</summary>
+        public static List<int> With(AxisVMAttachments a, int count, params string[] names)
+        {
+            HashSet<int> have = Having(a, names); List<int> list = new List<int>();
+            for (int i = 1; i <= count; i++) if (have == null || have.Contains(i)) list.Add(i);
+            return list;
         }
 
         /// <summary>Writes (or replaces) one attachment.</summary>
         public static bool Write(AxisVMAttachments attachments, string name, int itemIndex, string text)
         {
             if (attachments == null) return false;
+            MarkIndex x = IndexOf(attachments, name); bool had = x == null || x.MayHave(attachments, name, itemIndex);
+            Forget(name, itemIndex);
             try
             {
-                try { attachments.Delete(name, itemIndex); } catch { }
+                if (had) try { attachments.Delete(name, itemIndex); } catch { }
                 byte[] payload = Encoding.UTF8.GetBytes(text ?? "");
                 Array data = Array.CreateInstance(typeof(byte), new[] { payload.Length }, new[] { 1 });
                 for (int i = 0; i < payload.Length; i++) data.SetValue(payload[i], i + 1);
-                return attachments.AddData(name, itemIndex, data) > 0;
+                if (attachments.AddData(name, itemIndex, data) <= 0) return false;
+                if (x != null && !string.IsNullOrEmpty(text)) x.Texts[itemIndex] = text;
+                return true;
             }
             catch { return false; }
         }
@@ -103,7 +171,9 @@ namespace AxisVM_plugin.Core
         private static Dictionary<int, RLineAttr> attrCache;
         private static Dictionary<int, string> sectionCache, materialCache;
 
-        public static void BeginCache(IAxisVMModel model)
+        public static void BeginCache(IAxisVMModel model) { BeginCache(model, null); }
+
+        internal static void BeginCache(IAxisVMModel model, Dictionary<KeyValuePair<AxisVMAttachments, string>, MarkIndex> known)
         {
             EndCache();
             nodeCache = new Dictionary<int, double[]>();
@@ -154,12 +224,31 @@ namespace AxisVM_plugin.Core
                 }
             }
             catch { lineNodeCache.Clear(); arcCache.Clear(); attrCache.Clear(); }
+            marked = known ?? new Dictionary<KeyValuePair<AxisVMAttachments, string>, MarkIndex>();
             cached = model;
         }
 
+        private static AxisVMAttachments lineMarks; private static IAxisVMDomains domainList; private static Dictionary<int, DomainData> domainCache;
+        private sealed class DomainData { public List<int> Contour; public List<List<int>> Holes; public RSurfaceAttr Attr; public bool HasAttr, AttrRead; }
+        /// <summary>After BeginCache, for work that does not change any domain: every contour, opening and thickness is asked once.</summary>
+        internal static void HoldDomains() { if (cached != null && domainCache == null) domainCache = new Dictionary<int, DomainData>(); }
+        private static IAxisVMDomain Domain(IAxisVMModel model, int id) { return cached == model ? (domainList ?? (domainList = model.Domains)).Item[id] : model.Domains.Item[id]; }
+        private static DomainData Held(IAxisVMModel model, int id) { if (cached != model || domainCache == null) return null; DomainData d; if (!domainCache.TryGetValue(id, out d)) domainCache[id] = d = new DomainData(); return d; }
+
+        /// <summary>What BeginCache read, to be used again for the same unchanged model.</summary>
+        internal sealed class Kept
+        {
+            internal IAxisVMModel Model; internal Dictionary<int, double[]> Nodes; internal Dictionary<int, int[]> LineNodes; internal Dictionary<int, bool> Arcs; internal Dictionary<int, RLineAttr> Attrs; internal object Slabs; internal IAxisVMDomains List;
+            internal Dictionary<int, string> Sections, Materials; internal Dictionary<KeyValuePair<AxisVMAttachments, string>, MarkIndex> Marks;
+        }
+        internal static Kept Keep() { return cached == null ? null : new Kept { Model = cached, Nodes = nodeCache, LineNodes = lineNodeCache, Arcs = arcCache, Attrs = attrCache, Sections = sectionCache, Materials = materialCache, Marks = marked, Slabs = domainCache, List = domainList }; }
+        internal static void Use(Kept k) { nodeCache = k.Nodes; lineNodeCache = k.LineNodes; arcCache = k.Arcs; attrCache = k.Attrs; sectionCache = k.Sections; materialCache = k.Materials; marked = k.Marks; domainCache = (Dictionary<int, DomainData>)k.Slabs; domainList = k.List; cached = k.Model; }
+
+        public static bool Cached { get { return cached != null; } }
+
         public static void EndCache()
         {
-            cached = null;
+            cached = null; marked = null; domainCache = null; domainList = null; lineMarks = null;
             nodeCache = null; lineNodeCache = null; arcCache = null; attrCache = null; sectionCache = null; materialCache = null;
         }
 
@@ -312,17 +401,19 @@ namespace AxisVM_plugin.Core
 
         public static List<int> ContourLines(IAxisVMModel model, int domainId)
         {
-            try { return IntList(model.Domains.Item[domainId].ContourLines); } catch { return new List<int>(); }
+            DomainData held = Held(model, domainId); if (held != null && held.Contour != null) return new List<int>(held.Contour);
+            try { List<int> lines = IntList(Domain(model, domainId).ContourLines); if (held != null) held.Contour = new List<int>(lines); return lines; } catch { return new List<int>(); }
         }
 
         public static List<List<int>> HoleLines(IAxisVMModel model, int domainId)
         {
-            List<List<int>> holes = new List<List<int>>();
+            List<List<int>> holes = new List<List<int>>(); DomainData held = Held(model, domainId); if (held != null && held.Holes != null) return held.Holes.Select(h => new List<int>(h)).ToList();
             try
             {
-                IAxisVMDomain d = model.Domains.Item[domainId];
+                IAxisVMDomain d = Domain(model, domainId);
                 int n = d.HoleCount;
                 for (int h = 1; h <= n; h++) holes.Add(IntList(d.HoleLines[h]));
+                if (held != null) held.Holes = holes.Select(h => new List<int>(h)).ToList();
             }
             catch { }
             return holes;
@@ -330,8 +421,8 @@ namespace AxisVM_plugin.Core
 
         public static bool TrySurfaceAttr(IAxisVMModel model, int domainId, out RSurfaceAttr attr)
         {
-            attr = new RSurfaceAttr();
-            try { return model.Domains.Item[domainId].GetSurfaceAttr(ref attr) > 0; } catch { return false; }
+            attr = new RSurfaceAttr(); DomainData held = Held(model, domainId); if (held != null && held.AttrRead) { attr = held.Attr; return held.HasAttr; }
+            try { bool ok = Domain(model, domainId).GetSurfaceAttr(ref attr) > 0; if (held != null) { held.Attr = attr; held.HasAttr = ok; held.AttrRead = true; } return ok; } catch { return false; }
         }
 
         // ==================================================================
@@ -493,7 +584,7 @@ namespace AxisVM_plugin.Core
         private static Dictionary<string, LineRecord> ReadRecords(AxisVMAttachments na, int nodes)
         {
             Dictionary<string, LineRecord> all = new Dictionary<string, LineRecord>();
-            for (int i = 1; i <= nodes; i++)
+            foreach (int i in With(na, nodes, RecordsName))
             {
                 string text = Read(na, RecordsName, i);
                 if (string.IsNullOrEmpty(text)) continue;
@@ -549,7 +640,7 @@ namespace AxisVM_plugin.Core
             Dictionary<string, List<int>> pieces = new Dictionary<string, List<int>>();
             Dictionary<string, int> counts = new Dictionary<string, int>();
             AxisVMAttachments la = null;
-            try { la = model.Lines.Attachments; } catch { }
+            try { la = cached == model ? lineMarks ?? (lineMarks = model.Lines.Attachments) : model.Lines.Attachments; } catch { }   // one object: what was read is remembered per object
             foreach (int l in lines)
             {
                 int count;
@@ -579,9 +670,11 @@ namespace AxisVM_plugin.Core
         }
 
         /// <summary>Writes every marked line down on its two end nodes. After each load and send.</summary>
-        public static void RememberLines(IAxisVMModel model)
+        public static void RememberLines(IAxisVMModel model) { RememberLines(model, null); }
+
+        internal static void RememberLines(IAxisVMModel model, Dictionary<KeyValuePair<AxisVMAttachments, string>, MarkIndex> known)
         {
-            BeginCache(model);
+            BeginCache(model, known);
             try
             {
                 AxisVMAttachments la = model.Lines.Attachments, na = model.Nodes.Attachments;
@@ -643,7 +736,7 @@ namespace AxisVM_plugin.Core
                     string text = byNode.TryGetValue(n, out list) ? string.Join("\u001e", list) : null, before = Read(na, RecordsName, n);
                     if (text == before) continue;
                     if (text != null) Write(na, RecordsName, n, text);
-                    else try { na.Delete(RecordsName, n); } catch { }
+                    else Remove(na, RecordsName, n);
                 }
             }
             catch { }   // the link works without it; only a mesh would then cost the marks

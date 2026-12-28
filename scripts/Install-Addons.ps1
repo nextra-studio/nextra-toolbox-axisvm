@@ -75,3 +75,4 @@ if ($assistant) {
     } catch { Write-Warning "The assistant part was not installed: $($_.Exception.Message) The add-ons are." }
 }
 Write-Output 'Restart AxisVM to load the updated dialogs and icons.'
+Write-Output 'Terms of use (TERMS.md): the engineer checks the results and is responsible for them. The makers of the toolbox accept no liability, as far as the law allows.'

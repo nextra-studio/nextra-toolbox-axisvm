@@ -41,6 +41,7 @@
     <Compile Include="..\AxisVM plugin\Core\TimberSlsMath.cs">
       <Link>TimberSlsMath.cs</Link>
     </Compile>
+    <Compile Include="..\AxisVM plugin\Core\JoistField.cs"><Link>JoistField.cs</Link></Compile>
     <Compile Include="TimberSlsMathChecks.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

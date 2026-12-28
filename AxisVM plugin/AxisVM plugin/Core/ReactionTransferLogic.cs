@@ -415,7 +415,7 @@ namespace AxisVM_plugin.Core
 
             if (sourceModel.LoadPanels != null)
             {
-                for (int i = 1; i <= sourceModel.LoadPanels.Count; i++)
+                for (int i = 1, iEnd = sourceModel.LoadPanels.Count; i <= iEnd; i++)
                 {
                     if (sourceModel.LoadPanels.get_Selected(i) == AxisVM.ELongBoolean.lbTrue) mem.SelectedLoadPanels.Add(i);
                 }
@@ -443,7 +443,7 @@ namespace AxisVM_plugin.Core
         {
             try
             {
-                for (int i = 1; i <= sourceModel.LoadGroups.Count; i++)
+                for (int i = 1, iEnd = sourceModel.LoadGroups.Count; i <= iEnd; i++)
                 {
                     var g = sourceModel.LoadGroups.Item[i];
                     mem.LoadGroups[i] = new SourceLoadGroup
@@ -464,7 +464,7 @@ namespace AxisVM_plugin.Core
 
             try
             {
-                for (int i = 1; i <= sourceModel.LoadCases.Count; i++)
+                for (int i = 1, iEnd = sourceModel.LoadCases.Count; i <= iEnd; i++)
                 {
                     mem.LoadCases[i] = new SourceLoadCase
                     {

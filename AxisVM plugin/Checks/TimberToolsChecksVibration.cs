@@ -10,6 +10,17 @@ using Nextra.Results;
 
 internal static partial class TimberToolsChecks
 {
+    /// <summary>The assistant: a line named as joist or beam names its whole span, also over a role of another line of it.</summary>
+    private static void SpanRoles()
+    {
+        List<List<int>> spans = new List<List<int>> { new List<int> { 10, 11 }, new List<int> { 12 }, new List<int> { 13, 14 } };
+        Dictionary<int, FloorRole> r = Nextra.Assistant.Tools.TimberSls.Roles(spans, new List<int> { 13 }, new List<int> { 11 });
+        Check(r.Count == 4 && r[10] == FloorRole.Beam && r[11] == FloorRole.Beam && r[13] == FloorRole.Joist && r[14] == FloorRole.Joist, "one line of a span names the whole span");
+        string said = ""; try { Nextra.Assistant.Tools.TimberSls.Roles(spans, new List<int> { 10 }, new List<int> { 11 }); } catch (Exception ex) { said = ex.Message; } Check(said.Contains("one span"), "joist and beam in one span is refused: " + said);
+        TimberSlsSettings st = new TimberSlsSettings(); st.VibOverrides[10] = new VibOverride { Line = 10, Width = 2.5 }; st.VibOverrides[11] = new VibOverride { Line = 11, Role = FloorRole.Beam }; VibOverride v = st.VibFor(new[] { 10, 11 });
+        Check(v.Role == FloorRole.Beam && v.Width == 2.5, "a width on one line and the role on the next both count");
+    }
+
     /// <summary>Boards on joists by Annex B, by hand and against another engine.</summary>
     private static void BoardMath()
     {
@@ -45,13 +56,13 @@ internal static partial class TimberToolsChecks
         foreach (ELongBoolean on in new[] { No, Yes }) { int set = d.SetUserCreep(on); for (int g = 1; g <= m.LoadCases.Count; g++) Console.WriteLine("      user creep " + on + " (" + set + "), " + m.LoadCases.get_Name(g) + ": " + string.Join("  ", mid.Select(n => { RDisplacementValues v = new RDisplacementValues(); string from; int rc = d.GetNodalDisplacementByLoadCaseId(n, g, 1, EAnalysisType.atLinearStatic, No, ref v, out from); return rc > 0 ? (-1000 * v.ez).ToString("0.0000") : "rc " + rc; }).ToArray()) + " mm; elastic 1.8182"); }
     }
 
-    private static void RfemExample()
+    private static void PublishedExample()
     {
-        // the published example of Dlubal, article 001975, RFEM 6: CLT 150, 4.6 x 5.0 m, 2.83 kN/m², 4 %, 2 Hz, looked at in the middle. The article gives no stiffness: along the span from its 7.36 Hz, across from the layers 30l-30w (E 11000, G E/16), so the modes are of an orthotropic plate, by hand: Rayleigh-Ritz with free edges
+        // a published example: CLT 150, 4.6 x 5.0 m, 2.83 kN/m², 4 %, 2 Hz, looked at in the middle. The article gives no stiffness: along the span from its 7.36 Hz, across from the layers 30l-30w (E 11000, G E/16), so the modes are of an orthotropic plate, by hand: Rayleigh-Ritz with free edges
         {
             double mass = 2830 / 9.81, L = 4.6, B = 5, Dx = Math.Pow(7.36 * 2 * Math.PI, 2) * mass / Math.Pow(Math.PI / L, 4), Dy = 11e9 * 5.85e-5, k = Math.Pow(Dy / mass, 0.5) * 4.7300407 * 4.7300407 / B / B; double f3 = Math.Sqrt(7.36 * 7.36 + Math.Pow(k / 2 / Math.PI, 2)), c0 = 1.2156; // second symmetric shape: free-free beam, its middle moves 1.2156 when the mean square is 1
-            WalkInput clt = new WalkInput { Zeta = 0.04, Fw = 2, Span = L, Simple = true }; FloorMode[] two = { new FloorMode { F = 7.36, Mass = mass * L * B / 2, Shape = new[] { 1.0 } }, new FloorMode { F = f3, Mass = mass * L * B / 2, Shape = new[] { c0 } } }; WalkCurve hit = FloorWalk.Step(two, 0, clt), hum = FloorWalk.Walk(two, 0, clt, 2); Console.WriteLine("      second mode " + f3.ToString("0.00") + " Hz; v_peak " + (hit.Peak / 1000).ToString("0.0000") + " (RFEM 0.0042), v_rms " + FloorWalk.Velocity(two, 0, clt).ToString("0.0000") + " (0.0013), a_peak " + hum.Peak.ToString("0.0000") + " (0.076)");
-            Near(FloorWalk.Impulse(7.36, 2), 5.9136, 1e-3, "RFEM example: impulse [Ns]"); Near(FloorWalk.At(two, 0, clt).A, 0.054, 0.02, "RFEM example: a_rms [m/s²]"); Near(hum.Peak, 0.076, 0.02, "RFEM example: peak of the time history [m/s²]"); Near(FloorWalk.Velocity(two, 0, clt), 0.0013, 0.12, "RFEM example: v_rms, 12 % allowed: printed with two digits, stiffness across and of the screed not published [m/s]"); Near(hit.Peak / 1000, 0.0042, 0.08, "RFEM example: v_peak [m/s]"); Check(FloorModes.Level(7.36, 0.0013, 0.054, 2, false) == 3, "RFEM example: level IV, as published");
+            WalkInput clt = new WalkInput { Zeta = 0.04, Fw = 2, Span = L, Simple = true }; FloorMode[] two = { new FloorMode { F = 7.36, Mass = mass * L * B / 2, Shape = new[] { 1.0 } }, new FloorMode { F = f3, Mass = mass * L * B / 2, Shape = new[] { c0 } } }; WalkCurve hit = FloorWalk.Step(two, 0, clt), hum = FloorWalk.Walk(two, 0, clt, 2); Console.WriteLine("      second mode " + f3.ToString("0.00") + " Hz; v_peak " + (hit.Peak / 1000).ToString("0.0000") + " (published 0.0042), v_rms " + FloorWalk.Velocity(two, 0, clt).ToString("0.0000") + " (0.0013), a_peak " + hum.Peak.ToString("0.0000") + " (0.076)");
+            Near(FloorWalk.Impulse(7.36, 2), 5.9136, 1e-3, "published example: impulse [Ns]"); Near(FloorWalk.At(two, 0, clt).A, 0.054, 0.02, "published example: a_rms [m/s²]"); Near(hum.Peak, 0.076, 0.02, "published example: peak of the time history [m/s²]"); Near(FloorWalk.Velocity(two, 0, clt), 0.0013, 0.12, "published example: v_rms, 12 % allowed: printed with two digits, stiffness across and of the screed not published [m/s]"); Near(hit.Peak / 1000, 0.0042, 0.08, "published example: v_peak [m/s]"); Check(FloorModes.Level(7.36, 0.0013, 0.054, 2, false) == 3, "published example: level IV, as published");
             // the lines against the numbers, and against a step by step solution
             double mean = Math.Sqrt(hit.Y.Skip(1).Select((y, i) => (y * y + hit.Y[i] * hit.Y[i]) / 2).Average()); Near(mean, FloorWalk.Velocity(two, 0, clt) * 1000, 1e-3, "the mean square of the drawn line is v_rms"); WalkInput annex = new WalkInput { Zeta = 0.04, Fw = 1.84, Span = 60 }; WalkCurve steps = FloorWalk.Walk(two, 0, annex, 1.84); double[] q = new double[4]; int n1 = 40000; double dt = 2.0 / n1; int spot = steps.X.Select((x, i) => i).First(i => steps.X[i] >= 2 - 1e-9), whole = (int)Math.Round(steps.X[spot] / dt); double acc = 0;
             Func<double, double> push = t => Enumerable.Range(1, 4).Sum(h => 700 * FloorModes.Load(h, h * 1.84) * Math.Sin(2 * Math.PI * h * 1.84 * t)); for (int z = 0; z < 2; z++) { double o = 2 * Math.PI * two[z].F, g = two[z].Shape[0], x = 0, v = 0; Func<double, double, double, double> a = (t, u, s) => g * g / two[z].Mass * push(t) - 0.08 * o * s - o * o * u; for (int i = 0; i < whole; i++) { double t = i * dt, k1 = v, l1 = a(t, x, v), k2 = v + dt / 2 * l1, l2 = a(t + dt / 2, x + dt / 2 * k1, k2), k3 = v + dt / 2 * l2, l3 = a(t + dt / 2, x + dt / 2 * k2, k3), k4 = v + dt * l3, l4 = a(t + dt, x + dt * k3, k4); x += dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4); v += dt / 6 * (l1 + 2 * l2 + 2 * l3 + l4); } acc += a(steps.X[spot], x, v); } Near(steps.Y[spot], acc, 1e-4, "walking for " + steps.X[spot].ToString("0.0") + " s against a step by step solution [m/s²]");
@@ -61,7 +72,7 @@ internal static partial class TimberToolsChecks
 
     private static void FloorMath()
     {
-        RfemExample(); SpanByHand(); MassKinds();
+        PublishedExample(); SpanByHand(); PanelByHand(); MassKinds();
         // a stiffer joist in a whole model: alone, half of the flexibility from the supports, a tenth of the stiffness
         Near(PanelDeck.Frequency(8, 8, 1.44), 9.6, 1e-9, "the joist alone: root of the gain [Hz]"); Near(PanelDeck.Frequency(8 / Math.Sqrt(2), 8, 2), 1 / Math.Sqrt(1.5 / 64), 1e-9, "supports as soft as the joist [Hz]"); Near(PanelDeck.Frequency(5, Math.Sqrt(2.5), 4), 5 * Math.Sqrt(1.3), 1e-9, "a joist with a tenth of the stiffness [Hz]");
         WalkInput w = new WalkInput { Zeta = 0.04, Fw = 2, Span = 4.6 }; FloorMode one = new FloorMode { F = 7.36, Mass = 1659, Shape = new[] { 1.0, 0.5 } }, two = new FloorMode { F = 9.1, Mass = 1500, Shape = new[] { 0.8, 1.0 } }, high = new FloorMode { F = 16, Mass = 1000, Shape = new[] { 1.0, 1.0 } }; List<FloorMode> all = new List<FloorMode> { one, two, high };
@@ -129,6 +140,16 @@ internal static partial class TimberToolsChecks
     {
         Func<string, string, double> of = (name, group) => MassShare.Of(new SlsLoadCase { Name = name, Group = group, Role = LoadRole.Variable, Imposed = true, Psi0 = 0.7, Psi1 = 0.5, Psi2 = 0.3 });
         foreach (string s in new[] { "Snow", "Wind Y", "ST_wind+x", "Schnee", "雪荷重", "Live roof" }) Check(of(s, "Variable") == 0, s + " does not count as mass"); Check(of("Q1", "Snow loads") == 0, "nor a case in a group of snow"); foreach (string s in new[] { "Live", "Q homes", "Window side", "Winding room" }) Check(of(s, "Variable") == 10, s + " counts 10 %");
+    }
+
+    /// <summary>Where 1 kN in the middle of a load panel goes: no AxisVM in it.</summary>
+    private static void PanelByHand()
+    {
+        Func<double, double, double, double, double[][]> beam = (a, b, c, d) => new[] { new[] { a, b }, new[] { c, d } }; double[] share; double[][] at; double[] mid = PanelLoad.Middle(new[] { new double[] { 10, 5, 3 }, new double[] { 14, 5, 3 }, new double[] { 14, 7, 3 }, new double[] { 10, 7, 3 } }); Near(mid[0], 12, 1e-9, "middle of a panel, x [m]"); Near(mid[1], 6, 1e-9, "and y [m]");
+        Check(PanelLoad.Middle(new[] { new double[] { 0, 0, 0 }, new double[] { 5, 0, 0 }, new double[] { 5, 5, 0 }, new double[] { 4.8, 5, 0 }, new double[] { 4.8, 0.2, 0 }, new double[] { 0, 0.2, 0 } }) == null, "the centre of an L lies outside it: no place for the load");
+        int[] on = PanelLoad.Carry(new[] { 2.0, 0.5 }, new[] { beam(0, 0, 4, 0), beam(0, 2, 4, 2), beam(0, 0, 0, 2), beam(4, 0, 4, 2) }, out share, out at); Check(on.SequenceEqual(new[] { 0, 1 }), "four beams around it: the two with the short way between them"); Near(share[0], 0.75, 1e-9, "0.5 m from one and 1.5 m from the other: lever rule"); Near(share.Sum(), 1, 1e-12, "all of the 1 kN");
+        on = PanelLoad.Carry(new[] { 2.0, 0.5 }, new[] { beam(0, 0, 4, 0), beam(0, 2, 4, 2), beam(0, 0.9, 4, 0.9) }, out share, out at); Check(on.SequenceEqual(new[] { 0, 2 }), "a beam under the panel takes the load before the far edge"); Check(PanelLoad.Carry(new[] { 2.0, 2.0 }, new[] { beam(0, 0, 4, 0), beam(0, 2, 4, 2) }, out share, out at).Single() == 1 && share[0] == 1, "on a beam: all on that one"); Check(PanelLoad.Carry(new[] { 2.0, 1.0 }, new double[0][][], out share, out at).Length == 0, "no beams: nothing carries it");
+        LoadSpot s = new LoadSpot { Nodes = new[] { 4, 9 }, Share = new[] { 0.75, 0.25 } }; s.Move(new[,] { { 1.0, 0.2 }, { 0.2, 2.0 } }); Near(s.NodeMm[0], 0.8, 1e-12, "first beam under both loads [mm]"); Near(s.Mm, 0.75 * 0.8 + 0.25 * 0.65, 1e-12, "and the panel between them [mm]");
     }
 
     /// <summary>The span of floors made by hand: no AxisVM in it.</summary>
@@ -199,6 +220,12 @@ internal static partial class TimberToolsChecks
         RLoadPanelLinear v = new RLoadPanelLinear { LoadCaseId = p, LoadPanelId = panel, Component = EAxis.aZ, P1 = -2, P2 = -2, P3 = -2, x1 = 20, y1 = 0, z1 = 3, x2 = 24, y2 = 0, z2 = 3, x3 = 20, y3 = 1, z3 = 3 }; Check(m.Loads.AddLoadPanelLinear(ref v) > 0, "panel load");
         f = FloorVibrationFunction.Read(m); all = f.Levels.First(l => Math.Abs(l.Height - 3) < 0.01); Check(all.Points.Count == 18 && all.Part.Distinct().Count() == 2, "beams and a load panel: " + all); set = f.Calculate(f.Masses.First(x => x.Key == "Load case Gp").Value, 20, false); r = f.Rate(set, all, w, false);
         Near(set.TotalMass, 2 * 3.5 / 9.81 * 1000, 0.01, "the load on the panel is mass on the beams [kg]"); Check(r.Still == 0 && r.F1.All(x => x > 0), "both beams under the panel are rated: f1 " + r.F1[4].ToString("0.00") + " and " + r.F1[13].ToString("0.00") + " Hz");
+        // 1 kN in the middle of the panel: on both beams, and how two points of one beam move each other; by hand
+        Func<double, double, double, double> beamUnder = (L, a, x) => { double y = x <= a ? x : L - x, far = x <= a ? L - a : a; return 1000 * far * y * (L * L - far * far - y * y) / (6 * E * I * L); };   // mm at x under 1 kN at a
+        double[,] both = f.Flex(new[] { new[] { from + 2, from + 5 } })[0]; Near(both[0, 0], beamUnder(4, 1, 1), 0.005, "1 kN at 1 m of a beam of 4 m [mm]"); Near(both[0, 1], beamUnder(4, 2.5, 1), 0.005, "at 1 m under 1 kN at 2.5 m [mm]"); Near(both[1, 0], both[0, 1], 1e-9, "and the other way round");
+        List<string> told = new List<string>(); FloorPanel fp = f.Panels.Single(); List<LoadSpot> three = f.Load(f.Places(all, r.Modes, true, true, true, told)); LoadSpot mp = three.Single(z => z.Kind == SpotKind.Panel); Check(told.Count == 0 && three.Count == 3 && f.Sheets.Count == 0, "places: two beams and the panel, " + mp.Name + ", " + FloorVibrationReport.Carried(mp)); Near(mp.Share.Sum(), 1, 1e-12, "its shares together");
+        double by = 0; for (int k = 0; k < 2; k++) { int b = mp.Nodes[k] < from + 9 ? 0 : 1; double x = f.Points[mp.Nodes[k]].X - 20; by += mp.Share[k] * mp.Share[k] * beamUnder(spans[b], x, x); } Near(mp.Mm, by, 0.005, "the middle of the panel goes down with both beams [mm]"); Check(m.LoadCases.Count == cases + 1, "the load cases of the 1 kN are gone again");
+        f.Sets.Clear(); f.Sets.Add(set); using (FloorVibrationForm win = new FloorVibrationForm(f)) { win.Method(1); win.Where(false, true, true); win.Push(); Check(win.Pushed.Count == 3 && win.Problem.Length == 0, "the window: " + win.Outcome); win.Below(4); for (int k = 0; k < 3; k++) win.PickPlace(k); Paper(win.Paper(true), "vibration-panel", true); }
         int x1 = m.Nodes.Add(20, 5, 3), x2 = m.Nodes.Add(24, 5, 3), whole = Line(x1, x2); m.Lines.Item[whole].DefineAsBeam(c24, sec, sec, ref e0, ref e0); Check(FloorVibrationFunction.Read(m).Notes.Any(n => n.StartsWith("1 level beam has")), "a beam in one piece gives a warning");
         int own0 = beams[0][0]; Check(FloorVibrationFunction.Weight(false, true) == "" && FloorVibrationFunction.Weight(true, false) == "" && f.OwnWeight(set).StartsWith("No self weight") && FloorVibrationFunction.Weight(true, true).Contains("twice"), "own weight: told when it is missing or counts twice"); m.Loads.AddBeamSelfWeight(own0, set.Case); Check(FloorVibrationFunction.Read(m).OwnWeight(set) == "", "a self weight load in the case is seen"); 
         m.LoadFromFile(twin); Check(m.LoadCases.Count == cases && !Enumerable.Range(1, m.LoadCases.Count).Any(i => m.LoadCases.get_Name(i).StartsWith("Nextra")), "the file on disk has no load case of the 1 kN either");

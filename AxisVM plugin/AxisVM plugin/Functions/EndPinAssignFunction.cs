@@ -419,7 +419,7 @@ namespace AxisVM_plugin.Functions
             if (lineIds.Count == 0) return;
             HashSet<int> touched = new HashSet<int>(lineIds);
             int failed = 0;
-            for (int m = 1; m <= model.Members.Count; m++)
+            foreach (int m in MembersOf(model, lineIds))
             {
                 try
                 {
@@ -448,6 +448,17 @@ namespace AxisVM_plugin.Functions
             }
             if (failed > 0)
                 warnings.Add("The display of " + failed + " member end(s) could not be refreshed; the releases themselves are assigned. Reopen the model to see them.");
+        }
+
+        /// <summary>The members these lines belong to, asked in one call: a building has thousands of others.</summary>
+        private static List<int> MembersOf(IAxisVMModel model, List<int> lineIds)
+        {
+            SortedSet<int> members = new SortedSet<int>(); Array ids = Array.CreateInstance(typeof(int), new[] { lineIds.Count }, new[] { 1 }), of;
+            for (int i = 0; i < lineIds.Count; i++) ids.SetValue(lineIds[i], i + 1);
+            try { if (model.Lines.BulkGetMemberIds(ids, out of) <= 0 || of == null || of.Length != lineIds.Count) of = null; } catch { of = null; }
+            if (of != null) foreach (object o in of) members.Add(Convert.ToInt32(o));
+            else for (int m = 1, mEnd = model.Members.Count; m <= mEnd; m++) members.Add(m);
+            members.Remove(0); return new List<int>(members);
         }
 
         /// <summary>The release of whichever line of the member ends at <paramref name="nodeId"/>.</summary>

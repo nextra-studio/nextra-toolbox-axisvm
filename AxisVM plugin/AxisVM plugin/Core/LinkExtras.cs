@@ -21,6 +21,8 @@ namespace AxisVM_plugin.Core
         public const string Attachment = "RhinoExtras";
 
         private readonly IAxisVMModel model;
+        private IAxisVMSpringParams springs;
+        private RLineAttr_V161[] attrs;
         private readonly Dictionary<int, double> springK = new Dictionary<int, double>();
 
         /// <summary>Line -> its line support / elastic foundation, as Ax_Support text.</summary>
@@ -44,14 +46,17 @@ namespace AxisVM_plugin.Core
 
         public static LinkExtras Read(IAxisVMModel model)
         {
+            // Asking the model for a collection takes AxisVM milliseconds, a value from one it gave already hardly anything.
             LinkExtras x = new LinkExtras(model);
-            int n = Count(() => model.LineSupports.Count);
+            IAxisVMLineSupports lineSupports = Get(() => model.LineSupports); IAxisVMNodalSupports nodalSupports = Get(() => model.NodalSupports);
+            IAxisVMEdgeConnections edges = Get(() => model.EdgeConnections); IAxisVMLinkElements links = Get(() => model.LinkElements); IAxisVMRigidBodies bodies = Get(() => model.RigidBodies);
+            int n = Count(() => lineSupports.Count);
             for (int i = 1; i <= n; i++)
             {
                 Retry(() =>
                 {
-                    IAxisVMLineSupport s = model.LineSupports.Item[i];
-                    int line = model.LineSupports.get_LineId(i);
+                    IAxisVMLineSupport s = lineSupports.Item[i];
+                    int line = lineSupports.get_LineId(i);
                     ELineSupportType t = s.SupportType;
                     if (t == ELineSupportType.lstBeamElasticFoundation || t == ELineSupportType.lstRibElasticFoundation)
                     {
@@ -68,12 +73,12 @@ namespace AxisVM_plugin.Core
                 });
             }
 
-            n = Count(() => model.NodalSupports.Count);
+            n = Count(() => nodalSupports.Count);
             for (int i = 1; i <= n; i++)
             {
                 Retry(() =>
                 {
-                    IAxisVMNodalSupport s = model.NodalSupports.Item[i];
+                    IAxisVMNodalSupport s = nodalSupports.Item[i];
                     if (s.SupportType != ENodalSupportType.nstNodalGlobal) return;
                     RNodalSupportSpringParams p = s.SpringParams;
                     RSpringParamIndexes ix = p.SpringParamIndexes;
@@ -81,13 +86,13 @@ namespace AxisVM_plugin.Core
                 });
             }
 
-            n = Count(() => model.EdgeConnections.Count);
+            n = Count(() => edges.Count);
             for (int i = 1; i <= n; i++)
             {
                 Retry(() =>
                 {
                     REdgeConnectionRec_V172 rec = new REdgeConnectionRec_V172();
-                    if (model.EdgeConnections.GetRec_V172(i, ref rec) <= 0) return;
+                    if (edges.GetRec_V172(i, ref rec) <= 0) return;
                     RSpringParamIndexes ix = rec.SpringParamIndexes;
                     List<KeyValuePair<int, string>> l;
                     if (!x.Hinges.TryGetValue(rec.LineId, out l)) { l = new List<KeyValuePair<int, string>>(); x.Hinges[rec.LineId] = l; }
@@ -95,14 +100,14 @@ namespace AxisVM_plugin.Core
                 });
             }
 
-            n = Count(() => model.LinkElements.Count);
+            n = Count(() => links.Count);
             for (int i = 1; i <= n; i++)
             {
                 Retry(() =>
                 {
                     RLinkElementRec rec = new RLinkElementRec();
-                    if (model.LinkElements.GetRec(i, ref rec) <= 0) return;
-                    if (model.LinkElements.get_LinkElementType(i) == ELinkElementType.letLL)
+                    if (links.GetRec(i, ref rec) <= 0) return;
+                    if (links.get_LinkElementType(i) == ELinkElementType.letLL)
                     {
                         RLLLinkElementRec ll = rec.LLLinkElementRec;
                         x.LineLinks[ll.SlaveLine] = ll.MasterLine;
@@ -121,13 +126,13 @@ namespace AxisVM_plugin.Core
                 });
             }
 
-            n = Count(() => model.RigidBodies.Count);
+            n = Count(() => bodies.Count);
             for (int i = 1; i <= n; i++)
             {
                 Retry(() =>
                 {
                     Array lines;
-                    model.RigidBodies.GetLines(i, out lines);
+                    bodies.GetLines(i, out lines);
                     foreach (int l in LinkState.IntList(lines)) x.RigidLines.Add(l);
                 });
             }
@@ -160,7 +165,7 @@ namespace AxisVM_plugin.Core
             k = 0;
             for (int attempt = 0; attempt < 4; attempt++)
             {
-                try { k = model.SpringParams.Item[index].FullRec_V161.K; break; }
+                try { k = (springs ?? (springs = model.SpringParams)).Item[index].FullRec_V161.K; break; }
                 catch { System.Threading.Thread.Sleep(50); }
             }
             springK[index] = k;
@@ -303,9 +308,38 @@ namespace AxisVM_plugin.Core
             return Numbers(K(c.x), K(c.y), K(c.z), K(c.xx), K(c.yy), K(c.zz));
         }
 
+        /// <summary>The node where local x of this line starts: AxisVM counts from the lower node number to the higher, or the other way. 0 = not known.</summary>
+        public int StartNode(int line)
+        {
+            RLineAttr_V161 a; int[] ends = LinkState.LineNodes(model, line); if (ends == null || !TryAttrV161(line, out a)) return 0;
+            return a.LocalXOrientation == EMemberLocXOrientation.mlxo_ji ? Math.Max(ends[0], ends[1]) : Math.Min(ends[0], ends[1]);
+        }
+
+        /// <summary>The node where local x of a member starts: the free end of its chain of lines that starts a line; 0 when the lines do not say it.</summary>
+        internal int StartNode(List<int> lines)
+        {
+            if (lines.Count == 1) return StartNode(lines[0]); HashSet<int> starts = new HashSet<int>(), ends = new HashSet<int>();
+            foreach (int l in lines) { int s = StartNode(l); int[] e = LinkState.LineNodes(model, l); if (s <= 0 || e == null || !starts.Add(s) || !ends.Add(Math.Abs(e[0]) == s ? Math.Abs(e[1]) : Math.Abs(e[0]))) return 0; }
+            starts.ExceptWith(ends); foreach (int s in starts) return starts.Count == 1 ? s : 0; return 0;
+        }
+
+        /// <summary>The attributes of all lines in one call; empty when AxisVM does not give them.</summary>
+        private RLineAttr_V161[] AllAttrs()
+        {
+            try
+            {
+                int n = model.Lines.Count; Array got, ids = Array.CreateInstance(typeof(int), new[] { n }, new[] { 1 }); for (int i = 1; i <= n; i++) ids.SetValue(i, i);
+                if (n > 0 && model.Lines.BulkGetAttr_V161(ids, out got) > 0 && got != null && got.Length == n) { RLineAttr_V161[] a = new RLineAttr_V161[n]; int k = 0; foreach (object o in got) a[k++] = (RLineAttr_V161)o; return a; }
+            }
+            catch { }
+            return new RLineAttr_V161[0];
+        }
+
         private bool TryAttrV161(int line, out RLineAttr_V161 attr)
         {
             attr = new RLineAttr_V161();
+            if (attrs == null) attrs = AllAttrs();
+            if (line >= 1 && line <= attrs.Length) { attr = attrs[line - 1]; return true; }
             try
             {
                 Array ids = Array.CreateInstance(typeof(int), new[] { 1 }, new[] { 1 });
@@ -378,6 +412,7 @@ namespace AxisVM_plugin.Core
             return v.ToString("G6", CultureInfo.InvariantCulture);
         }
 
+        private static T Get<T>(Func<T> f) where T : class { try { return f(); } catch { return null; } }
         private static int Count(Func<int> f) { try { return f(); } catch { return 0; } }
     }
 }

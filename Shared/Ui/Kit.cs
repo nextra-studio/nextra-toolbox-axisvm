@@ -662,6 +662,53 @@ namespace Nextra.Ui
 
     // ------------------------------------------------------------------ windows
 
+    /// <summary>The terms of use: who is responsible for the results. Asked once per Windows user, and again when the text changes. The same text is in TERMS.md.</summary>
+    internal static class Agreement
+    {
+        public const int Version = 1;
+        public const string Text =
+            "1. The toolbox is an aid for qualified structural engineers. It does not replace their knowledge or their judgement.\n" +
+            "2. The engineer who uses it is responsible for the model, the input, the choice of standard and national values, the results and everything that is designed or built with them. Check every result independently before you use it.\n" +
+            "3. The toolbox is provided as it is, without any warranty. It can contain mistakes, and it can be incomplete or not fit for your project.\n" +
+            "4. As far as the law allows, the makers of the toolbox accept no responsibility and no liability for any damage, loss or cost that comes from using it, from its results, or from not being able to use it.\n" +
+            "5. The tools can change the open model. Save a copy before you use them.\n" +
+            "6. What an AI assistant does or writes with these tools falls under the same terms: the engineer checks it.\n" +
+            "7. The toolbox is not a product of the makers of AxisVM, Rhino or the standards that it refers to, and they are not responsible for it either.\n" +
+            "If you do not agree, do not use the toolbox.\n";
+        /// <summary>One line for reports.</summary>
+        public const string Short = "Made with a calculation aid that is provided without warranty. The engineer in charge has to check the input and the results and is responsible for them; the makers of the toolbox accept no liability, as far as the law allows.";
+
+        private static bool accepted;
+        private static string File { get { return System.IO.Path.Combine(Environment.GetEnvironmentVariable("NEXTRA_TOOLBOX_DATA") ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NextraAxisVM"), "terms-accepted.txt"); } }
+        /// <summary>The question belongs to AxisVM and Rhino; test programs and pictures of the windows have nobody to answer it.</summary>
+        private static bool Asks { get { try { string p = System.Diagnostics.Process.GetCurrentProcess().ProcessName; return p.StartsWith("AxisVM", StringComparison.OrdinalIgnoreCase) || p.StartsWith("Rhino", StringComparison.OrdinalIgnoreCase); } catch { return true; } } }
+        public static bool Accepted
+        {
+            get
+            {
+                if (accepted || !Asks) return true; try { int v; accepted = System.IO.File.Exists(File) && int.TryParse(System.IO.File.ReadAllText(File).Split(' ')[0], out v) && v >= Version; } catch { } return accepted;
+            }
+        }
+        /// <summary>True when the user has accepted, now or before.</summary>
+        public static bool Ask(IWin32Window owner)
+        {
+            if (Accepted) return true; using (AgreementForm f = new AgreementForm()) if (f.ShowDialog(owner) != DialogResult.OK) return false; accepted = true;
+            try { System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(File)); System.IO.File.WriteAllText(File, Version + " accepted " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)); } catch { }   // not saved: asked again next time
+            return true;
+        }
+    }
+
+    internal sealed class AgreementForm : KitForm
+    {
+        public AgreementForm() : base(null, "Terms of use", "Nextra Toolbox for AxisVM. Please read this before the first use.", 640, 0)
+        {
+            Card c = Step("You check the results and you are responsible for them", null); foreach (string line in Agreement.Text.Trim().Split('\n')) c.Put(new Words(line, Kit.Body, Kit.Ink));
+            CheckBox yes = new CheckBox { Text = "I have read this and I agree. I check the results myself and take responsibility for them.", Font = Kit.Strong, AutoSize = false, Height = Kit.S(44) }; c.Put(yes);
+            Ok.Text = "Accept"; Ok.Enabled = false; Ok.DialogResult = DialogResult.OK; Cancel.Text = "Do not accept"; yes.CheckedChanged += delegate { Ok.Enabled = yes.Checked; };
+        }
+        protected override bool NeedsAgreement { get { return false; } }
+    }
+
     internal class KitForm : Form
     {
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -739,7 +786,13 @@ namespace Nextra.Ui
             base.OnHandleCreated(e);
             try { int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4); } catch { }
         }
-        protected override void OnLoad(EventArgs e) { ready = true; Arrange(); base.OnLoad(e); CenterOnOwner(); }
+        protected virtual bool NeedsAgreement { get { return true; } }
+        protected override void OnLoad(EventArgs e)
+        {
+            // without agreement no window opens
+            if (NeedsAgreement && !Agreement.Ask(this)) { Opacity = 0; Enabled = false; base.OnLoad(e); BeginInvoke((Action)delegate { DialogResult = DialogResult.Cancel; Close(); }); return; }
+            ready = true; Arrange(); base.OnLoad(e); CenterOnOwner();
+        }
 
         // The window gets its size in OnLoad, after WinForms chose the place for the old size.
         private void CenterOnOwner()

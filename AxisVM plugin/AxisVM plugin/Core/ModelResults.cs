@@ -46,7 +46,7 @@ namespace AxisVM_plugin.Core
         {
             List<ResultCase> list = new List<ResultCase>();
             EAnalysisType analysis = nonlinear ? EAnalysisType.atNonLinearStatic : EAnalysisType.atLinearStatic;
-            if (Try(() => model.Results.get_ResultCaseCount(analysis)) <= 0) return list;
+            if (Try(() => model.Results.get_ResultCaseCount(analysis)) <= 0) return list; var results = model.Results; var ofCase = model.LoadCases; var ofCombo = model.LoadCombinations;
 
             int cases = Try(() => model.LoadCases.Count), combos = Try(() => model.LoadCombinations.Count);
             for (int i = 1; i <= cases + combos; i++)
@@ -58,17 +58,24 @@ namespace AxisVM_plugin.Core
                     if (!ResultLevels.Last(model, c.Id, combo, analysis, out c.Level, out c.LoadFactor, out c.Converged)) continue;
                     c.Levels = c.Level;
                 }
-                else if (!combo && Try(() => model.Results.get_ResultCaseOfLoadCase(analysis, c.Id)) <= 0) continue;
+                else if (!combo && Try(() => results.get_ResultCaseOfLoadCase(analysis, c.Id)) <= 0) continue;
                 try
                 {
-                    c.Name = ((combo ? model.LoadCombinations.get_Name(c.Id) : model.LoadCases.get_Name(c.Id)) ?? "").Trim();
-                    if (combo) c.Group = LinkLibrary.CombinationGroup(model.LoadCombinations.get_CombinationType(c.Id));
+                    c.Name = ((combo ? ofCombo.get_Name(c.Id) : ofCase.get_Name(c.Id)) ?? "").Trim();
+                    if (combo) c.Group = LinkLibrary.CombinationGroup(ofCombo.get_CombinationType(c.Id));
                 }
                 catch { }
                 if (c.Name.Length == 0) c.Name = (combo ? "Combination " : "Load case ") + c.Id;
                 list.Add(c);
             }
             return list;
+        }
+
+        /// <summary>The rows of some lines for several cases, without the rest of the model.</summary>
+        internal List<ResultTable> OfLines(ResultKind kind, IEnumerable<ResultCase> of, IEnumerable<int> lines)
+        {
+            LinkState.BeginCache(model); Only = new HashSet<int>(lines);
+            try { return of.Select(c => Read(kind, c)).ToList(); } finally { Only = null; LinkState.EndCache(); }
         }
 
         public ResultTable Read(ResultKind kind, ResultCase c)
@@ -86,11 +93,13 @@ namespace AxisVM_plugin.Core
         private string Creep()
         {
             if (creep != null) return creep; creep = "";
-            foreach (ResultElement e in Geometry().Where(x => x.What == "line").GroupBy(x => x.Material + "|" + x.Section).Select(g => g.First()))
+            int lines = Try(() => model.Lines.Count);
+            for (int l = 1; l <= lines; l++)
             {
-                double k = e.Kdef; if (k <= 0) continue;
+                RLineAttr a; if (!LinkState.TryLineAttr(model, l, out a) || a.LineType == ELineType.ltSimpleLine || a.LineType == ELineType.ltEdge || a.LineType == ELineType.ltHole || !IsTimber(a.MaterialIndex)) continue;
+                double k = Kdef(l); if (k <= 0) continue;
                 string one = (1 + k).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-                return creep = "Timber: these displacements include creep. AxisVM divides the stiffness of timber by 1 + kdef (line " + e.Id + ": " + one + "), for every load. A timber beam that stands alone moves " + one + " times less at first. For the limits of Eurocode 5 use the tool Timber SLS.";
+                return creep = "Timber: these displacements include creep. AxisVM divides the stiffness of timber by 1 + kdef (line " + l + ": " + one + "), for every load. A timber beam that stands alone moves " + one + " times less at first. For the limits of Eurocode 5 use the tool Timber SLS.";
             }
             return creep;
         }
@@ -435,6 +444,8 @@ namespace AxisVM_plugin.Core
         /// Splits AxisVM's "one long list with the number of sections per item" into rows. <paramref name="lineOf"/> gives
         /// the line of the i-th item.
         /// </summary>
+        /// <summary>Only these lines get rows; null: all.</summary>
+        internal HashSet<int> Only;
         private void Sections(Array counts, Array values, Array pos, Func<int, int> lineOf, ResultTable t, Func<object, double[]> read)
         {
             if (counts == null || values == null || pos == null) return;
@@ -444,7 +455,7 @@ namespace AxisVM_plugin.Core
                 item++;
                 int n = Convert.ToInt32(count);
                 if (n <= 0) continue;
-                int line = lineOf(item);
+                int line = lineOf(item); if (Only != null && !Only.Contains(line)) { k += n; continue; }
                 ResultElement e = Line(line);
                 double length = Length(line);
                 for (int j = 0; j < n; j++, k++)
@@ -526,17 +537,40 @@ namespace AxisVM_plugin.Core
             if (!timber.TryGetValue(material, out yes)) { try { yes = model.Materials.Item[material].MaterialType == EMaterialType.mtTimber; } catch { } timber[material] = yes; }
             return yes;
         }
-        private double Kdef(int line) { try { double k = model.Lines.Item[line].Timber_kdef; return k > 0 && k <= 100 ? k : 0; } catch { return 0; } }
+        private double Kdef(int line)
+        {
+            RLineAttr a; if (LinkState.Cached && LinkState.TryLineAttr(model, line, out a)) return a.kdef > 0 && a.kdef <= 100 ? Math.Round(a.kdef, 6) : 0;
+            try { double k = model.Lines.Item[line].Timber_kdef; return k > 0 && k <= 100 ? k : 0; } catch { return 0; }
+        }
 
         /// <summary>
         /// Local z of a member in global axes, from its member's matrix. Whether the axes are the rows or the columns is
         /// decided by which x runs along the line (see ConnectionLoadExtractorFunction.ResolveFrames). Null when unknown.
         /// </summary>
+        private readonly Dictionary<string, double[]> zOf = new Dictionary<string, double[]>();
         private double[] LocalZ(int line, List<double[]> points)
+        {
+            if (!ReadDirections(line) || !ByDirection(references[line]) || points.Count != 2) return AskLocalZ(line, points);
+            // one question for each reference and direction
+            double[] a = points[0], b = points[1], d = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }; double l = Math.Sqrt(d.Sum(v => v * v)); double[] z;
+            if (l < 1e-9) return AskLocalZ(line, points);
+            string key = references[line] + ": " + string.Join(" ", d.Select(v => (Math.Round(v / l, 5) + 0.0).ToString("0.00000", CultureInfo.InvariantCulture)));
+            if (!zOf.TryGetValue(key, out z)) { z = AskLocalZ(line, points); if (z != null) zOf[key] = z; }
+            return z;
+        }
+        private readonly Dictionary<int, bool> byDirection = new Dictionary<int, bool>();
+        /// <summary>True when the axes of a member with this reference follow from its direction alone: no reference, a vector or an angle. With a point or an axis they also depend on where the member is.</summary>
+        private bool ByDirection(int reference)
+        {
+            bool yes; if (reference == 0) return true; if (byDirection.TryGetValue(reference, out yes)) return yes;
+            try { RReference r = new RReference(); yes = model.References.GetItem(reference, ref r) > 0 && (r.ReferenceType == EReferenceType.rtVector || r.ReferenceType == EReferenceType.rtBeta); } catch { }
+            return byDirection[reference] = yes;
+        }
+        private double[] AskLocalZ(int line, List<double[]> points)
         {
             try
             {
-                int member = model.Lines.Item[line].MemberID;
+                int member = memberOf != null && line < memberOf.Length ? memberOf[line] : model.Lines.Item[line].MemberID;
                 RMatrix3x3 m = new RMatrix3x3();
                 if (member <= 0 || points.Count < 2 || model.Members.Item[member].GetTrMatrix(ref m) < 0) return null;
                 double[] a = points[0], b = points[points.Count - 1], d = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
@@ -569,15 +603,15 @@ namespace AxisVM_plugin.Core
                 e.Material = LinkState.MaterialName(model, a.MaterialId);
                 e.Thickness = a.Thickness;
             }
-            e.Rhino = LinkState.Guids(Get(() => model.Domains.Attachments), e.Id);
+            e.Rhino = Linked(() => model.Domains.Attachments, e.Id);
         }
 
         private void ReadDomains()
         {
             domainOfSurface = new Dictionary<int, int>();
-            int n = Try(() => model.Domains.Count);
+            var all = model.Domains; int n = Try(() => all.Count);
             for (int d = 1; d <= n; d++)
-                try { foreach (int s in LinkState.IntList(model.Domains.Item[d].MeshSurfaceIds)) domainOfSurface[s] = d; } catch { }
+                try { foreach (int s in LinkState.IntList(all.Item[d].MeshSurfaceIds)) domainOfSurface[s] = d; } catch { }
         }
 
         private ResultElement Element(string what, int id, Action<ResultElement> fill)
@@ -596,11 +630,38 @@ namespace AxisVM_plugin.Core
         private double Length(int line)
         {
             double l;
-            if (!lengths.TryGetValue(line, out l)) lengths[line] = l = Get(() => (object)model.Lines.Item[line].Length) as double? ?? 0;
-            return l;
+            if (lengths.TryGetValue(line, out l)) return l;
+            if (LinkState.Cached && !LinkState.IsArc(model, line))   // straight: from its nodes, without a call per line
+            {
+                int[] n = LinkState.LineNodes(model, line); double[] a = n == null ? null : LinkState.NodeXyz(model, Math.Abs(n[0])), b = n == null ? null : LinkState.NodeXyz(model, Math.Abs(n[1]));
+                if (a != null && b != null) return lengths[line] = Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+            }
+            return lengths[line] = Get(() => (object)model.Lines.Item[line].Length) as double? ?? 0;
         }
 
         private readonly Dictionary<int, int[]> localEnds = new Dictionary<int, int[]>();
+        private bool[] turned; private int[] references, memberOf;
+        /// <summary>Reads which way local x runs on all lines, once. AxisVM says it as "from the lower node number to the higher" or the other way.</summary>
+        private bool ReadDirections(int line)
+        {
+            if (turned == null)
+            {
+                turned = new bool[0]; references = new int[0];
+                try
+                {
+                    int n = model.Lines.Count; int[] ids = Enumerable.Range(1, n).ToArray(); Array got, of;
+                    if (n > 0 && model.Lines.BulkGetAttr_V161(ids, out got) > 0 && got != null && got.Length == n)
+                    {
+                        bool[] t = new bool[n + 1]; int[] r = new int[n + 1]; int i = 1;
+                        foreach (object o in got) { RLineAttr_V161 a = (RLineAttr_V161)o; t[i] = a.LocalXOrientation == EMemberLocXOrientation.mlxo_ji; r[i++] = a.Reference; }
+                        references = r; turned = t;
+                        if (model.Lines.BulkGetMemberIds(ids, out of) > 0 && of != null && of.Length == n) { int[] m = new int[n + 1]; Array.Copy(of, of.GetLowerBound(0), m, 1, n); memberOf = m; }
+                    }
+                }
+                catch { turned = new bool[0]; references = new int[0]; memberOf = null; }
+            }
+            return line > 0 && line < turned.Length;
+        }
 
         /// <summary>
         /// The end nodes in the direction of local x, which is how AxisVM counts the positions of results. The bulk cache of
@@ -610,6 +671,14 @@ namespace AxisVM_plugin.Core
         {
             int[] e;
             if (localEnds.TryGetValue(line, out e)) return e;
+            RLineAttr type; int[] drawn;
+            if (LinkState.Cached && LinkState.TryLineAttr(model, line, out type) && ReadDirections(line) && (drawn = LinkState.LineNodes(model, line)) != null
+                && (type.LineType == ELineType.ltBeam || type.LineType == ELineType.ltRib || type.LineType == ELineType.ltTruss || Math.Abs(drawn[0]) < Math.Abs(drawn[1])))   // a mesh or edge line runs as it was drawn
+            {
+                int i = Math.Min(Math.Abs(drawn[0]), Math.Abs(drawn[1])), j = Math.Max(Math.Abs(drawn[0]), Math.Abs(drawn[1]));
+                bool plain = type.LineType != ELineType.ltBeam && type.LineType != ELineType.ltRib && type.LineType != ELineType.ltTruss;
+                return localEnds[line] = turned[line] && !plain ? new[] { j, i } : new[] { i, j };
+            }
             try { IAxisVMLine l = model.Lines.Item[line]; e = new[] { l.StartNode, l.EndNode }; }
             catch { e = LinkState.LineNodes(model, line); }
             return localEnds[line] = e;

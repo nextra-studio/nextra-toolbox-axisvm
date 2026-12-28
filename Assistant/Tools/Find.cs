@@ -41,16 +41,19 @@ namespace Nextra.Assistant.Tools
                     case "lines":
                         head = new[] { "line", "member", "type", "section", "material", "length m", "from (node: x, y, z m)", "to" };
                         Dictionary<int, ResultElement> known = new ModelResults(m).Geometry().Where(e => e.What == "line").ToDictionary(e => e.Id);
-                        for (int i = 1; i <= m.Lines.Count; i++)
+                        ModelTable t = new ModelTable(m);
+                        for (int i = 1; i <= t.Lines; i++)
                         {
                             if (ids != null && !ids.Contains(i)) continue;
-                            IAxisVMLine l = m.Lines.Item[i]; ResultElement e; known.TryGetValue(i, out e); double[] a = P(m, l.StartNode), b = P(m, l.EndNode); string type = l.LineType.ToString().Substring(2).ToLowerInvariant().Replace("simpleline", "line");
-                            rows.Add(new Row { Id = i, Type = type, Section = e == null ? "" : e.Section, Material = e == null ? "" : e.Material, Points = { a, b }, Cells = new[] { i.ToString(), l.MemberID > 0 ? l.MemberID.ToString() : "-", type, e == null ? "-" : e.Section, e == null ? "-" : e.Material, Call.F(l.Length), l.StartNode + ": " + T(a), l.EndNode + ": " + T(b) } });
+                            ResultElement e; known.TryGetValue(i, out e); int start = t.A[i], end = t.B[i]; double[] a = P(m, start), b = P(m, end);
+                            if (e != null && e.Points.Count > 1 && Far(e.Points[0], a) > Far(e.Points[0], b)) { int n = start; start = end; end = n; double[] p = a; a = b; b = p; }   // from the start of local x
+                            string type = t.Type[i].ToString().Substring(2).ToLowerInvariant().Replace("simpleline", "line");
+                            rows.Add(new Row { Id = i, Type = type, Section = e == null ? "" : e.Section, Material = e == null ? "" : e.Material, Points = { a, b }, Cells = new[] { i.ToString(), t.Member[i] > 0 ? t.Member[i].ToString() : "-", type, e == null ? "-" : e.Section, e == null ? "-" : e.Material, Call.F(t.Straight[i] ? t.Length(i) : m.Lines.Item[i].Length), start + ": " + T(a), end + ": " + T(b) } });
                         }
                         break;
                     case "nodes":
                         head = new[] { "node", "x, y, z m" };
-                        for (int i = 1; i <= m.Nodes.Count; i++) { if (ids != null && !ids.Contains(i)) continue; double[] p = P(m, i); rows.Add(new Row { Id = i, Points = { p }, Cells = new[] { i.ToString(), T(p) } }); }
+                        for (int i = 1, count = m.Nodes.Count; i <= count; i++) { if (ids != null && !ids.Contains(i)) continue; double[] p = P(m, i); rows.Add(new Row { Id = i, Points = { p }, Cells = new[] { i.ToString(), T(p) } }); }
                         break;
                     case "domains":
                         head = new[] { "domain", "type", "material", "thickness mm", "corners m" };
@@ -112,7 +115,8 @@ namespace Nextra.Assistant.Tools
             }
             return r;
         }
-        private static double[] P(IAxisVMModel m, int node) { RNode n = new RNode(); m.Nodes.GetNode(node, ref n); return new[] { n.x, n.y, n.z }; }
+        private static double[] P(IAxisVMModel m, int node) { return LinkState.NodeXyz(m, node) ?? new double[3]; }
+        private static double Far(double[] a, double[] b) { return Math.Abs(a[0] - b[0]) + Math.Abs(a[1] - b[1]) + Math.Abs(a[2] - b[2]); }
         private static string T(double[] p) { return string.Join(", ", p.Select(v => Call.F(Math.Round(v, 4) + 0.0))); }
 
         /// <summary>1-4, 7: ready to paste into another call.</summary>

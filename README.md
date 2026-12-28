@@ -10,6 +10,8 @@ AxisVM X8 and AxisVM 2027 add-ons for model preparation and result extraction, p
 
 > The toolbox does not update itself. Support for new AI models and new functions comes with a new version: download the latest ZIP and install it again. In Rhino, update the plug-in in PackageManager.
 
+> **You are responsible for the results.** The toolbox is an aid for qualified engineers and comes without warranty. Check every result yourself; the makers accept no liability, as far as the law allows. Read the [terms of use](TERMS.md); the tools ask you to accept them before the first use.
+
 ## Tools
 
 <!-- gen:tools-root -->

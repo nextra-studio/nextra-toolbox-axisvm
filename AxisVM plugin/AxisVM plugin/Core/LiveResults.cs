@@ -22,7 +22,7 @@ namespace AxisVM_plugin.Core
             try { name = Path.GetFileNameWithoutExtension(model.FileName ?? ""); } catch { }
             if (string.IsNullOrEmpty(name)) name = "Model";
             LinkState.RestoreMarks(model);
-            LinkState.BeginCache(model);
+            Begin();
             try
             {
                 cases = reader.Cases(false).Concat(reader.Cases(true)).ToList();
@@ -39,10 +39,14 @@ namespace AxisVM_plugin.Core
         {
             get
             {
-                if (geometry == null) { LinkState.BeginCache(Source); try { geometry = reader.Geometry(); } finally { LinkState.EndCache(); } }
+                if (geometry == null) { Begin(); try { geometry = reader.Geometry(); } finally { LinkState.EndCache(); } }
                 return geometry;
             }
         }
+
+        private LinkState.Kept known;
+        /// <summary>The nodes and lines of the model, read once for all tables of this window.</summary>
+        private void Begin() { if (known != null) LinkState.Use(known); else { LinkState.BeginCache(Source); LinkState.HoldDomains(); known = LinkState.Keep(); } }
 
         private List<PropertySet> properties;
         public List<PropertySet> Properties { get { return properties ?? (properties = PropertyReader.Read(Source)); } }
@@ -51,7 +55,7 @@ namespace AxisVM_plugin.Core
         {
             string key = kind.Key + "|" + c.Id + c.Combination + c.Nonlinear; ResultTable t;
             if (tables.TryGetValue(key, out t)) return t;
-            LinkState.BeginCache(Source);
+            Begin();
             try { t = reader.Read(kind, c); } finally { LinkState.EndCache(); }
             return tables[key] = t;
         }
@@ -65,7 +69,7 @@ namespace AxisVM_plugin.Core
                 case "line_displacements": case "line_forces": case "line_stresses": return any(() => m.Members.Count);
                 case "nodal_reactions": return any(() => m.NodalSupports.Count);
                 case "line_reactions": return any(() => m.LineSupports.Count);
-                case "surface_reactions": return any(() => m.SurfaceSupports.Count) || Enumerable.Range(1, Math.Max(0, Count(() => m.Domains.Count))).Any(i => Founded(m, i));
+                case "surface_reactions": return any(() => m.SurfaceSupports.Count) || Founded(m);
                 case "edge_hinges": return any(() => m.EdgeConnections.Count);
                 case "links": return any(() => m.LinkElements.Count);
                 case "springs": return HasType(m, ELineType.ltSpring);
@@ -75,10 +79,14 @@ namespace AxisVM_plugin.Core
             return true;
         }
         private static int Count(Func<int> f) { try { return f(); } catch { return 0; } }
-        private static bool Founded(IAxisVMModel m, int domain) { try { return m.Domains.Item[domain].ElasticFoundationExists == ELongBoolean.lbTrue; } catch { return false; } }
+        private static bool Founded(IAxisVMModel m)
+        {
+            try { var all = m.Domains; int n = all.Count; for (int i = 1; i <= n; i++) try { if (all.Item[i].ElasticFoundationExists == ELongBoolean.lbTrue) return true; } catch { } } catch { }
+            return false;
+        }
         private static bool HasType(IAxisVMModel m, ELineType type)
         {
-            int n = Count(() => m.Lines.Count);
+            int n = Count(() => m.Lines.Count); if (n > 1500 && !LinkState.Cached) try { return Array.IndexOf(new ModelTable(m).Type, type, 1) > 0; } catch { }
             for (int i = 1; i <= n; i++) { RLineAttr a; if (LinkState.TryLineAttr(m, i, out a) && a.LineType == type) return true; }
             return false;
         }

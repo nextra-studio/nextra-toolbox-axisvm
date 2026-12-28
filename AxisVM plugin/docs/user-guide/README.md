@@ -2,6 +2,8 @@
 
 Choose a tool by the task you want to perform. Select objects in AxisVM before opening its dialog.
 
+The tools are an aid without warranty. The engineer in charge checks the input, the method and the results, and is responsible for them: [Terms of use](../../../TERMS.md). The first window that you open asks you to accept them.
+
 [Install the toolbox](../INSTALLATION.md) | [Rhino commands](rhino-commands.md) | [Grasshopper](grasshopper.md) | [Add a tool](../ADDING-A-TOOL.md) | [Build from source](../HOW-TO-BUILD.md)
 
 <!-- gen:tools-guide -->

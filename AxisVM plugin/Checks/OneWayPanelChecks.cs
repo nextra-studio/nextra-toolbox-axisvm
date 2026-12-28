@@ -412,3 +412,19 @@ namespace AxisVM
         }
     }
 }
+
+namespace AxisVM_plugin.Core
+{
+    /// <summary>The bulk reading of the add-on, on the stand-in model.</summary>
+    internal sealed class ModelTable
+    {
+        public readonly int Lines; public readonly int[] A, B; public readonly double[] X, Y, Z; public readonly bool[] Straight; private readonly bool[] built;
+        public ModelTable(IAxisVMModel m)
+        {
+            Lines = m.Lines.Count; int nodes = m.Nodes.Count; A = new int[Lines + 1]; B = new int[Lines + 1]; Straight = new bool[Lines + 1]; built = new bool[Lines + 1]; X = new double[nodes + 1]; Y = new double[nodes + 1]; Z = new double[nodes + 1];
+            for (int i = 1; i <= Lines; i++) { A[i] = m.Lines.Item[i].StartNode; B[i] = m.Lines.Item[i].EndNode; Straight[i] = m.Lines.Item[i].GeomType == ELineGeomType.lgtStraightLine; built[i] = m.Lines.Item[i].LineType != ELineType.ltSimpleLine; }
+            for (int i = 1; i <= nodes; i++) { RNode n = new RNode(); m.Nodes.GetNode(i, ref n); X[i] = n.x; Y[i] = n.y; Z[i] = n.z; }
+        }
+        public bool IsBuilt(int line) { return built[line]; }
+    }
+}

@@ -186,7 +186,7 @@ namespace AxisVM_plugin.Core
             for (int i = 0; i < nn; i++) if (live.Xyz[i] == null) live.Xyz[i] = LinkState.NodeXyz(model, i + 1) ?? new double[3];
 
             AxisVMAttachments na = TryGet(() => model.Nodes.Attachments);
-            for (int i = 1; i <= nn && na != null; i++)
+            if (na != null) foreach (int i in LinkState.With(na, nn, LinkState.Link, LinkState.Adopted))
             {
                 List<string> g;
                 if (!OursFor(na, i, inp.Key, inp.RhinoKnows, out g)) continue;
@@ -201,11 +201,12 @@ namespace AxisVM_plugin.Core
             live.LineOwners = new List<string>[nl];
             live.LineSurfaces = new List<string>[nl];
             AxisVMAttachments la = TryGet(() => model.Lines.Attachments);
+            HashSet<int> linked = LinkState.Having(la, LinkState.Link, LinkState.Adopted);
             for (int i = 1; i <= nl; i++)
             {
                 live.LineSurfaces[i - 1] = new List<string>();
                 List<string> g = null;
-                bool ours = la != null && OursFor(la, i, inp.Key, inp.RhinoKnows, out g);
+                bool ours = la != null && (linked == null || linked.Contains(i)) && OursFor(la, i, inp.Key, inp.RhinoKnows, out g);
                 if (!ours) { live.LineOwners[i - 1] = new List<string>(); continue; }
                 // A line-to-line link's link lines ("guid#link") go with their slave curve.
                 g = g.ConvertAll(x => { int h = x.IndexOf('#'); return h > 0 ? x.Substring(0, h) : x; });
@@ -1171,7 +1172,7 @@ namespace AxisVM_plugin.Core
             Dictionary<string, int> domainOf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             AxisVMAttachments da = TryGet(() => model.Domains.Attachments);
             int nd = TryCount(() => model.Domains.Count);
-            for (int i = 1; i <= nd; i++) foreach (string g in LinkState.Guids(da, i)) domainOf[g] = i;
+            foreach (int i in LinkState.With(da, nd, LinkState.Guid)) foreach (string g in LinkState.Guids(da, i)) domainOf[g] = i;
 
             HashSet<string> hingeAt = new HashSet<string>(StringComparer.Ordinal);
             int nh = TryCount(() => model.EdgeConnections.Count);
@@ -1275,13 +1276,13 @@ namespace AxisVM_plugin.Core
             if (knows == null || key.Length == 0) return;
             Action<AxisVMAttachments, int> one = (a, n) =>
             {
-                for (int i = 1; i <= n; i++)
+                foreach (int i in LinkState.With(a, n, LinkState.Adopted))
                 {
                     List<string> owners;
                     if (!string.Equals(LinkState.AdoptedKey(LinkState.Read(a, LinkState.Adopted, i), out owners), key, StringComparison.Ordinal)) continue;
                     if (!owners.Exists(knows.Contains)) continue;
                     LinkState.Write(a, LinkState.Link, i, key);
-                    try { a.Delete(LinkState.Adopted, i); } catch { }
+                    LinkState.Remove(a, LinkState.Adopted, i);
                 }
             };
             try { one(model.Lines.Attachments, model.Lines.Count); } catch { }

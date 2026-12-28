@@ -1,5 +1,5 @@
 # Builds everything and assembles the downloadable toolbox ZIP: dist\nextra-axisvm-toolbox.zip
-#   AddOns\*.dll   Rhino\*   Assistant\*   Install-AxisVM-X8.bat   Install-AxisVM-2027.bat   Install-Addons.bat   Install-Addons.ps1   tools.json   INSTALL.md
+#   AddOns\*.dll   Rhino\*   Assistant\*   Install-AxisVM-X8.bat   Install-AxisVM-2027.bat   Install-Addons.bat   Install-Addons.ps1   tools.json   INSTALL.md   TERMS.md
 # Publish it with:  gh release create v<version> dist\nextra-axisvm-toolbox.zip --title "..." --notes "..."
 # (keep the asset name unchanged: the README links to releases/latest/download/nextra-axisvm-toolbox.zip)
 [CmdletBinding()]
@@ -37,6 +37,7 @@ Copy-Item "$assistant\program" "$stage\Assistant" -Recurse
 Copy-Item "$assistant\nextra-axisvm-toolbox.mcpb", "$assistant\nextra-axisvm-toolbox-skill.zip" "$stage\Assistant"
 Copy-Item (Join-Path $repo 'scripts\Install-Addons.ps1'), (Join-Path $repo 'scripts\Install-Addons.bat'), (Join-Path $repo 'scripts\Install-AxisVM-X8.bat'), (Join-Path $repo 'scripts\Install-AxisVM-2027.bat'), (Join-Path $repo 'tools.json') $stage
 Copy-Item (Join-Path $repo 'AxisVM plugin\docs\INSTALLATION.md') (Join-Path $stage 'INSTALL.md')
+Copy-Item (Join-Path $repo 'TERMS.md') $stage
 
 $zip = Join-Path $Dist 'nextra-axisvm-toolbox.zip'
 if (Test-Path $zip) { Remove-Item $zip }

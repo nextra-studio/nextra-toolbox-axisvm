@@ -73,7 +73,8 @@ namespace Nextra.Assistant
             "Nextra Toolbox for AxisVM: the toolbox functions on the model that is open in AxisVM, and the link with Rhino and Grasshopper. " +
             "Start with axt_status. Find a tool with axt_search, read its arguments with axt_help, call it with axt_run. A wrong call is answered with the corrected one: copy that. " +
             "Tools that change something take dry_run: true first; undo takes the last change back. Numbers of lines, nodes and panels change after meshing, splitting or merging: ask for them again with find. " +
-            "Results are read, never calculated here: the analysis is run in AxisVM.";
+            "Results are read, never calculated here: the analysis is run in AxisVM. " +
+            "The checks are an aid without warranty: the engineer in charge checks input and results and is responsible. Say that once with a result that is used for design.";
 
         public void Serve(TextReader input)
         {

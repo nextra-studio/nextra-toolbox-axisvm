@@ -31,7 +31,6 @@ namespace AxisVM_plugin.UI
         private readonly KitTabs tabs = new KitTabs();
 
         // Members
-        private readonly DataGridView memberGrid = new DataGridView();
 
         // Loads
         private readonly ComboBox sourceBox = new Picker { Width = Kit.S(330) };
@@ -52,28 +51,23 @@ namespace AxisVM_plugin.UI
         private readonly TextBox vibHelp = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = Kit.Paper, BorderStyle = BorderStyle.None };
 
         // Results
-        private readonly DataGridView resultGrid = new DataGridView();
         private readonly ComboBox comboBox = new Picker { Width = Kit.S(330) };
         private readonly Segment radUc = new Segment("Utilisation") { Checked = true }, radDefl = new Segment("Deflection"), radVib = new Segment("Vibration");
         /// <summary>0 = the larger of both, 1 = deflection only, 2 = vibration only.</summary>
         private int Shows { get { return radDefl.Checked ? 1 : radVib.Checked ? 2 : 0; } }
-        private readonly CheckBox autoOverlay = new CheckBox { Text = "Colour AxisVM after a check", Checked = true, AutoSize = true, Margin = new Padding(Kit.S(10), Kit.S(8), 0, 0) };
         private readonly View3D view = new View3D(300) { Dock = DockStyle.Fill }, memberView = new View3D(300) { Dock = DockStyle.Fill };
-        private KitButton overlayButton;
         private readonly SlsDiagramView diagram = new SlsDiagramView { Dock = DockStyle.Fill };
         private readonly TextBox details = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", Kit.S(12), GraphicsUnit.Pixel), BackColor = Kit.Paper, BorderStyle = BorderStyle.None };
         private readonly TextBox notes = new TextBox { Dock = DockStyle.Bottom, Height = Kit.S(44), Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Kit.Film, ForeColor = Kit.Ink2 };
         private bool filling;
-        private bool overlayShown;
         private readonly SlsGuideView termsGuide = new SlsGuideView(SlsGuideView.GuideMode.Terms) { Dock = DockStyle.Fill };
         private readonly SlsGuideView typesGuide = new SlsGuideView(SlsGuideView.GuideMode.Types) { Dock = DockStyle.Fill };
-        private readonly DataGridView vibMemberGrid = new DataGridView();
 
         public TimberSlsForm(TimberSlsBackend backend)
             : base(ModelScene.Icon("TimberSls"), TimberSlsFunction.Title, "Deflection and floor vibration of timber members to EN 1995-1-1. Keep this window open while you select in AxisVM.", 0, 0)
         {
             this.backend = backend;
-            st = backend.LoadSettings();
+            st = backend.LoadSettings(); backend.Progress = text => { SetStatus(text + "..."); Update(); };
             Panel inside = new Panel { BackColor = Kit.Paper, Padding = new Padding(Kit.S(12), Kit.S(4), Kit.S(12), 0) };
             inside.Controls.Add(tabs);
             FillWith(inside, new Size(1280, 820));
@@ -96,11 +90,11 @@ namespace AxisVM_plugin.UI
             AddFooterButton(save);
 
             // Spreadsheet-style editing (several cells at once, right-click, Ctrl+V / Ctrl+D / Delete) in every input table
-            foreach (DataGridView g in new[] { memberGrid, caseGrid, rowGrid, vibMemberGrid }) GridTools.Attach(g);
+            foreach (DataGridView g in new[] { caseGrid, rowGrid }) GridTools.Attach(g);
             ReloadLoads();
             FillMembers();
             ShowGroup("Floor");
-            FormClosing += (s, e) => { Commit(); backend.SaveSettings(st); backend.HideOverlay(); };
+            FormClosing += (s, e) => { backend.Progress = null; Commit(); backend.SaveSettings(st); backend.HideOverlay(); };
         }
 
         // ------------------------------------------------------------------
@@ -186,100 +180,62 @@ namespace AxisVM_plugin.UI
         // 1 Members
         // ------------------------------------------------------------------
 
+        /// <summary>The beams of both groups as the check will take them, found again after every change of the lists.</summary>
+        private List<SpanInfo> beams = new List<SpanInfo>(); private readonly List<string> beamNotes = new List<string>();
+        private Dictionary<int, SpanResult> byLine = new Dictionary<int, SpanResult>();
+        private LiveTable<SpanInfo> memberTable, vibTable;
+        private readonly Label left = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 0, ForeColor = Kit.Ink2, Font = Kit.Text(12f, false), UseMnemonic = false };
+
+        private SpanResult LastOf(SpanInfo s) { SpanResult r; return s.Lines.Count > 0 && byLine.TryGetValue(s.Lines[0], out r) ? r : null; }
+        private static readonly string[] TypeNames = { "Auto", "Span", "Cantilever" };
+
         private void BuildMembersTab()
         {
-            TabPage page = Page("1  Members");
-            FlowLayoutPanel top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-            top.Controls.Add(SmallButton("Add selection as floor", (s, e) => AddSelection(true)));
-            top.Controls.Add(SmallButton("Add selection as roof", (s, e) => AddSelection(false)));
-            top.Controls.Add(SmallButton("Remove", (s, e) =>
-            {
-                foreach (int id in SelectedMemberIds()) { st.FloorLines.Remove(id); st.RoofLines.Remove(id); st.LineTypes.Remove(id); }
-                FillMembers();
-            }));
+            TabPage page = Page("1  Members"); FlowLayoutPanel top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
+            top.Controls.Add(SmallButton("Add selection as floor", (s, e) => AddSelection(true))); top.Controls.Add(SmallButton("Add selection as roof", (s, e) => AddSelection(false)));
+            top.Controls.Add(SmallButton("Remove", (s, e) => { HashSet<int> gone = new HashSet<int>(memberTable.Chosen.SelectMany(b => b.Lines)); if (gone.Count == 0) { SetStatus("Choose beams in the table or in the 3D view first."); return; } st.FloorLines.RemoveAll(gone.Contains); st.RoofLines.RemoveAll(gone.Contains); foreach (int l in gone) st.LineTypes.Remove(l); FillMembers(); }));
             top.Controls.Add(SmallButton("Clear all", (s, e) => { st.FloorLines.Clear(); st.RoofLines.Clear(); FillMembers(); }));
-            top.Controls.Add(SmallButton("Select in AxisVM", (s, e) =>
-            {
-                List<int> sel = SelectedMemberIds();
-                backend.Select(sel.Count > 0 ? sel : st.FloorLines.Concat(st.RoofLines));
-            }));
-
-            StyleGrid(memberGrid);
-            memberGrid.AllowUserToAddRows = false;
-            memberGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            memberGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            memberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Line", HeaderText = "Line", ReadOnly = true, FillWeight = 40 });
-            DataGridViewComboBoxColumn group = new DataGridViewComboBoxColumn { Name = "Group", HeaderText = "Group", FillWeight = 60, FlatStyle = FlatStyle.Flat };
-            group.Items.AddRange("Floor", "Roof");
-            memberGrid.Columns.Add(group);
-            memberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "L", HeaderText = "L [m]", ReadOnly = true, FillWeight = 45 });
-            memberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Material", HeaderText = "Material", ReadOnly = true, FillWeight = 60 });
-            memberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Section", HeaderText = "Section", ReadOnly = true, FillWeight = 80 });
-            DataGridViewComboBoxColumn type = new DataGridViewComboBoxColumn { Name = "Type", HeaderText = "Span type", FillWeight = 70, FlatStyle = FlatStyle.Flat };
-            type.Items.AddRange("Auto", "Span", "Cantilever");
-            memberGrid.Columns.Add(type);
-            memberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Kdef", HeaderText = "kdef (AxisVM)", ReadOnly = true, FillWeight = 50 });
-            memberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "SC", HeaderText = "Service class", ReadOnly = true, FillWeight = 45 });
-            memberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Last", HeaderText = "Last check: checked as, UC", ReadOnly = true, FillWeight = 130 });
-            memberGrid.CurrentCellDirtyStateChanged += (s, e) => { if (memberGrid.IsCurrentCellDirty) memberGrid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
-            memberGrid.CellValueChanged += (s, e) =>
-            {
-                if (filling || e.RowIndex < 0) return;
-                DataGridViewRow r = memberGrid.Rows[e.RowIndex];
-                int id = Convert.ToInt32(r.Cells["Line"].Value);
-                string col = memberGrid.Columns[e.ColumnIndex].Name;
-                if (col == "Group")
-                {
-                    bool floor = Convert.ToString(r.Cells["Group"].Value) == "Floor";
-                    st.FloorLines.Remove(id); st.RoofLines.Remove(id);
-                    (floor ? st.FloorLines : st.RoofLines).Add(id);
-                }
-                else if (col == "Type")
-                {
-                    SpanType t;
-                    if (Enum.TryParse(Convert.ToString(r.Cells["Type"].Value), out t))
-                    {
-                        if (t == st.General.DefaultType) st.LineTypes.Remove(id); else st.LineTypes[id] = t;
-                    }
-                }
-                BeginInvoke((Action)FillMembers);
-            };
-            memberGrid.DataError += (s, e) => { e.ThrowException = false; };
-            memberGrid.SelectionChanged += (s, e) =>
-            {
-                if (filling || memberGrid.SelectedRows.Count != 1) return;
-                memberView.Selected = Convert.ToInt32(memberGrid.SelectedRows[0].Cells["Line"].Value);
-            };
-            memberView.Picked += id =>
-            {
-                foreach (DataGridViewRow r in memberGrid.Rows)
-                    if (Convert.ToInt32(r.Cells["Line"].Value) == id) { memberGrid.ClearSelection(); r.Selected = true; KitGrid.Reveal(r); }
-            };
-            Panel membersBox = Part("Which members are checked?", "Select beams or ribs in AxisVM and add them. Floor members get floor limits and vibration, roof members get roof limits. Right-click sets several rows at once.", memberGrid, top);
-
-            PropertyGrid pg = KitGrid.Style(new PropertyGrid { Dock = DockStyle.Fill, SelectedObject = st.General, HelpVisible = true });
-            pg.PropertyValueChanged += (s, e) => FillMembers();
-            Panel general = Part("How are they measured?", null, pg);
-
-            page.Controls.Add(Split(Orientation.Vertical, membersBox, Split(Orientation.Horizontal, memberView, general, 0.52), 0.6));
-            tabs.TabPages.Add(page);
+            AxisButtons(top, () => memberTable, memberView, rows => Mark(rows));
+            memberTable = new LiveTable<SpanInfo>(
+                new LiveColumn<SpanInfo> { Name = "Beam", Header = "Beam", Weight = 90, Text = b => b.Label, Hint = "Lines in one row that carry as one beam" },
+                new LiveColumn<SpanInfo> { Name = "Group", Header = "Group", Weight = 50, Text = b => b.Group, Choices = new[] { "Floor", "Roof" }, Put = (b, v) => { if (v == b.Group) return; HashSet<int> own = new HashSet<int>(b.Lines); st.FloorLines.RemoveAll(own.Contains); st.RoofLines.RemoveAll(own.Contains); (v == "Roof" ? st.RoofLines : st.FloorLines).AddRange(b.Lines); } },
+                new LiveColumn<SpanInfo> { Name = "L", Header = "l [m]", Weight = 42, Text = b => F(b.Length, 3) }, new LiveColumn<SpanInfo> { Name = "Section", Header = "Section", Weight = 72, Text = b => b.Section }, new LiveColumn<SpanInfo> { Name = "Material", Header = "Material", Weight = 72, Text = b => b.Material },
+                new LiveColumn<SpanInfo> { Name = "Type", Header = "Span type", Weight = 60, Choices = TypeNames, Text = b => st.TypeOf(b.Lines).ToString(), Own = b => b.Lines.Any(st.LineTypes.ContainsKey), Put = (b, v) => { SpanType t; if (!Enum.TryParse(v, out t)) return; foreach (int l in b.Lines) if (t == st.General.DefaultType) st.LineTypes.Remove(l); else st.LineTypes[l] = t; } },
+                new LiveColumn<SpanInfo> { Name = "Kdef", Header = "kdef", Weight = 36, Text = b => b.KdefModel > 0 ? F(b.KdefModel, 2) : "-" }, new LiveColumn<SpanInfo> { Name = "SC", Header = "Service class", Weight = 44, Text = b => b.ServiceClass > 0 ? b.ServiceClass.ToString() : "-" },
+                new LiveColumn<SpanInfo> { Name = "Last", Header = "Last check, use", Weight = 60, Text = b => { SpanResult r = LastOf(b); return r == null ? "" : r.Error != null ? "Error" : F(r.Uc, 2); }, Back = b => { SpanResult r = LastOf(b); return r == null || double.IsNaN(r.Uc) ? (Color?)null : Tint(SlsColours.Of(r.Uc)); } });
+            memberTable.Edited += FillMembers; memberTable.Chose += () => Mark(memberTable.Chosen);
+            memberView.Picked += id => Pick(id, memberView, memberTable, rows => Mark(rows));
+            Panel membersBox = Part("Which beams are checked?", "Select beams or ribs in AxisVM and add them. Lines behind each other are one beam. Floor beams get floor limits and vibration, roof beams get roof limits. Ctrl + click takes more than one, in the table and in the 3D view.", memberTable, left, top);
+            PropertyGrid pg = KitGrid.Style(new PropertyGrid { Dock = DockStyle.Fill, SelectedObject = st.General, HelpVisible = true }); pg.PropertyValueChanged += (s, e) => FillMembers();
+            page.Controls.Add(Split(Orientation.Vertical, membersBox, Split(Orientation.Horizontal, memberView, Part("How are they measured?", null, pg), 0.52), 0.58)); tabs.TabPages.Add(page);
         }
 
-        /// <summary>The members in their group colour.</summary>
+        /// <summary>Selecting in both directions between a table with its 3D view and AxisVM; the same three buttons in every tab.</summary>
+        private void AxisButtons(FlowLayoutPanel bar, Func<LiveTable<SpanInfo>> table, View3D v, Action<List<SpanInfo>> mark)
+        {
+            bar.Controls.Add(SmallButton("Select in AxisVM", (s, e) => { List<SpanInfo> c = table().Chosen; SelectInAxis(c.Count > 0 ? c : table().Shown); }));
+            bar.Controls.Add(SmallButton("Take selection from AxisVM", (s, e) => { HashSet<int> on = TakeFromAxis(); List<SpanInfo> c = beams.Where(b => b.Lines.Any(on.Contains)).ToList(); table().Choose(c); mark(c); SetStatus(c.Count == 0 ? "None of the beams in this table is selected in AxisVM." : Kit.Count(c.Count, "beam", "beams") + " chosen, as selected in AxisVM."); }));
+            bar.Controls.Add(SmallButton("Zoom to chosen", (s, e) => v.ZoomTo(new HashSet<int>(table().Chosen.Select(b => b.Index)))));
+        }
+        private HashSet<int> TakeFromAxis() { int skipped; return new HashSet<int>(backend.SelectedLines(out skipped, false)); }
+        private void SelectInAxis(IEnumerable<SpanInfo> spans) { List<SpanInfo> all = spans.ToList(); if (all.Count == 0) return; SetStatus("Selecting in AxisVM..."); Update(); backend.Select(all.SelectMany(b => b.Lines)); SetStatus(Kit.Count(all.Count, "beam", "beams") + " selected in AxisVM."); }
+        private void Pick(int index, View3D v, LiveTable<SpanInfo> table, Action<List<SpanInfo>> mark)
+        {
+            SpanInfo b = beams.FirstOrDefault(x => x.Index == index); if (b == null) return; List<SpanInfo> c = v.Adding ? table.Chosen : new List<SpanInfo>(); if (!c.Remove(b)) c.Add(b); table.Choose(c); mark(c);
+        }
+        private void Mark(List<SpanInfo> rows) { memberView.Mark(rows.Select(b => b.Index)); }
+
+        /// <summary>A beam for the 3D view.</summary>
+        private Bar3 BarOf(SpanInfo s)
+        {
+            Bar3 size = s.Lines.Count > 0 ? backend.Bar(s.Lines[0]) : null; Bar3 b = new Bar3(s.Index, P(s.Start), P(s.End)); if (size != null) { b.Width = size.Width; b.Depth = size.Depth; b.Up = size.Up; } b.Tip = s.Group + " " + s.Label + "\n" + s.Material + " " + s.Section + "\nl = " + F(s.Length, 2) + " m"; return b;
+        }
+        private bool viewed;
         private void ShowMembers()
         {
-            Scene3 s = new Scene3();
-            foreach (List<int> group in new[] { st.FloorLines, st.RoofLines })
-                foreach (int id in group)
-                {
-                    Bar3 b = backend.Bar(id);
-                    if (b == null) continue;
-                    b.Colour = group == st.FloorLines ? Scene3.Blue : Scene3.Green;
-                    s.Bars.Add(b);
-                }
-            if (st.FloorLines.Count > 0) s.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Scene3.Blue, "floor"));
-            if (st.RoofLines.Count > 0) s.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Scene3.Green, "roof"));
-            memberView.Show(s, false);
+            Scene3 s = new Scene3(); foreach (SpanInfo b in beams) { Bar3 x = BarOf(b); x.Colour = b.Group == "Floor" ? Scene3.Blue : Scene3.Green; s.Bars.Add(x); }
+            if (beams.Any(b => b.Group == "Floor")) s.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Scene3.Blue, "floor")); if (beams.Any(b => b.Group == "Roof")) s.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Scene3.Green, "roof"));
+            memberView.Show(s, viewed && memberView.Moved); memberView.Mark(memberTable.Chosen.Select(b => b.Index));
         }
 
         /// <summary>The Guide tab: what the span types mean, how spans are split, and the steps.</summary>
@@ -290,69 +246,32 @@ namespace AxisVM_plugin.UI
                 "1. Select timber beams or ribs in AxisVM. Keep this window open.\n" +
                 "2. Members: add the selection as floor or roof.\n" +
                 "3. Look at the loads, the limits and the vibration settings. The defaults follow the load groups and the Dutch annex.\n" +
-                "4. Run the linear static analysis in AxisVM, and the vibration analysis if f1 comes from AxisVM.\n" +
-                "5. Press Run check. Results shows every span in 3D.", Kit.Body, Kit.Ink) { Dock = DockStyle.Bottom, Height = Kit.S(110) };
+                "4. Vibration: joists and floor widths are found in the model. Look at them in the 3D view and change what is not right.\n" +
+                "5. Run the linear static analysis in AxisVM, and the vibration analysis if f1 comes from AxisVM.\n" +
+                "6. Press Run check. Results shows every beam in 3D and its calculation.", Kit.Body, Kit.Ink) { Dock = DockStyle.Bottom, Height = Kit.S(130) };
             page.Controls.Add(Part("What do the span types mean?", null, typesGuide, help));
             tabs.TabPages.Add(page);
         }
 
-        private List<int> SelectedMemberIds()
-        {
-            return memberGrid.SelectedCells.Cast<DataGridViewCell>().Select(x => x.OwningRow).Distinct().Select(r => Convert.ToInt32(r.Cells["Line"].Value)).ToList();
-        }
-
         private void AddSelection(bool floor)
         {
-            int skipped;
-            List<int> ids = backend.SelectedLines(out skipped);
-            if (ids.Count == 0)
+            Cursor = Cursors.WaitCursor; try
             {
-                Say("Nothing to add", "Select timber beams or ribs in AxisVM first." + (skipped > 0 ? " The " + Kit.Count(skipped, "selected line is", "selected lines are") + " no beam or rib." : ""), Tone.Info);
-                return;
+                int skipped; List<int> ids = backend.SelectedLines(out skipped);
+                if (ids.Count == 0) { Say("Nothing to add", "Select timber beams or ribs in AxisVM first." + (skipped > 0 ? " The " + Kit.Count(skipped, "selected line is", "selected lines are") + " no timber beam or rib." : ""), Tone.Info); return; }
+                List<int> target = floor ? st.FloorLines : st.RoofLines, other = floor ? st.RoofLines : st.FloorLines; HashSet<int> now = new HashSet<int>(ids), had = new HashSet<int>(target); int moved = other.RemoveAll(now.Contains), added = 0; foreach (int id in ids) if (had.Add(id)) { target.Add(id); added++; }
+                FillMembers(); SetStatus(Kit.Count(added, "line", "lines") + " added to " + (floor ? "Floor" : "Roof") + (moved > 0 ? ", " + moved + " moved from the other group" : "") + (skipped > 0 ? "; " + skipped + " that are no timber beam or rib left out" : "") + ".");
             }
-            List<int> target = floor ? st.FloorLines : st.RoofLines, other = floor ? st.RoofLines : st.FloorLines;
-            int moved = 0, added = 0;
-            foreach (int id in ids)
-            {
-                if (other.Remove(id)) moved++;
-                if (!target.Contains(id)) { target.Add(id); added++; }
-            }
-            FillMembers();
-            SetStatus(added + " line(s) added to " + (floor ? "Floor" : "Roof") + (moved > 0 ? ", " + moved + " moved from the other group" : "") +
-                (skipped > 0 ? "; " + skipped + " non-beam line(s) skipped" : "") + ".");
+            finally { Cursor = Cursors.Default; }
         }
 
-        /// <summary>One row per member: group, geometry, section, span type (own or default) and the last result.</summary>
+        /// <summary>Finds the beams again and shows them in both tables and views.</summary>
         private void FillMembers()
         {
-            filling = true;
-            int first = memberGrid.FirstDisplayedScrollingRowIndex;
-            memberGrid.Rows.Clear();
-            foreach (var g in new[] { Tuple.Create("Floor", st.FloorLines), Tuple.Create("Roof", st.RoofLines) })
-                foreach (int id in g.Item2)
-                {
-                    string[] info = backend.LineCells(id);
-                    bool own = st.LineTypes.ContainsKey(id);
-                    SpanType t = own ? st.LineTypes[id] : st.General.DefaultType;
-                    string last = "";
-                    if (run != null)
-                    {
-                        SpanResult r = run.Spans.FirstOrDefault(x => x.Span.Lines.Contains(id));
-                        if (r != null) last = r.Error ?? (r.Reference + ",  UC " + F(r.Uc, 2) + "  " + r.Status);
-                    }
-                    int i = memberGrid.Rows.Add(id, g.Item1, info[0], info[1], info[2], t.ToString(), info[3], info[4], last);
-                    DataGridViewCell tc = memberGrid.Rows[i].Cells["Type"];
-                    tc.Style.ForeColor = own ? Kit.Ink : Kit.Edge;
-                    if (run != null)
-                    {
-                        SpanResult r = run.Spans.FirstOrDefault(x => x.Span.Lines.Contains(id));
-                        if (r != null && !double.IsNaN(r.Uc)) memberGrid.Rows[i].Cells["Last"].Style.BackColor = Tint(SlsColours.Of(r.Uc));
-                    }
-                }
-            if (first > 0 && first < memberGrid.Rows.Count) KitGrid.Reveal(memberGrid.Rows[first]);
-            Chip = st.FloorLines.Count + " floor · " + st.RoofLines.Count + " roof";
-            filling = false;
-            ShowMembers();
+            HashSet<int> a = new HashSet<int>(memberTable.Chosen.SelectMany(b => b.Lines)), c = new HashSet<int>(vibTable.Chosen.SelectMany(b => b.Lines)); beamNotes.Clear();
+            try { beams = st.FloorLines.Count + st.RoofLines.Count == 0 ? new List<SpanInfo>() : backend.Preview(st, beamNotes); } catch (Exception ex) { beams = new List<SpanInfo>(); beamNotes.Add("The beams could not be read: " + ex.Message); }
+            memberTable.Set(beams); memberTable.Choose(beams.Where(b => b.Lines.Any(a.Contains))); left.Text = string.Join("  ", beamNotes); left.Height = left.Text.Length == 0 ? 0 : Kit.S(38);
+            Chip = beams.Count(b => b.Group == "Floor") + " floor · " + beams.Count(b => b.Group == "Roof") + " roof"; ShowMembers(); viewed = true; FillVib(c);
         }
 
         // ------------------------------------------------------------------
@@ -556,6 +475,7 @@ namespace AxisVM_plugin.UI
                 FillRows();
             }));
 
+            groupGrid.PropertyValueChanged += (s, e) => ShowGroupSettings();
             StyleGrid(rowGrid);
             rowGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             rowGrid.AllowUserToAddRows = true;
@@ -597,12 +517,13 @@ namespace AxisVM_plugin.UI
             tabs.TabPages.Add(page);
         }
 
+        private void ShowGroupSettings() { GroupSettings g = st.Group(shownGroup); groupGrid.SelectedObject = new ShownSettings(g, g.Shows); }
         private void ShowGroup(string name)
         {
             if (rowsShown) CommitRows();
             rowsShown = true;
             shownGroup = name;
-            groupGrid.SelectedObject = st.Group(name);
+            ShowGroupSettings();
             FillRows();
         }
 
@@ -641,46 +562,82 @@ namespace AxisVM_plugin.UI
         // 4 Vibration
         // ------------------------------------------------------------------
 
-        private static readonly string[] VibCols = { "b", "s", "eiT", "eiDeckL", "g", "q", "m" };
+        private static readonly string[] RoleNames = Enum.GetValues(typeof(FloorRole)).Cast<FloorRole>().Select(r => DescriptionEnumConverter.Text(r)).ToArray();
+        private readonly View3D floorView = new View3D(300) { Dock = DockStyle.Fill }; private readonly Label limitsLabel = new Label { Dock = DockStyle.Top, AutoSize = false, Height = Kit.S(56), BackColor = Color.FromArgb(0xFD, 0xF3, 0xE1), ForeColor = Kit.Ink2, Font = Kit.Text(12f, false), Padding = new Padding(Kit.S(10), Kit.S(5), Kit.S(8), Kit.S(4)), UseMnemonic = false };
+        private readonly Picker roleBox = new Picker { Width = Kit.S(140) }; private readonly ComboBox spacingBox = new ComboBox { Width = Kit.S(70), Font = Kit.Body }; private readonly TextBox widthBox = new TextBox { Width = Kit.S(60), Font = Kit.Body }; private Label spacingLabel;
+
+        private VibOverride OwnOf(SpanInfo b) { return st.VibFor(b.Lines) ?? new VibOverride(); }
+        /// <summary>Changes the own values of a beam; they are kept for every line of it.</summary>
+        private void Own(SpanInfo b, Action<VibOverride> change)
+        {
+            VibOverride was = OwnOf(b); foreach (int l in b.Lines) { VibOverride o = new VibOverride { Line = l, Role = was.Role, Width = was.Width, Spacing = was.Spacing, EiT = was.EiT, EiDeckL = was.EiDeckL, PermanentLoad = was.PermanentLoad, ImposedLoad = was.ImposedLoad, Mass = was.Mass }; change(o); if (o.IsEmpty) st.VibOverrides.Remove(l); else st.VibOverrides[l] = o; }
+        }
+        private LiveColumn<SpanInfo> Number(string name, string head, string hint, Func<VibOverride, double> own, Action<VibOverride, double> put, Func<SpanInfo, double> found)
+        {
+            return new LiveColumn<SpanInfo> { Name = name, Header = head, Hint = hint, Weight = 52, Own = b => !double.IsNaN(own(OwnOf(b))), Put = (b, v) => { double x = v.Length == 0 ? double.NaN : ParseD(v, double.NaN); if (x < 0) x = double.NaN; Own(b, o => put(o, x)); }, Text = b => { double x = own(OwnOf(b)); if (double.IsNaN(x)) x = found(b); return double.IsNaN(x) ? "" : x.ToString("0.###", CultureInfo.InvariantCulture); } };
+        }
+        private static bool IsJoist(SpanInfo b) { return b.Field.Role == FloorRole.Joist; }
 
         private void BuildVibrationTab()
         {
-            TabPage page = Page("4  Vibration");
-            vibGrid.SelectedObject = st.Vibration;
-            vibGrid.PropertyValueChanged += (s, e) => { vibGrid.Refresh(); UpdateVibHelp(); FillVibMembers(); };
-            StyleGrid(vibMemberGrid);
-            vibMemberGrid.AllowUserToAddRows = false;
-            vibMemberGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            vibMemberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Line", HeaderText = "Line", ReadOnly = true, FillWeight = 40 });
-            vibMemberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Member", HeaderText = "Member", ReadOnly = true, FillWeight = 150 });
-            string[] heads = { "Floor width b [m]", "Joist spacing s [m]", "(EI)_T transverse [Nm²/m]", "Extra (EI)_L deck [Nm²/m]", "Permanent g [kN/m²]", "Imposed q [kN/m²]", "Mass m [kg/m²]" };
-            for (int i = 0; i < VibCols.Length; i++)
-                vibMemberGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = VibCols[i], HeaderText = heads[i], FillWeight = 62 });
-            vibMemberGrid.CellValueChanged += (s, e) =>
-            {
-                if (filling || e.RowIndex < 0 || e.ColumnIndex < 2) return;
-                DataGridViewCell cell = vibMemberGrid.Rows[e.RowIndex].Cells[e.ColumnIndex];
-                cell.Tag = string.IsNullOrWhiteSpace(Convert.ToString(cell.Value)) ? null : "own";
-                CommitVibMembers();
-                BeginInvoke((Action)FillVibMembers);   // refresh after the edit has finished
-            };
-            vibMemberGrid.DataError += (s, e) => { e.ThrowException = false; };
-            FlowLayoutPanel vbar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true }; vbar.Controls.Add(BoardsButton());
-            vbar.Controls.Add(SmallButton("Copy first selected row to the others", (s, e) => CopyVibRow()));
-            vbar.Controls.Add(SmallButton("Back to defaults", (s, e) =>
-            {
-                foreach (DataGridViewRow r in vibMemberGrid.SelectedCells.Cast<DataGridViewCell>().Select(x => x.OwningRow).Distinct())
-                    st.VibOverrides.Remove(Convert.ToInt32(r.Cells["Line"].Value));
-                FillVibMembers();
-            }));
-            vbar.Controls.Add(new Label { Text = "Without g, q or m of its own, a member gets its mass from the load cases and their shares in 2 Loads.", AutoSize = true, Margin = new Padding(10, 9, 0, 0), ForeColor = Kit.Ink2 });
-            Panel members = Part("What floor does each member carry?", "Grey values are the defaults from below. Type to give a member its own value, Delete to go back. Select several cells to set them together.", vibMemberGrid, vbar);
-            tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedIndex == 3) FillVibMembers(); };
+            TabPage page = Page("4  Vibration"); VibrationSettings v = st.Vibration;
+            vibTable = new LiveTable<SpanInfo>(
+                new LiveColumn<SpanInfo> { Name = "Beam", Header = "Beam", Weight = 78, Text = b => b.Label }, new LiveColumn<SpanInfo> { Name = "L", Header = "l [m]", Weight = 36, Text = b => F(b.Length, 2) },
+                new LiveColumn<SpanInfo> { Name = "Role", Header = "Floor type", Weight = 74, Choices = RoleNames, Own = b => OwnOf(b).Role != FloorRole.Auto, Text = b => DescriptionEnumConverter.Text(OwnOf(b).Role), Put = (b, t) => { int i = Array.IndexOf(RoleNames, t); if (i >= 0) Own(b, o => { o.Role = (FloorRole)i; if (o.Role != FloorRole.Joist && o.Role != FloorRole.Auto) o.Spacing = double.NaN; }); } },
+                new LiveColumn<SpanInfo> { Name = "As", Header = "Checked as", Weight = 124, Text = b => (IsJoist(b) ? "joist" : b.Field.Role == FloorRole.Beam ? "beam" : "not checked") + ": " + b.Field.Why },
+                Number("b", "Floor width b [m]", "From the middle of the beam to the closest parallel beam; on both sides: the average. Grey: found in the model. Type to change it, Delete to go back.", o => o.Width, (o, x) => o.Width = x, b => b.Field.Role == FloorRole.None ? double.NaN : b.Field.Width),
+                Number("s", "Joist spacing s [m]", "Only for joists.", o => o.Spacing, (o, x) => o.Spacing = x, b => IsJoist(b) ? b.Field.Spacing : double.NaN),
+                Number("eiT", "(EI)_T across [Nm²/m]", "Stiffness of the floor across the joists: the board of the model, or the usual value.", o => o.EiT, (o, x) => o.EiT = x, b => IsJoist(b) ? b.Field.Across : double.NaN),
+                Number("eiDeckL", "Extra (EI)_L [Nm²/m]", "Stiffness of the deck along the joists.", o => o.EiDeckL, (o, x) => o.EiDeckL = x, b => st.Vibration.InUse().EiDeckLongitudinal),
+                Number("g", "Permanent g [kN/m²]", "", o => o.PermanentLoad, (o, x) => o.PermanentLoad = x, b => st.Vibration.PermanentLoad), Number("q", "Imposed q [kN/m²]", "", o => o.ImposedLoad, (o, x) => o.ImposedLoad = x, b => st.Vibration.ImposedLoad),
+                Number("m", "Mass m [kg/m²]", "Grey: from the loads of the model, after a check.", o => o.Mass, (o, x) => o.Mass = x, b => { SpanResult r = LastOf(b); return r == null ? double.NaN : r.Vib25In != null ? Math.Round(r.Vib25In.Mass, 1) : r.Vib04In != null ? Math.Round(r.Vib04In.Mass, 1) : double.NaN; }),
+                new LiveColumn<SpanInfo> { Name = "Last", Header = "Last check", Weight = 64, Text = b => { SpanResult r = LastOf(b); return r == null || double.IsNaN(r.VibUc) ? "" : F(r.Vib25 != null ? r.Vib25.F1 : r.Vib04.F1, 1) + " Hz, " + F(r.VibUc, 2); }, Back = b => { SpanResult r = LastOf(b); return r == null || double.IsNaN(r.VibUc) ? (Color?)null : Tint(SlsColours.Of(r.VibUc)); } });
+            vibTable.Edited += Refind; vibTable.Chose += () => ShowFloor(true); floorView.Picked += id => Pick(id, floorView, vibTable, rows => ShowFloor(true));
 
-            page.Controls.Add(Split(Orientation.Horizontal, members,
-                Split(Orientation.Vertical, Part("Method, frequency and damping", null, vibGrid), Part("The formulas", null, vibHelp), 0.5), 0.46));
-            tabs.TabPages.Add(page);
-            UpdateVibHelp();
+            vibGrid.PropertyValueChanged += (s, e) => { ShowVibSettings(); Refind(); };
+            FlowLayoutPanel set = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true }; Func<string, Label> lab = t => new Label { Text = t, AutoSize = true, Margin = new Padding(Kit.S(6), Kit.S(9), Kit.S(4), 0) };
+            roleBox.Items.AddRange(RoleNames); roleBox.SelectedIndex = 0; roleBox.Margin = spacingBox.Margin = widthBox.Margin = new Padding(0, Kit.S(5), Kit.S(4), 0); spacingBox.Items.AddRange(new object[] { "", "0.3", "0.4", "0.45", "0.6" }); spacingLabel = lab("spacing [m]"); Label chosen = lab("Chosen beams are");
+            roleBox.SelectedIndexChanged += (s, e) => spacingBox.Visible = spacingLabel.Visible = roleBox.SelectedIndex == (int)FloorRole.Joist; spacingBox.Visible = spacingLabel.Visible = false;
+            set.Controls.AddRange(new Control[] { chosen, roleBox, spacingLabel, spacingBox, lab("floor width [m]"), widthBox, SmallButton("Set", (s, e) => SetChosen()), SmallButton("Back to automatic", (s, e) => { foreach (SpanInfo b in vibTable.Chosen) foreach (int l in b.Lines) st.VibOverrides.Remove(l); Refind(); }) });
+            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true }; AxisButtons(bar, () => vibTable, floorView, rows => ShowFloor(true)); bar.Controls.Add(BoardsButton());
+            Panel members = Part("Joist or beam, and how much floor?", "Found in the model and shown in grey. Choose beams here or in the 3D view to change them.", vibTable, bar);
+            Panel picture = new Panel { Dock = DockStyle.Fill, BackColor = Kit.Paper }; picture.Controls.Add(floorView); picture.Controls.Add(set);
+            KitTabs lower = new KitTabs(); TabPage a = new TabPage("Settings"), c = new TabPage("The formulas"); a.Controls.Add(vibGrid); c.Controls.Add(vibHelp); lower.TabPages.Add(a); lower.TabPages.Add(c);
+            page.Controls.Add(Split(Orientation.Vertical, Split(Orientation.Horizontal, members, lower, 0.56), picture, 0.55)); page.Controls.Add(limitsLabel); tabs.TabPages.Add(page); ShowVibSettings();
+        }
+
+        /// <summary>Only the settings and columns that count with the present choices.</summary>
+        private void ShowVibSettings()
+        {
+            VibrationSettings v = st.Vibration; vibGrid.SelectedObject = new ShownSettings(v, v.Shows); limitsLabel.Text = v.Method == VibrationMethod.Off ? "The vibration is not checked." : v.Limits(); bool typed = v.MassFrom == MassSource.Typed;
+            vibTable.ShowColumn("g", typed || st.VibOverrides.Values.Any(o => !double.IsNaN(o.PermanentLoad))); vibTable.ShowColumn("q", typed && v.Method == VibrationMethod.En1995_2025 || st.VibOverrides.Values.Any(o => !double.IsNaN(o.ImposedLoad)));
+            vibTable.ShowColumn("eiDeckL", v.FieldFrom == FieldSource.Typed || st.VibOverrides.Values.Any(o => !double.IsNaN(o.EiDeckL))); bool joists = beams.Any(b => b.Group == "Floor" && IsJoist(b)); vibTable.ShowColumn("s", joists); vibTable.ShowColumn("eiT", joists); UpdateVibHelp();
+        }
+        private void SetChosen()
+        {
+            List<SpanInfo> rows = vibTable.Chosen; if (rows.Count == 0) { SetStatus("Choose beams in the table or in the 3D view first. Ctrl + click takes more than one."); return; } FloorRole role = (FloorRole)roleBox.SelectedIndex; double s = ParseD(spacingBox.Text, double.NaN), w = ParseD(widthBox.Text, double.NaN);
+            if (spacingBox.Visible && spacingBox.Text.Trim().Length > 0 && !(s > 0) || widthBox.Text.Trim().Length > 0 && !(w > 0)) { SetStatus("Type the spacing and the width in m, for example 0.6."); return; }
+            foreach (SpanInfo b in rows) Own(b, o => { o.Role = role; o.Spacing = role == FloorRole.Joist && s > 0 ? s : double.NaN; if (w > 0) o.Width = w; }); Refind(); SetStatus(Kit.Count(rows.Count, "beam", "beams") + ": " + RoleNames[(int)role].ToLowerInvariant() + ".");
+        }
+        /// <summary>Role, width and spacing again after a change; the beams themselves stay.</summary>
+        private void Refind() { try { backend.FindFields(beams, st); } catch (Exception ex) { SetStatus("The floor widths could not be found: " + ex.Message); } ShowVibSettings(); vibTable.Invalidate(); ShowFloor(true); }
+        private void FillVib(HashSet<int> keep) { List<SpanInfo> floor = beams.Where(b => b.Group == "Floor").ToList(); vibTable.Set(floor); vibTable.Choose(floor.Where(b => b.Lines.Any(keep.Contains))); ShowVibSettings(); ShowFloor(floorShown); floorShown = floor.Count > 0; }
+        private bool floorShown;
+
+        /// <summary>Joists, beams and what is no floor, each in its colour; the chosen ones with the strip of floor they carry.</summary>
+        private void ShowFloor(bool keepView)
+        {
+            Scene3 s = new Scene3(); List<SpanInfo> chosen = vibTable.Chosen; HashSet<SpanInfo> strips = new HashSet<SpanInfo>(chosen.Take(40)); FloorRole[] order = { FloorRole.Joist, FloorRole.Beam, FloorRole.None }; System.Windows.Media.Color[] colour = { Scene3.Blue, Scene3.Green, Scene3.Quiet }; string[] name = { "joist", "beam without joists", "not checked" }; int[] n = new int[3];
+            foreach (SpanInfo b in beams)
+            {
+                if (b.Group != "Floor") continue; int k = Math.Max(0, Array.IndexOf(order, b.Field.Role)); n[k]++; Bar3 x = BarOf(b); x.Colour = colour[k]; FloorField f = b.Field; x.Tip += "\n" + name[k] + (f.Role == FloorRole.None ? ": " + f.Why : ", floor width " + (double.IsNaN(f.Width) ? "?" : F(f.Width, 2) + " m") + (IsJoist(b) ? ", spacing " + F(f.Spacing, 2) + " m" : "")); s.Bars.Add(x);
+                if (!strips.Contains(b) || f.Role == FloorRole.None || !(f.Each > 0)) continue;
+                Vec t = (b.End - b.Start).Unit, side = new Vec(-t.Y, t.X, 0).Unit, up = new Vec(0, 0, x.Depth / 2 + 0.01); bool found = Math.Abs(f.Each - f.Strip) < 1e-6; double l = !found ? f.Each / 2 : double.IsNaN(f.Right) ? f.Left : double.IsNaN(f.Left) ? 0 : f.Left / 2, r = !found ? f.Each / 2 : double.IsNaN(f.Left) ? f.Right : double.IsNaN(f.Right) ? 0 : f.Right / 2;
+                Plate3 p = new Plate3 { Id = -5000 - b.Index, Colour = Scene3.Orange, Alpha = 90 }; foreach (Vec q in new[] { b.Start + l * side, b.End + l * side, b.End + (-r) * side, b.Start + (-r) * side }) p.Outline.Add(P(q + up)); s.Plates.Add(p);
+                if (strips.Count <= 8) s.Marks.Add(new Mark3 { At = P(b.PointAt(b.Length / 2) + up), Sign = Sign3.Dot, Colour = Scene3.Orange, Label = (IsJoist(b) ? "s = " : "b = ") + F(f.Each, 2) + " m" });
+            }
+            for (int k = 0; k < 3; k++) if (n[k] > 0) s.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(colour[k], n[k] + " " + name[k])); if (s.Plates.Count > 0) s.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Scene3.Orange, "chosen, with its floor"));
+            floorView.Show(s, keepView); floorView.Mark(chosen.Select(b => b.Index));
         }
 
         private void UpdateVibHelp()
@@ -722,255 +679,63 @@ namespace AxisVM_plugin.UI
         // 5 Results
         // ------------------------------------------------------------------
 
+        /// <summary>One line of the result table, worked out once for the chosen combination.</summary>
+        private sealed class Line { public SpanResult R; public RowResult Gov; public double Uc = double.NaN, Shown = double.NaN, F1 = double.NaN, Thick; public string Status = ""; /* the worse beam in the same place, drawn instead */ public Line Behind; }
+        /// <summary>Chooses the beam of a line in the results, as a click does.</summary>
+        internal bool Pick(int line) { Line l = lines.FirstOrDefault(x => x.R.Span.Lines.Contains(line)); if (l == null) return false; resultTable.Choose(new[] { l }); return resultTable.Chosen.Contains(l); }
+        private List<Line> lines = new List<Line>(); private LiveTable<Line> resultTable; private readonly SlsVibrationView vibPicture = new SlsVibrationView { Dock = DockStyle.Fill }; private readonly CalcView calc = new CalcView { Dock = DockStyle.Fill }; private readonly KitTabs spanTabs = new KitTabs();
+        private readonly Picker vibBy = new Picker { Width = Kit.S(140), Visible = false }; private readonly CheckBox inAxis = new CheckBox { Text = "Show in AxisVM", AutoSize = true, Checked = true, Font = Kit.Strong, Margin = new Padding(Kit.S(4), Kit.S(9), Kit.S(10), 0) }, onlyOver = new CheckBox { Text = "Only over 1.0", AutoSize = true, Margin = new Padding(Kit.S(4), Kit.S(9), Kit.S(10), 0) };
+        /// <summary>More beams than this are coloured in AxisVM only when asked: AxisVM takes milliseconds for every piece.</summary>
+        private const int ManySpans = 300;
+        private bool drawn;      // the layer holds what the window shows now
+
         private void BuildResultsTab()
         {
-            TabPage page = Page("5  Results");
-            FlowLayoutPanel top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-            top.Controls.Add(comboBox); comboBox.Margin = new Padding(0, Kit.S(4), Kit.S(8), 0);
-            foreach (Segment r in new[] { radUc, radDefl, radVib })
-            {
-                r.Size = new Size(Kit.S(104), Kit.S(32)); r.Margin = new Padding(0, Kit.S(4), Kit.S(6), 0);
-                r.CheckedChanged += (s, e) => { if (((Segment)s).Checked) RefreshResults(); };
-                top.Controls.Add(r);
-            }
-            overlayButton = SmallButton("Colour AxisVM", (s, e) => ToggleOverlay());
-            top.Controls.Add(overlayButton);
+            TabPage page = Page("5  Results"); FlowLayoutPanel top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true }; top.Controls.Add(comboBox); comboBox.Margin = vibBy.Margin = new Padding(0, Kit.S(4), Kit.S(8), 0);
+            foreach (Segment r in new[] { radUc, radDefl, radVib }) { r.Size = new Size(Kit.S(104), Kit.S(32)); r.Margin = new Padding(0, Kit.S(4), Kit.S(6), 0); r.CheckedChanged += (s, e) => { if (!((Segment)s).Checked) return; vibBy.Visible = radVib.Checked; spanTabs.SelectedIndex = radVib.Checked ? 1 : spanTabs.SelectedIndex == 1 ? 0 : spanTabs.SelectedIndex; RefreshResults(); }; top.Controls.Add(r); }
+            vibBy.Items.AddRange(new object[] { "By utilisation", "By frequency f1", "By level reached" }); vibBy.SelectedIndex = 0; vibBy.SelectedIndexChanged += (s, e) => { if (run != null) ShowSpans(); }; top.Controls.Add(vibBy);
+            inAxis.CheckedChanged += (s, e) => { if (!filling) Colour(inAxis.Checked); }; top.Controls.Add(inAxis); onlyOver.CheckedChanged += (s, e) => resultTable.Only(onlyOver.Checked ? l => !(l.Uc <= 1) : (Func<Line, bool>)null); top.Controls.Add(onlyOver);
             top.Controls.Add(SmallButton("Select in AxisVM", (s, e) => SelectCurrent()));
-            top.Controls.Add(SmallButton("Report...", (s, e) => ExportReport()));
-            top.Controls.Add(SmallButton("Export CSV", (s, e) => ExportCsv()));
-            top.Controls.Add(SmallButton("Copy table", (s, e) => CopyTable()));
-            FlowLayoutPanel look = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Visible = false };
-            top.Controls.Add(SmallButton("Display", (s, e) => look.Visible = !look.Visible));
-            Picker scaleBox = new Picker { Width = Kit.S(150) };
-            foreach (ColourScale cs in Enum.GetValues(typeof(ColourScale))) scaleBox.Items.Add(DescriptionEnumConverter.Text(cs));
-            scaleBox.SelectedIndex = (int)st.Display.Scale;
-            NumericUpDown lineBox = new NumericUpDown { Minimum = 1, Maximum = 20, DecimalPlaces = 0, Width = 52, Value = (decimal)Math.Max(1, Math.Min(20, st.Display.LineWidth)) };
-            NumericUpDown textBox = new NumericUpDown { Minimum = 5, Maximum = 30, DecimalPlaces = 0, Width = 52, Value = (decimal)Math.Max(5, Math.Min(30, st.Display.LabelSize)) };
-            NumericUpDown maxBox = new NumericUpDown { Minimum = 1.0M, Maximum = 5.0M, DecimalPlaces = 1, Increment = 0.1M, Width = 58, Value = (decimal)Math.Max(1, Math.Min(5, st.Display.LegendMax)) };
-            CheckBox labelsBox = new CheckBox { Text = "Values on the members", Checked = st.Display.Labels, AutoSize = true, Margin = new Padding(10, 8, 0, 0) };
-            EventHandler apply = (s, e) =>
-            {
-                st.Display.Scale = (ColourScale)scaleBox.SelectedIndex;
-                st.Display.LineWidth = (double)lineBox.Value;
-                st.Display.LabelSize = (double)textBox.Value;
-                st.Display.LegendMax = (double)maxBox.Value;
-                st.Display.Labels = labelsBox.Checked;
-                ApplyDisplay();
-            };
-            scaleBox.SelectedIndexChanged += apply; lineBox.ValueChanged += apply; textBox.ValueChanged += apply; maxBox.ValueChanged += apply;
-            labelsBox.CheckedChanged += apply;
-            Func<string, Label> lab = t => new Label { Text = t, AutoSize = true, Margin = new Padding(Kit.S(10), Kit.S(8), Kit.S(4), 0) };
-            look.Controls.AddRange(new Control[] { lab("Colours"), scaleBox, lab("Up to"), maxBox, labelsBox, lab("In AxisVM: line width"), lineBox, lab("text size"), textBox, autoOverlay });
-            TimberSlsBackend.Scale = st.Display.Scale;
+            top.Controls.Add(SmallButton("Take selection from AxisVM", (s, e) => { if (run == null) return; HashSet<int> on = TakeFromAxis(); List<Line> c = lines.Where(l => l.R.Span.Lines.Any(on.Contains)).ToList(); resultTable.Choose(c); ShowSelected(); SetStatus(c.Count == 0 ? "None of the checked beams is selected in AxisVM." : Kit.Count(c.Count, "beam", "beams") + " chosen, as selected in AxisVM."); }));
+            top.Controls.Add(SmallButton("Zoom to chosen", (s, e) => view.ZoomTo(new HashSet<int>(resultTable.Chosen.Select(l => l.R.Span.Index))))); top.Controls.Add(SmallButton("Report...", (s, e) => ExportReport())); top.Controls.Add(SmallButton("Export CSV", (s, e) => ExportCsv())); top.Controls.Add(SmallButton("Copy table", (s, e) => CopyTable()));
+            FlowLayoutPanel look = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Visible = false }; top.Controls.Add(SmallButton("Display", (s, e) => look.Visible = !look.Visible));
+            Picker scaleBox = new Picker { Width = Kit.S(150) }; foreach (ColourScale cs in Enum.GetValues(typeof(ColourScale))) scaleBox.Items.Add(DescriptionEnumConverter.Text(cs)); scaleBox.SelectedIndex = (int)st.Display.Scale;
+            NumericUpDown lineBox = new NumericUpDown { Minimum = 1, Maximum = 20, DecimalPlaces = 0, Width = 52, Value = (decimal)Math.Max(1, Math.Min(20, st.Display.LineWidth)) }, textBox = new NumericUpDown { Minimum = 5, Maximum = 30, DecimalPlaces = 0, Width = 52, Value = (decimal)Math.Max(5, Math.Min(30, st.Display.LabelSize)) };
+            CheckBox labelsBox = new CheckBox { Text = "Values on the members", Checked = st.Display.Labels, AutoSize = true, Margin = new Padding(10, 8, 0, 0) }; EventHandler apply = (s, e) => { st.Display.Scale = (ColourScale)scaleBox.SelectedIndex; st.Display.LineWidth = (double)lineBox.Value; st.Display.LabelSize = (double)textBox.Value; st.Display.Labels = labelsBox.Checked; TimberSlsBackend.Scale = st.Display.Scale; RefreshResults(); };
+            scaleBox.SelectedIndexChanged += apply; lineBox.ValueChanged += apply; textBox.ValueChanged += apply; labelsBox.CheckedChanged += apply; Func<string, Label> lab = t => new Label { Text = t, AutoSize = true, Margin = new Padding(Kit.S(10), Kit.S(8), Kit.S(4), 0) };
+            look.Controls.AddRange(new Control[] { lab("Colours"), scaleBox, labelsBox, lab("In AxisVM: line width"), lineBox, lab("text size"), textBox }); TimberSlsBackend.Scale = st.Display.Scale; comboBox.SelectedIndexChanged += (s, e) => RefreshResults();
 
-            comboBox.SelectedIndexChanged += (s, e) => RefreshResults();
-
-            StyleGrid(resultGrid);
-            resultGrid.AllowUserToAddRows = false;
-            resultGrid.ReadOnly = true;
-            resultGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            resultGrid.MultiSelect = false;
-            resultGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.AllCells;
-            foreach (string c in new[] { "Group", "Span", "l [m]", "Checked as", "Section", "kdef", "Governing check", "Combination", "w [mm]", "Limit [mm]", "UC defl.", "f1 [Hz]", "UC vib.", "Vibration", "UC", "Status" })
-                resultGrid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = c, Name = c, SortMode = DataGridViewColumnSortMode.Automatic });
-            resultGrid.SelectionChanged += (s, e) => ShowSelected();
-            resultGrid.SortCompare += (s, e) =>
-            {
-                double a, b;
-                if (double.TryParse(Convert.ToString(e.CellValue1), NumberStyles.Float, CultureInfo.InvariantCulture, out a) &&
-                    double.TryParse(Convert.ToString(e.CellValue2), NumberStyles.Float, CultureInfo.InvariantCulture, out b))
-                { e.SortResult = a.CompareTo(b); e.Handled = true; }
-            };
-            view.Picked += SelectSpan;
-
-            Panel table = new Panel { Dock = DockStyle.Fill, BackColor = Kit.Paper };
-            table.Controls.Add(resultGrid);
-            table.Controls.Add(notes);
-
-            KitTabs span = new KitTabs();
-            TabPage dPage = new TabPage("Selected span");
-            dPage.Controls.Add(diagram);
-            TabPage tPage = new TabPage("All values");
-            tPage.Controls.Add(details);
-            span.TabPages.Add(dPage);
-            span.TabPages.Add(tPage);
-
-            page.Controls.Add(Split(Orientation.Horizontal, Split(Orientation.Vertical, view, span, 0.56), table, 0.62));
-            page.Controls.Add(look);
-            page.Controls.Add(top);
-            tabs.TabPages.Add(page);
-        }
-
-        /// <summary>Redraws the window (and the AxisVM colours, when shown) with the display settings.</summary>
-        private void ApplyDisplay()
-        {
-            TimberSlsBackend.Scale = st.Display.Scale;
-            if (run == null) return;
-            RefreshResults();
-            if (overlayShown) ShowOverlay(false);
-        }
-
-        /// <summary>The default (Vibration tab) value of a member column; mass from that member's g and q.</summary>
-        private double VibDefault(string col, double g, double q, bool own)
-        {
-            VibrationSettings v = st.Vibration;
-            switch (col)
-            {
-                case "b": return v.Width;
-                case "s": return v.Spacing;
-                case "eiT": return v.EiTransverse;
-                case "eiDeckL": return v.EiDeckLongitudinal;
-                case "g": return v.MassFrom == MassSource.LoadCases ? double.NaN : v.PermanentLoad;
-                case "q": return v.MassFrom == MassSource.LoadCases ? double.NaN : v.ImposedLoad;
-                default:
-                    if (!(v.MassOverride > 0) && v.MassFrom == MassSource.LoadCases && !own) return double.NaN;
-                    return v.MassOverride > 0 ? v.MassOverride : (g + (v.Method == VibrationMethod.En1995_2025 ? 0.1 * q : 0)) * 1000.0 / 9.81;
-            }
-        }
-
-        private static double OwnValue(VibOverride o, string col)
-        {
-            switch (col)
-            {
-                case "b": return o.Width;
-                case "s": return o.Spacing;
-                case "eiT": return o.EiT;
-                case "eiDeckL": return o.EiDeckL;
-                case "g": return o.PermanentLoad;
-                case "q": return o.ImposedLoad;
-                default: return o.Mass;
-            }
-        }
-
-        /// <summary>
-        /// One row per Floor line showing the values that member actually uses: its own values in black, the
-        /// defaults in grey italic.
-        /// </summary>
-        private void FillVibMembers()
-        {
-            filling = true;
-            int first = vibMemberGrid.FirstDisplayedScrollingRowIndex;
-            vibMemberGrid.Rows.Clear();
-            Func<double, string> fmt = x => double.IsNaN(x) ? "" : x.ToString("0.###", CultureInfo.InvariantCulture);
-            using (Font italic = new Font(vibMemberGrid.Font, FontStyle.Italic))
-            using (Font bold = new Font(vibMemberGrid.Font, FontStyle.Bold))
-            {
-                foreach (int id in st.FloorLines)
-                {
-                    VibOverride o;
-                    st.VibOverrides.TryGetValue(id, out o);
-                    if (o == null) o = new VibOverride { Line = id };
-                    int i = vibMemberGrid.Rows.Add(id, backend.Describe(id).Replace("Line " + id + "   ", ""));
-                    DataGridViewRow row = vibMemberGrid.Rows[i];
-                    double g = VibOverride.Or(o.PermanentLoad, st.Vibration.PermanentLoad), q = VibOverride.Or(o.ImposedLoad, st.Vibration.ImposedLoad);
-                    foreach (string col in VibCols)
-                    {
-                        double own = OwnValue(o, col);
-                        DataGridViewCell cell = row.Cells[col];
-                        if (!double.IsNaN(own))
-                        {
-                            cell.Value = fmt(own);
-                            cell.Tag = "own";
-                            cell.Style.ForeColor = Kit.Ink;
-                            cell.Style.Font = bold;
-                        }
-                        else
-                        {
-                            cell.Value = fmt(VibDefault(col, g, q, !double.IsNaN(o.PermanentLoad) || !double.IsNaN(o.ImposedLoad)));
-                            cell.Tag = null;
-                            cell.Style.ForeColor = Kit.Edge;
-                            cell.Style.Font = italic;
-                        }
-                    }
-                }
-                // DataGridView keeps references to the fonts it renders: give each cell its own copy
-                foreach (DataGridViewRow r in vibMemberGrid.Rows)
-                    foreach (string col in VibCols) r.Cells[col].Style.Font = new Font(r.Cells[col].Style.Font, r.Cells[col].Style.Font.Style);
-            }
-            if (first > 0 && first < vibMemberGrid.Rows.Count) KitGrid.Reveal(vibMemberGrid.Rows[first]);
-            filling = false;
-        }
-
-        /// <summary>The table becomes the per-member overrides: only cells marked as the member's own value.</summary>
-        private void CommitVibMembers()
-        {
-            foreach (DataGridViewRow r in vibMemberGrid.Rows)
-            {
-                int id = Convert.ToInt32(r.Cells["Line"].Value);
-                Func<string, double> d = col =>
-                {
-                    DataGridViewCell cell = r.Cells[col];
-                    string s = Convert.ToString(cell.Value);
-                    return (string)cell.Tag == "own" && !string.IsNullOrWhiteSpace(s) ? ParseD(s, double.NaN) : double.NaN;
-                };
-                VibOverride o = new VibOverride
-                {
-                    Line = id, Width = d("b"), Spacing = d("s"), EiT = d("eiT"), EiDeckL = d("eiDeckL"), PermanentLoad = d("g"), ImposedLoad = d("q"), Mass = d("m")
-                };
-                if (o.IsEmpty) st.VibOverrides.Remove(id); else st.VibOverrides[id] = o;
-            }
-        }
-
-        private void CopyVibRow()
-        {
-            List<DataGridViewRow> rows = vibMemberGrid.SelectedCells.Cast<DataGridViewCell>().Select(x => x.OwningRow).Distinct().OrderBy(x => x.Index).ToList();
-            if (rows.Count < 2) { SetStatus("Select two or more rows: the first one is copied to the others."); return; }
-            foreach (DataGridViewRow r in rows.Skip(1))
-                foreach (string col in VibCols) { r.Cells[col].Value = rows[0].Cells[col].Value; r.Cells[col].Tag = rows[0].Cells[col].Tag; }
-            CommitVibMembers();
-            FillVibMembers();
+            Func<double, string> use = x => double.IsNaN(x) ? "" : double.IsInfinity(x) || x > 99 ? "> 99" : F(x, 2); Func<double, Color?> tint = x => double.IsNaN(x) ? (Color?)null : Tint(SlsColours.Of(x));
+            resultTable = new LiveTable<Line>(
+                new LiveColumn<Line> { Name = "Group", Header = "Group", Weight = 38, Text = l => l.R.Span.Group }, new LiveColumn<Line> { Name = "Beam", Header = "Beam", Weight = 84, Text = l => l.R.Span.Label }, new LiveColumn<Line> { Name = "l", Header = "l [m]", Weight = 38, Text = l => F(l.R.Span.Length, 2) },
+                new LiveColumn<Line> { Name = "Checked as", Header = "Checked as", Weight = 72, Text = l => l.R.Error != null ? "" : (l.R.Span.Cantilever ? l.R.Span.RootAtEnd ? "cantilever ←" : "cantilever →" : "span") + (l.R.Type == SpanType.Auto ? " (auto)" : "") }, new LiveColumn<Line> { Name = "Section", Header = "Section", Weight = 100, Text = l => l.R.Span.Material + " " + l.R.Span.Section },
+                new LiveColumn<Line> { Name = "Governing check", Header = "Governing check", Weight = 120, Text = l => l.Gov == null ? l.R.Error ?? "-" : l.Gov.Row.Describe() }, new LiveColumn<Line> { Name = "Combination", Header = "Combination", Weight = 100, Text = l => l.Gov == null ? "" : l.Gov.Combination },
+                new LiveColumn<Line> { Name = "w [mm]", Header = "w [mm]", Weight = 42, Text = l => l.Gov == null ? "" : F(l.Gov.W, 1) }, new LiveColumn<Line> { Name = "Limit [mm]", Header = "Limit [mm]", Weight = 42, Text = l => l.Gov == null ? "" : F(l.Gov.Limit, 1) }, new LiveColumn<Line> { Name = "UC defl.", Header = "Use deflection", Weight = 52, Text = l => l.Gov == null ? "" : use(l.Gov.Uc), Back = l => l.Gov == null ? null : tint(l.Gov.Uc) },
+                new LiveColumn<Line> { Name = "f1 [Hz]", Header = "f1 [Hz]", Weight = 40, Text = l => double.IsNaN(l.F1) ? "" : F(l.F1, 1) }, new LiveColumn<Line> { Name = "UC vib.", Header = "Use vibration", Weight = 48, Text = l => use(l.R.VibUc), Back = l => tint(l.R.VibUc) }, new LiveColumn<Line> { Name = "Vibration", Header = "Vibration", Weight = 84, Text = l => l.R.VibNote ?? "" },
+                new LiveColumn<Line> { Name = "UC", Header = "Use", Weight = 38, Text = l => use(l.Uc), Back = l => tint(l.Uc) }, new LiveColumn<Line> { Name = "Status", Header = "Status", Weight = 48, Text = l => l.Status, Back = l => l.Status == "Fails" || l.Status == "Error" ? Color.FromArgb(0xF9, 0xDD, 0xDA) : (Color?)null });
+            resultTable.Chose += ShowSelected; view.Picked += index => { Line l = lines.FirstOrDefault(x => x.R.Span.Index == index); if (l == null) return; List<Line> c = view.Adding ? resultTable.Chosen : new List<Line>(); if (!c.Remove(l)) c.Add(l); resultTable.Choose(c); ShowSelected(); };
+            Panel table = new Panel { Dock = DockStyle.Fill, BackColor = Kit.Paper }; table.Controls.Add(resultTable); table.Controls.Add(notes);
+            foreach (KeyValuePair<string, Control> t in new Dictionary<string, Control> { { "Deflection", diagram }, { "Vibration", vibPicture }, { "Calculation", calc }, { "All values", details } }) { TabPage one = new TabPage(t.Key); one.Controls.Add(t.Value); spanTabs.TabPages.Add(one); } spanTabs.SelectedIndexChanged += (s, e) => ShowSelected();
+            page.Controls.Add(Split(Orientation.Horizontal, Split(Orientation.Vertical, view, spanTabs, 0.54), table, 0.62)); page.Controls.Add(look); page.Controls.Add(top); tabs.TabPages.Add(page); ShowSelected();
         }
 
         // ------------------------------------------------------------------
         // Run
         // ------------------------------------------------------------------
 
-        private void Commit()
-        {
-            if (vibMemberGrid.Rows.Count > 0) CommitVibMembers();
-            CommitRows();
-            CommitCases();
-            CommitCombos();
-        }
+        private void Commit() { memberTable.EndEdit(); vibTable.EndEdit(); CommitRows(); CommitCases(); CommitCombos(); }
 
         private void RunCheck()
         {
-            Commit();
-            backend.SaveSettings(st);
-            if (st.FloorLines.Count + st.RoofLines.Count == 0)
-            {
-                SetStatus("Add floor or roof members first.");
-                tabs.SelectedIndex = 0;
-                return;
-            }
-            Cursor = Cursors.WaitCursor;
-            try
-            {
-                run = backend.Run(st, modelCases);
-            }
-            catch (Exception ex)
-            {
-                Say("The check failed", ex.Message, Tone.Bad);
-                return;
-            }
-            finally { Cursor = Cursors.Default; }
-
-            filling = true;
-            comboBox.Items.Clear();
-            comboBox.Items.Add("Governing of " + Kit.Count(run.Combinations.Count, "combination", "combinations"));
-            foreach (SlsCombination c in run.Combinations) comboBox.Items.Add(c.Name);
-            comboBox.SelectedIndex = 0;
-            filling = false;
-            notes.Text = string.Join("\r\n", run.Notes);
-            notes.Visible = run.Notes.Count > 0;
-            sceneShown = false;
-            tabs.SelectedIndex = 4;
-            RefreshResults();
-            int fails = run.Spans.Count(r => r.Status != "OK");
-            double max = run.Spans.Where(r => !double.IsNaN(r.Uc)).Select(r => r.Uc).DefaultIfEmpty(0).Max();
-            SetStatus(Kit.Count(run.Spans.Count, "span", "spans") + " checked. " + (fails == 0 ? "All pass" : fails + " to look at") + ", largest utilisation " + F(max, 2) + ".");
-            if (autoOverlay.Checked) ShowOverlay(false);
-            FillMembers();
+            Commit(); backend.SaveSettings(st); if (st.FloorLines.Count + st.RoofLines.Count == 0) { SetStatus("Add floor or roof members first."); tabs.SelectedIndex = 0; return; }
+            Cursor = Cursors.WaitCursor; Ok.Enabled = false; SlsRun now;
+            try { now = backend.Run(st, modelCases); } catch (Exception ex) { Say("The check failed", ex.Message, Tone.Bad); return; } finally { Cursor = Cursors.Default; Ok.Enabled = true; }
+            if (now.Spans.Count == 0) { string why = string.Join("\n", now.Notes); SetStatus(now.Notes.Count > 0 ? now.Notes[now.Notes.Count - 1] : "Nothing was checked."); Say("Nothing was checked", why, Tone.Warn); return; }
+            run = now; byLine = new Dictionary<int, SpanResult>(); foreach (SpanResult r in run.Spans) foreach (int l in r.Span.Lines) byLine[l] = r;
+            filling = true; comboBox.Items.Clear(); comboBox.Items.Add("Governing of " + Kit.Count(run.Combinations.Count, "combination", "combinations")); foreach (SlsCombination c in run.Combinations) comboBox.Items.Add(c.Name); comboBox.SelectedIndex = 0;
+            bool many = run.Spans.Count > ManySpans && inAxis.Checked; if (many) inAxis.Checked = false; filling = false; notes.Text = string.Join("\r\n", run.Notes); notes.Visible = run.Notes.Count > 0; sceneShown = false; tabs.SelectedIndex = 4; if (many) { backend.HideOverlay(); drawn = false; } RefreshResults(); FillMembers();
+            int fails = run.Spans.Count(r => r.Status != "OK"); double max = run.Spans.Where(r => !double.IsNaN(r.Uc)).Select(r => r.Uc).DefaultIfEmpty(0).Max();
+            SetStatus(Kit.Count(run.Spans.Count, "beam", "beams") + " checked. " + (fails == 0 ? "All pass" : fails + " to look at") + ", largest utilisation " + (max > 99 ? "over 99" : F(max, 2)) + "." + (many ? " Tick Show in AxisVM to colour them there; that takes some seconds with so many." : ""));
         }
 
         /// <summary>The selected combination after the group's creep model; null = governing over all.</summary>
@@ -1011,68 +776,32 @@ namespace AxisVM_plugin.UI
             }
         }
 
-        /// <summary>Coloured pieces: the governing row's local utilisation along each span.</summary>
-        private List<TimberSlsBackend.Piece> Pieces(out Dictionary<SpanInfo, double> spanUc)
+        private Dictionary<SpanInfo, double> Uses() { return lines.ToDictionary(l => l.R.Span, l => l.Shown); }
+
+        /// <summary>Coloured pieces for AxisVM: the governing row's local utilisation along each span.</summary>
+        private List<TimberSlsBackend.Piece> Pieces()
         {
             List<TimberSlsBackend.Piece> pieces = new List<TimberSlsBackend.Piece>();
-            spanUc = new Dictionary<SpanInfo, double>();
-            foreach (SpanResult r in run.Spans)
+            SamePlace(); foreach (Line l in lines.Where(l => l.Behind == null).OrderBy(l => l.Shown))
             {
-                RowResult gov;
-                RowsFor(r, out gov);
-                double shown = ShownUc(r, gov);
-                spanUc[r.Span] = shown;
-                SpanInfo s = r.Span;
-                bool local = Shows != 2 && gov != null && r.Error == null && !double.IsInfinity(gov.Limit) && gov.Limit > 0;
-                if (!local)
-                {
-                    pieces.Add(new TimberSlsBackend.Piece { Span = s, X0 = 0, X1 = s.Length, Uc = shown });
-                    continue;
-                }
-                SlsCombination c = ComboFor(r, gov.Combination);
-                if (c == null) { pieces.Add(new TimberSlsBackend.Piece { Span = s, X0 = 0, X1 = s.Length, Uc = shown }); continue; }
-                double[] w = TimberSlsMath.Evaluate(r.Defl, c, gov.Row.Quantity, r.Kdef, r.Settings.PrecamberMm);
-                double vib = Shows == 0 && !double.IsNaN(r.VibUc) ? r.VibUc : 0;
-                double[] x = r.Defl.X;
-                for (int i = 0; i + 1 < x.Length; i++)
-                {
-                    double uc = Math.Max((Math.Abs(w[i]) + Math.Abs(w[i + 1])) / 2 / gov.Limit, vib);
-                    pieces.Add(new TimberSlsBackend.Piece { Span = s, X0 = s.GeoX(x[i]), X1 = s.GeoX(x[i + 1]), Uc = uc });
-                }
+                SpanInfo s = l.R.Span; double[] use = Along(l), x = l.R.Defl == null ? null : l.R.Defl.X; if (use == null) { pieces.Add(new TimberSlsBackend.Piece { Span = s, X0 = 0, X1 = s.Length, Uc = l.Shown }); continue; }
+                for (int i = 0; i + 1 < x.Length; i++) pieces.Add(new TimberSlsBackend.Piece { Span = s, X0 = s.GeoX(x[i]), X1 = s.GeoX(x[i + 1]), Uc = Math.Max(use[i], use[i + 1]) });
             }
             return pieces;
+        }
+        /// <summary>Deflection for its limit at every place, in the view of the deflection only; null: one value for the whole beam, its worst.</summary>
+        private double[] Along(Line l)
+        {
+            if (Shows != 1 || l.Gov == null || l.R.Error != null || double.IsInfinity(l.Gov.Limit) || !(l.Gov.Limit > 0)) return null; SlsCombination c = ComboFor(l.R, l.Gov.Combination); if (c == null) return null;
+            return TimberSlsMath.Evaluate(l.R.Defl, c, l.Gov.Row.Quantity, l.R.Kdef, l.R.Settings.PrecamberMm).Select(w => Math.Abs(w) / l.Gov.Limit).ToArray();
         }
 
         private void RefreshResults()
         {
-            if (filling || run == null) return;
-            int keep = SelectedSpanIndex();
-            resultGrid.Rows.Clear();
-            foreach (SpanResult r in run.Spans)
-            {
-                RowResult gov;
-                RowsFor(r, out gov);
-                SpanInfo s = r.Span;
-                double f1 = r.Vib04 != null ? r.Vib04.F1 : r.Vib25 != null ? r.Vib25.F1 : double.NaN;
-                double uc = r.Error != null ? double.NaN : Math.Max(gov == null ? 0 : gov.Uc, double.IsNaN(r.VibUc) ? 0 : r.VibUc);
-                string statusText = r.Error != null ? "Error" : uc > 1 ? "Fails" : r.Status == "f1 ≤ 8 Hz" ? "f1 ≤ 8 Hz" : "OK";
-                string checkedAs = r.Error != null ? "" : (s.Cantilever ? (s.RootAtEnd ? "cantilever ←" : "cantilever →") : "span") + (r.Type == SpanType.Auto ? " (auto)" : "");
-                int i = resultGrid.Rows.Add(s.Group, s.Label, F(s.Length, 3), checkedAs, s.Material + " " + s.Section,
-                    F(r.Kdef, 2), gov == null ? (r.Error ?? "-") : gov.Row.Describe(), gov == null ? "" : gov.Combination,
-                    gov == null ? "" : F(gov.W, 2), gov == null ? "" : F(gov.Limit, 2), gov == null ? "" : F(gov.Uc, 2),
-                    double.IsNaN(f1) ? "" : F(f1, 2), double.IsNaN(r.VibUc) ? "" : F(r.VibUc, 2), r.VibNote, F(uc, 2), statusText);
-                DataGridViewRow row = resultGrid.Rows[i];
-                row.Tag = r;
-                foreach (string col in new[] { "UC defl.", "UC vib.", "UC" })
-                {
-                    double v;
-                    if (!double.TryParse(Convert.ToString(row.Cells[col].Value), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) continue;
-                    row.Cells[col].Style.BackColor = Tint(SlsColours.Of(v));
-                }
-                row.Cells["Status"].Style.ForeColor = statusText == "OK" ? Color.FromArgb(20, 120, 50) : Color.FromArgb(190, 30, 30);
-            }
-            ShowSpans();
-            SelectSpan(keep >= 0 ? keep : (run.Spans.Count > 0 ? run.Spans.OrderByDescending(r => double.IsNaN(r.Uc) ? -1 : r.Uc).First().Span.Index : -1));
+            if (filling || run == null) return; HashSet<int> keep = new HashSet<int>(resultTable.Chosen.Select(l => l.R.Span.Index)); lines = new List<Line>(run.Spans.Count);
+            foreach (SpanResult r in run.Spans) { RowResult gov; RowsFor(r, out gov); lines.Add(new Line { R = r, Gov = gov, Uc = r.Error != null ? double.NaN : Math.Max(gov == null ? 0 : gov.Uc, double.IsNaN(r.VibUc) ? 0 : r.VibUc), Shown = ShownUc(r, gov), F1 = r.Vib04 != null ? r.Vib04.F1 : r.Vib25 != null ? r.Vib25.F1 : double.NaN, Status = StatusOf(r, gov) }); }
+            resultTable.Set(lines); ShowSpans(); List<Line> c = lines.Where(l => keep.Contains(l.R.Span.Index)).ToList(); if (c.Count == 0 && lines.Count > 0) c.Add(lines.OrderByDescending(l => double.IsNaN(l.Shown) ? -1 : l.Shown).First()); resultTable.Choose(c); ShowSelected();
+            drawn = false; if (!inAxis.Checked) return; if (lines.Count <= ManySpans) { ShowOverlay(); return; } filling = true; inAxis.Checked = false; filling = false; backend.HideOverlay(); SetStatus("Tick Show in AxisVM again to colour the members there by what is shown now.");
         }
 
         // ------------------------------------------------------------------
@@ -1081,115 +810,75 @@ namespace AxisVM_plugin.UI
 
         private Scene3 scene;
         private bool sceneShown;
-        private readonly Dictionary<int, Bar3> bars = new Dictionary<int, Bar3>();
+        private static System.Windows.Media.Color Wpf(Color c) { return System.Windows.Media.Color.FromRgb(c.R, c.G, c.B); }
+        private static readonly string[] FrequencyNames = { "f1 under 4.5 Hz", "4.5 to 8 Hz", "8 to 12 Hz", "over 12 Hz" }; private static readonly int[] FrequencyRgb = { TimberSlsBackend.OverRgb, 0xF07B16, 0x8CC63E, 0x1E9E4A }, LevelRgb = { 0x0F7A3B, 0x2FA24F, 0x7DBB42, 0xC3C934, 0xF2C80F, 0xF5A21B, 0xEB7A1F, 0xD9541E };
+        private static Color Rgb(int c) { return Color.FromArgb(c >> 16 & 255, c >> 8 & 255, c & 255); }
 
         private void ShowSpans()
         {
-            Dictionary<SpanInfo, double> spanUc;
-            List<TimberSlsBackend.Piece> pieces = Pieces(out spanUc);
-            Func<double, System.Windows.Media.Color> paint = uc => { Color c = SlsColours.Of(uc); return System.Windows.Media.Color.FromRgb(c.R, c.G, c.B); };
-            scene = new Scene3 { ScaleTitle = Shows == 2 ? "Vibration, utilisation" : Shows == 1 ? "Deflection, utilisation" : "Utilisation", ScaleMin = 0, ScaleMax = Math.Max(1.01, st.Display.LegendMax), Limit = 1, Paint = paint };
-            bars.Clear();
-
+            int by = Shows == 2 ? vibBy.SelectedIndex : 0; bool many = lines.Count > ManySpans; Func<double, System.Windows.Media.Color> paint = uc => Wpf(SlsColours.Of(uc)); SortedDictionary<int, KeyValuePair<Color, string>> keys = new SortedDictionary<int, KeyValuePair<Color, string>>();
+            scene = new Scene3(); if (by == 0) { scene.ScaleTitle = Shows == 2 ? "Vibration, utilisation" : Shows == 1 ? "Deflection, utilisation" : "Utilisation"; scene.ScaleMin = 0; scene.ScaleMax = 1; scene.Paint = paint; scene.Over = Wpf(Rgb(TimberSlsBackend.OverRgb)); scene.OverName = "over 1.0"; }
             // The largest deflection is drawn as 6 % of the longest span.
-            double top = 0, longest = run.Spans.Select(r => r.Span.Length).DefaultIfEmpty(1).Max();
-            Dictionary<SpanResult, double[]> shapes = new Dictionary<SpanResult, double[]>();
-            foreach (SpanResult r in run.Spans)
+            double top = 0, longest = lines.Select(l => l.R.Span.Length).DefaultIfEmpty(1).Max(); Dictionary<Line, double[]> shapes = new Dictionary<Line, double[]>();
+            if (Shows != 2) foreach (Line l in lines) { SlsCombination c = l.Gov == null || l.R.Error != null ? null : ComboFor(l.R, l.Gov.Combination); if (c == null) continue; double[] w = shapes[l] = TimberSlsMath.Evaluate(l.R.Defl, c, l.Gov.Row.Quantity, l.R.Kdef, l.R.Settings.PrecamberMm); top = Math.Max(top, w.Max(v => Math.Abs(v))); }
+            double scale = top > 0 ? 0.06 * longest / top : 0; // m per mm
+            SamePlace(); int hidden = 0;
+            foreach (Line l in lines)
             {
-                RowResult gov;
-                RowsFor(r, out gov);
-                SlsCombination c = gov == null || r.Error != null ? null : ComboFor(r, gov.Combination);
-                if (c == null || Shows == 2) continue;
-                double[] w = shapes[r] = TimberSlsMath.Evaluate(r.Defl, c, gov.Row.Quantity, r.Kdef, r.Settings.PrecamberMm);
-                top = Math.Max(top, w.Max(v => Math.Abs(v)));
-            }
-            double drawn = top > 0 ? 0.06 * longest / top : 0; // m per mm
-
-            foreach (SpanResult r in run.Spans)
-            {
-                SpanInfo s = r.Span;
-                Bar3 size = backend.Bar(s.Lines[0]) ?? new Bar3();
-                Vec along = (s.End - s.Start).Unit, down = new Vec(0, 0, -1);
-                down = down - down.Dot(along) * along; // normal to the member, in its vertical plane
-                double[] w; List<TimberSlsBackend.Piece> mine = pieces.Where(p => p.Span == s).OrderBy(p => p.X0).ToList();
-                Bar3 b = new Bar3 { Id = s.Index, Width = size.Width, Depth = size.Depth, Up = size.Up };
-                double uc; spanUc.TryGetValue(s, out uc);
-                b.Tip = s.Group + " " + s.Label + "\n" + s.Material + " " + s.Section + "\n" + (r.Error ?? "Utilisation " + F(uc, 2));
-                if (shapes.TryGetValue(r, out w))
+                if (l.Behind != null) { hidden++; continue; }
+                SpanResult r = l.R; SpanInfo s = r.Span; Bar3 b = BarOf(s); b.Least = l.Thick; string also = string.Join("", lines.Where(o => o.Behind == l).Take(4).Select(o => "\nin the same place: " + o.R.Span.Label + ", " + (double.IsNaN(o.Shown) ? "not checked" : F(o.Shown, 2)))); b.Tip = s.Group + " " + s.Label + "\n" + s.Material + " " + s.Section + "\n" + (r.Error ?? "Utilisation " + F(l.Uc, 2)) + (double.IsNaN(l.F1) ? "" : "\nf1 = " + F(l.F1, 1) + " Hz, " + r.VibNote) + also; double[] w;
+                if (shapes.TryGetValue(l, out w))
                 {
-                    double[] x = r.Defl.X; List<double> values = new List<double>();
-                    double limit = r.Governing == null ? 0 : 1;
-                    for (int i = 0; i < x.Length; i++)
-                    {
-                        b.Path.Add(P(s.PointAt(s.GeoX(x[i])) + (w[i] * drawn) * down));
-                        double here = mine.Where(p => Math.Abs(p.X0 - s.GeoX(x[i])) < 1e-6 || Math.Abs(p.X1 - s.GeoX(x[i])) < 1e-6).Select(p => p.Uc).DefaultIfEmpty(uc).Average();
-                        values.Add(limit > 0 ? here : 0);
-                    }
-                    b.Values = values.ToArray();
-                    Bar3 straight = new Bar3(-1000 - s.Index, P(s.Start), P(s.End)) { Context = true };
-                    scene.Bars.Add(straight);
+                    double[] x = r.Defl.X, use = Along(l) ?? x.Select(q => l.Shown).ToArray(); Vec along = (s.End - s.Start).Unit, down = new Vec(0, 0, -1); down = down - down.Dot(along) * along; List<double> values = new List<double>(); b.Path.Clear(); int step = many ? Math.Max(1, (int)Math.Ceiling((x.Length - 1) / 8.0)) : 1;
+                    for (int i = 0; i < x.Length; i += i + step < x.Length || i == x.Length - 1 ? step : x.Length - 1 - i) { double worst = use[i]; for (int k = Math.Max(0, i - step + 1); k < Math.Min(x.Length, i + step); k++) worst = Math.Max(worst, use[k]); b.Path.Add(P(s.PointAt(s.GeoX(x[i])) + (w[i] * scale) * down)); values.Add(worst); }
+                    b.Values = values.ToArray(); if (!many) scene.Bars.Add(new Bar3(-1000 - s.Index, P(s.Start), P(s.End)) { Context = true });
                 }
+                else if (by == 0 || double.IsNaN(l.F1)) { if (double.IsNaN(l.Shown)) { b.Colour = Scene3.Quiet; keys[99] = new KeyValuePair<Color, string>(Color.FromArgb(0xB4, 0xBF, 0xCB), "not checked"); } else b.Values = new[] { l.Shown, l.Shown }; }
                 else
                 {
-                    b.Path.Add(P(s.Start)); b.Path.Add(P(s.End));
-                    if (double.IsNaN(uc)) b.Colour = Scene3.Quiet; else b.Values = new[] { uc, uc };
+                    int k = by == 1 ? l.F1 < 4.5 ? 0 : l.F1 < 8 ? 1 : l.F1 < 12 ? 2 : 3 : r.Vib25 == null ? 90 : r.Vib25.AchievedLevel < 0 ? 8 : r.Vib25.AchievedLevel; Color c = by == 1 ? Rgb(FrequencyRgb[k]) : k == 90 ? Color.FromArgb(0xB4, 0xBF, 0xCB) : k == 8 ? Rgb(TimberSlsBackend.OverRgb) : Rgb(LevelRgb[k]); b.Colour = Wpf(c); keys[k] = new KeyValuePair<Color, string>(c, by == 1 ? FrequencyNames[k] : k == 90 ? "the 2004 method has no levels" : k == 8 ? "no level" : "level " + TimberSlsMath.Levels[k]);
                 }
-                scene.Bars.Add(b); bars[s.Index] = b;
-                if (st.Display.Labels && !double.IsNaN(uc) && run.Spans.Count <= 60)
-                    scene.Marks.Add(new Mark3 { At = b.Path[b.Path.Count / 2], Sign = Sign3.Dot, Colour = paint(uc), Label = F(uc, 2) });
+                scene.Bars.Add(b); if (st.Display.Labels && lines.Count <= 60 && !double.IsNaN(l.Shown)) scene.Marks.Add(new Mark3 { At = b.Path[b.Path.Count / 2], Sign = Sign3.Dot, Colour = b.Values == null ? b.Colour : paint(l.Shown), Label = by == 1 ? F(l.F1, 1) + " Hz" : by == 2 && r.Vib25 != null ? r.Vib25.AchievedLevel < 0 ? "none" : TimberSlsMath.Levels[r.Vib25.AchievedLevel] : F(l.Shown, 2) });
             }
-            if (drawn > 0) scene.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Scene3.Quiet, "deflection drawn " + F(drawn * 1000, 0) + " times"));
-            view.Show(scene, sceneShown); sceneShown = true;
+            if (hidden > 0) scene.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Scene3.Dark, hidden + (hidden == 1 ? " beam lies" : " beams lie") + " in the same place as a worse one, which is shown")); foreach (KeyValuePair<Color, string> k in keys.Values) scene.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Wpf(k.Key), k.Value)); if (scale > 0) scene.Key.Add(new KeyValuePair<System.Windows.Media.Color, string>(Scene3.Quiet, "deflection drawn " + F(scale * 1000, 0) + " times"));
+            view.Show(scene, sceneShown); sceneShown = true; Rings();
         }
+
+        /// <summary>Beams in the same place: only the one with the highest value is drawn. A short worse one inside a longer beam is drawn thick enough to cover it.</summary>
+        private void SamePlace()
+        {
+            const double near = 0.05; foreach (Line l in lines) { l.Behind = null; l.Thick = 0; } Func<Line, double> value = l => double.IsNaN(l.Shown) ? -1 : l.Shown; Func<Line, double> thick = l => { Bar3 b = BarOf(l.R.Span); return Math.Max(b.Width, b.Depth); };
+            // by height, so that every beam is compared with those of its own storey only
+            List<Line> all = lines.OrderBy(l => Math.Min(l.R.Span.Start.Z, l.R.Span.End.Z)).ToList();
+            for (int i = 0; i < all.Count; i++) for (int j = i + 1; j < all.Count; j++)
+            {
+                SpanInfo a = all[i].R.Span, b = all[j].R.Span; if (Math.Min(b.Start.Z, b.End.Z) > Math.Max(a.Start.Z, a.End.Z) + near) { if (Math.Abs(a.Start.Z - a.End.Z) < near) break; continue; }
+                Line lng = a.Length >= b.Length ? all[i] : all[j], shrt = a.Length >= b.Length ? all[j] : all[i]; if (!Lies(shrt.R.Span.Start, lng.R.Span, near) || !Lies(shrt.R.Span.End, lng.R.Span, near)) continue;
+                bool same = lng.R.Span.Length - shrt.R.Span.Length < 2 * near; if (value(shrt) <= value(lng)) { if (shrt.Behind == null) shrt.Behind = lng; } else if (same) { if (lng.Behind == null) lng.Behind = shrt; } else shrt.Thick = Math.Max(shrt.Thick, thick(lng) * 1.1);
+            }
+            foreach (Line l in lines) while (l.Behind != null && l.Behind.Behind != null && l.Behind.Behind != l) l.Behind = l.Behind.Behind;
+        }
+        private static bool Lies(Vec p, SpanInfo s, double near) { Vec t = (s.End - s.Start).Unit, d = p - s.Start; double x = d.Dot(t); if (x < -near || x > s.Length + near) return false; Vec off = d - x * t; return off.Dot(off) < near * near; }
 
         private static Point3D P(Vec v) { return new Point3D(v.X, v.Y, v.Z); }
 
-        /// <summary>A ring at both ends of the span that is open in the table; its colours stay readable.</summary>
-        private void MarkSpan(SpanResult r)
+        /// <summary>A ring at both ends of the chosen beams; their colours stay readable.</summary>
+        private void Rings()
         {
-            if (scene == null) return;
-            scene.Marks.RemoveAll(m => m.Sign == Sign3.Hinge);
-            if (r != null)
-                foreach (Vec end in new[] { r.Span.Start, r.Span.End }) scene.Marks.Add(new Mark3 { At = P(end), Sign = Sign3.Hinge, Colour = Scene3.Dark });
-            view.Show(scene, true);
-        }
-
-        private int SelectedSpanIndex()
-        {
-            if (resultGrid.SelectedRows.Count == 0) return -1;
-            SpanResult r = resultGrid.SelectedRows[0].Tag as SpanResult;
-            return r == null ? -1 : r.Span.Index;
-        }
-
-        private void SelectSpan(int index)
-        {
-            foreach (DataGridViewRow row in resultGrid.Rows)
-            {
-                SpanResult r = row.Tag as SpanResult;
-                if (r != null && r.Span.Index == index)
-                {
-                    row.Selected = true;
-                    KitGrid.Reveal(row);
-                    break;
-                }
-            }
-            ShowSelected();
+            if (scene == null) return; scene.Marks.RemoveAll(m => m.Sign == Sign3.Hinge); foreach (Line l in resultTable.Chosen.Take(60)) foreach (Vec end in new[] { l.R.Span.Start, l.R.Span.End }) scene.Marks.Add(new Mark3 { At = P(end), Sign = Sign3.Hinge, Colour = Scene3.Dark }); view.Again();
         }
 
         private void ShowSelected()
         {
-            if (run == null) return;
-            SpanResult r = resultGrid.SelectedRows.Count > 0 ? resultGrid.SelectedRows[0].Tag as SpanResult : null;
-            MarkSpan(r);
-            if (r == null) { diagram.SetData(null, null, null, null); details.Text = ""; return; }
-            RowResult gov;
-            List<RowResult> rows = RowsFor(r, out gov);
-            SlsCombination c = gov != null ? ComboFor(r, gov.Combination)
-                : comboBox.SelectedIndex > 0 ? ComboFor(r, (string)comboBox.SelectedItem)
-                : run.Combinations.Count > 0 ? ComboFor(r, run.Combinations[0].Name) : null;
-            diagram.SetData(r, c, gov, run.Cases);
-            details.Text = Details(r, rows);
-            details.Select(0, 0);
+            string none = run == null ? "Run the check first." : "Choose a beam in the table or in the 3D view."; if (resultTable == null) return; SpanResult r = run == null ? null : resultTable.Chosen.Select(l => l.R).FirstOrDefault(); Rings();
+            if (r == null) { diagram.SetData(null, null, null, null); vibPicture.Set(null, "", none); calc.Set(null, none); details.Text = ""; return; } RowResult gov; List<RowResult> rows = RowsFor(r, out gov);
+            switch (spanTabs.SelectedIndex)   // only the page that is open
+            {
+                case 1: vibPicture.Set(r, run.Settings.Vibration.ShortLimits(), none); break;
+                case 2: calc.Set(TimberSlsReport.One(run, r, Shows == 2), none); break;
+                case 3: details.Text = Details(r, rows); details.Select(0, 0); break;
+                default: diagram.SetData(r, gov != null ? ComboFor(r, gov.Combination) : comboBox.SelectedIndex > 0 ? ComboFor(r, (string)comboBox.SelectedItem) : run.Combinations.Count > 0 ? ComboFor(r, run.Combinations[0].Name) : null, gov, run.Cases); break;
+            }
         }
 
         private string Details(SpanResult r, List<RowResult> rows)
@@ -1203,8 +892,7 @@ namespace AxisVM_plugin.UI
                 sb.AppendLine("References tried (critical one used):");
                 foreach (string cand in r.Candidates) sb.AppendLine("  " + cand);
             }
-            sb.AppendLine("Material " + s.Material + ",  section " + s.Section + ",  E = " + F(s.E / 1e6, 0) + " N/mm²,  Iy = " + TimberSlsMath.Sig(s.Iy * 1e12) + " mm⁴" +
-                (s.IsTimber ? "" : "   (not timber)"));
+            sb.AppendLine("Material " + s.Material + ",  section " + s.Section + ",  E = " + F(s.E / 1e6, 0) + " N/mm²,  Iy = " + TimberSlsMath.Sig(s.Iy * 1e12) + " mm⁴");
             if (r.Deck != null) sb.AppendLine("Boards: EI " + F(r.Deck.Joist / 1e9, 0) + " -> " + F(r.Deck.Together / 1e9, 0) + " kNm²,  " + r.DeckNote + ",  EN 1995-1-1 Annex B" + (double.IsNaN(r.Deck.GammaTop) ? "" : ",  γ above " + F(r.Deck.GammaTop, 2)) + (double.IsNaN(r.Deck.GammaBottom) ? "" : ",  γ below " + F(r.Deck.GammaBottom, 2)));
             sb.AppendLine("kdef = " + F(r.Kdef, 2) + " (" + r.KdefNote + "),  creep model " + r.Settings.CreepModel + ",  precamber w_c = " + F(r.Settings.PrecamberMm, 1) + " mm");
             if (r.Error != null) { sb.AppendLine(); sb.AppendLine("ERROR: " + r.Error); return sb.ToString(); }
@@ -1241,30 +929,21 @@ namespace AxisVM_plugin.UI
         // Output
         // ------------------------------------------------------------------
 
-        private void ShowOverlay(bool report)
+        /// <summary>Draws the colours into AxisVM.</summary>
+        private void ShowOverlay()
         {
-            if (run == null || run.Spans.Count == 0) { SetStatus("Run the check first."); return; }
-            Dictionary<SpanInfo, double> spanUc;
-            List<TimberSlsBackend.Piece> pieces = Pieces(out spanUc);
-            List<KeyValuePair<SpanInfo, string>> labels = spanUc.Select(kv => new KeyValuePair<SpanInfo, string>(kv.Key, double.IsNaN(kv.Value) ? "-" : F(kv.Value, 2))).ToList();
-            string err = backend.ShowOverlay(pieces, labels, st.Display);
-            overlayShown = err == null;
-            overlayButton.Text = overlayShown ? "Clear AxisVM colours" : "Colour AxisVM";
-            if (report || err != null) SetStatus(err ?? "The members are coloured in AxisVM, on a drawing layer that goes when you close this window.");
+            if (run == null || lines.Count == 0) { SetStatus("Run the check first."); return; } Cursor = Cursors.WaitCursor; string err;
+            try { err = backend.ShowOverlay(Pieces(), Uses().Select(kv => new KeyValuePair<SpanInfo, string>(kv.Key, double.IsNaN(kv.Value) ? "-" : F(kv.Value, 2))).ToList(), st.Display); } finally { Cursor = Cursors.Default; } drawn = err == null; SetStatus(err ?? "The members are coloured in AxisVM, on a drawing layer that goes when you close this window.");
         }
-
-        private void ToggleOverlay()
+        /// <summary>The switch: hides and shows the layer that is there, and draws it only when it is not up to date.</summary>
+        private void Colour(bool on)
         {
-            if (!overlayShown) { ShowOverlay(true); return; }
-            backend.HideOverlay(); overlayShown = false; overlayButton.Text = "Colour AxisVM"; SetStatus("The colours are removed from AxisVM.");
+            if (run == null) return; if (on) { if (!drawn || !backend.OverlayVisible(true)) ShowOverlay(); else SetStatus("The colours are shown in AxisVM."); return; } if (!backend.OverlayVisible(false)) { backend.HideOverlay(); drawn = false; } SetStatus("The colours are hidden in AxisVM.");
         }
 
         private void SelectCurrent()
         {
-            if (run == null) return;
-            List<int> ids = resultGrid.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Tag as SpanResult).Where(r => r != null).SelectMany(r => r.Span.Lines).ToList();
-            if (ids.Count == 0) ids = run.Spans.Where(r => r.Uc > 1).SelectMany(r => r.Span.Lines).ToList();
-            backend.Select(ids);
+            if (run == null) return; List<SpanInfo> c = resultTable.Chosen.Select(l => l.R.Span).ToList(); SelectInAxis(c.Count > 0 ? c : lines.Where(l => l.Uc > 1).Select(l => l.R.Span).ToList());
         }
 
         /// <summary>Vibration key values of a span for the table: method, f1, stiffness, response, level.</summary>

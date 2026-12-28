@@ -12,7 +12,7 @@ namespace AxisVM_plugin.Core
     }
 
     /// <summary>
-    /// Walking as a time history on the modes of the model. Two ways: Annex E.3 (FloorModes), and the short method of EN 1995-1-1:2025, 9.3.2, put on the modes the way Dlubal's article 001975 does it in RFEM 6:
+    /// Walking as a time history on the modes of the model. Two ways: Annex E.3 (FloorModes), and the short method of EN 1995-1-1:2025, 9.3.2, put on the modes:
     /// a sine of k_res μ_res F_dyn at the lowest frequency, and one impulse with the 70 kg of the walker in the mass. k_res = 1, because the modes hold what the factor stands for.
     /// </summary>
     public static class FloorWalk

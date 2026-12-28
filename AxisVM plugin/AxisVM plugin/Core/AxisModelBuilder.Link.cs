@@ -68,8 +68,9 @@ namespace AxisVM_plugin.Core
             Func<string, bool> named = k => k != null && (k == name || (k.StartsWith(name + "#", StringComparison.Ordinal) && k.Length == name.Length + 9));
             Action<AxisVMAttachments, int> scan = (a, n) =>
             {
-                for (int i = 1; a != null && i <= n && match == null; i++)
+                if (a != null) foreach (int i in LinkState.With(a, n, LinkState.Link, LinkState.Adopted))
                 {
+                    if (match != null) break;
                     List<string> owners;
                     string k = LinkState.Read(a, LinkState.Link, i);
                     if (k == null) k = LinkState.AdoptedKey(LinkState.Read(a, LinkState.Adopted, i), out owners);
@@ -381,9 +382,9 @@ namespace AxisVM_plugin.Core
                 int index;
                 try { index = model.Nodes.get_IndexOfUID(uid); } catch { continue; }
                 if (index <= 0) continue;
-                try { model.Nodes.Attachments.Delete(LinkAttachment, index); } catch { }
-                try { model.Nodes.Attachments.Delete(LinkState.Adopted, index); } catch { }
-                try { model.Nodes.Attachments.Delete(LinkState.Guid, index); } catch { }
+                LinkState.Remove(model.Nodes.Attachments, LinkAttachment, index);
+                LinkState.Remove(model.Nodes.Attachments, LinkState.Adopted, index);
+                LinkState.Remove(model.Nodes.Attachments, LinkState.Guid, index);
                 keptNodes.Add(uid);
                 kept++;
             }
@@ -536,7 +537,7 @@ namespace AxisVM_plugin.Core
                 if (e != null) foreach (int nd in e) if (nd > 0 && nd <= nodeUids.Length) keep.Add(nodeUids[nd - 1]);
             try
             {
-                for (int s = 1; s <= model.NodalSupports.Count; s++)
+                for (int s = 1, sEnd = model.NodalSupports.Count; s <= sEnd; s++)
                 {
                     int nd = model.NodalSupports.Item[s].NodeId;
                     if (nd > 0 && nd <= nodeUids.Length) keep.Add(nodeUids[nd - 1]);

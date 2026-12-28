@@ -32,7 +32,7 @@ namespace Nextra.Assistant.Tools
             LinkState.BeginCache(m);
             try
             {
-                for (int l = 1; l <= m.Lines.Count; l++)
+                for (int l = 1, count = m.Lines.Count; l <= count; l++)
                 {
                     int[] ends = LinkState.LineNodes(m, l); RLineAttr a; if (ends == null || given.Contains(l)) continue;
                     foreach (int n in ends.Select(Math.Abs).Where(r.TargetNodeIds.Contains)) if (LinkState.TryLineAttr(m, l, out a) && LinkState.LineTypeName(a.LineType).Length > 0) { List<int> x; if (!more.TryGetValue(n, out x)) more[n] = x = new List<int>(); x.Add(l); }

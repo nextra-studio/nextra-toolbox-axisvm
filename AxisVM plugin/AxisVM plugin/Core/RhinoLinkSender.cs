@@ -70,7 +70,8 @@ namespace AxisVM_plugin.Core
             ctx.RhinoHingeSegs = RhinoHingeSegs(current);
 
             HashSet<string> present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            LinkState.BeginCache(model);
+            Dictionary<KeyValuePair<AxisVMAttachments, string>, LinkState.MarkIndex> known = null;
+            LinkState.BeginCache(model); LinkState.HoldDomains();
             try
             {
                 ctx.ReadDiaphragms(RhinoDiaphragms(current));
@@ -81,6 +82,7 @@ namespace AxisVM_plugin.Core
                 Hinges(ctx, present, lines);
                 section.Set("domains", domains);
                 section.Set("points", Points(ctx, present));
+                known = LinkState.KnownMarks;
             }
             finally { LinkState.EndCache(); }
 
@@ -109,7 +111,7 @@ namespace AxisVM_plugin.Core
             section.Set("notes", notes);
 
             LinkFile.Update(linkPath, root => root.Set(LinkFile.AxisVmSection, section));
-            LinkState.RememberLines(model);
+            LinkState.RememberLines(model, known);
             return res;
         }
 
@@ -269,13 +271,13 @@ namespace AxisVM_plugin.Core
                     starts.TryGetValue(kv.Key, out start);
                     WriteBaseline(la, kv.Value, kv.Key, LinkExtras.Text(CurveExtras(ctx, kv.Key, kv.Value, CurveNodes(model, kv.Value, start))));
                 }
-                for (int i = 1; i <= model.Domains.Count; i++)
+                for (int i = 1, iEnd = model.Domains.Count; i <= iEnd; i++)
                 {
                     if (!Ours(da, i, key)) continue;
                     foreach (string g in LinkState.Guids(da, i))
                         if (only == null || only.Contains(g)) WriteBaseline(da, new[] { i }, g, LinkExtras.Text(DomainExtras(ctx.Extras, i)));
                 }
-                for (int i = 1; i <= model.Nodes.Count; i++)
+                for (int i = 1, iEnd = model.Nodes.Count; i <= iEnd; i++)
                 {
                     if (!Ours(na, i, key)) continue;
                     foreach (string g in LinkState.Guids(na, i))
@@ -328,9 +330,20 @@ namespace AxisVM_plugin.Core
             /// <summary>Line -> the curve it belongs to (filled while the curves are sent).</summary>
             public readonly Dictionary<int, string> LineGuid = new Dictionary<int, string>();
 
+            private AxisVMAttachments domainMarks;
+            private IAxisVMMembers members; private readonly Dictionary<int, int> memberStart = new Dictionary<int, int>();
+            /// <summary>The node where a member's local x starts.</summary>
+            public int StartNode(int member)
+            {
+                int n; if (memberStart.TryGetValue(member, out n)) return n; List<int> lines;
+                if (MemberLines.TryGetValue(member, out lines)) n = Extras.StartNode(lines);
+                if (n == 0) n = (members ?? (members = Model.Members)).Item[member].StartNode;
+                return memberStart[member] = n;
+            }
+
             public string DomainGuid(int domain)
             {
-                try { List<string> g = LinkState.Guids(Model.Domains.Attachments, domain); return g.Count > 0 ? g[0] : null; }
+                try { List<string> g = LinkState.Guids(domainMarks ?? (domainMarks = Model.Domains.Attachments), domain); return g.Count > 0 ? g[0] : null; }
                 catch { return null; }
             }
             /// <summary>Line -> structural member; member -> its lines.</summary>
@@ -490,7 +503,7 @@ namespace AxisVM_plugin.Core
             Action<AxisVMAttachments, int, Dictionary<string, int>> take = (a, n, count) =>
             {
                 Dictionary<string, List<int>> lines = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
-                for (int i = 1; i <= n; i++)
+                foreach (int i in LinkState.With(a, n, LinkState.Link, LinkState.Adopted))
                 {
                     if (!Ours(a, i, key)) continue;
                     foreach (string g in LinkState.Guids(a, i))
@@ -840,7 +853,8 @@ namespace AxisVM_plugin.Core
         private static void Hinges(Context ctx, HashSet<string> present, JsonValue arr)
         {
             IAxisVMModel model = ctx.Model;
-            AxisVMAttachments la = model.Lines.Attachments;
+            IAxisVMLines all = model.Lines;
+            AxisVMAttachments la = all.Attachments;
             JsonValue ids = ctx.Section["hingeIds"];
             var lines = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
             var info = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);   // guid -> domain guid, stiffness
@@ -854,7 +868,7 @@ namespace AxisVM_plugin.Core
                 // between two domains has one hinge per domain, and the other one may be new in AxisVM).
                 List<string> rhinoHinges = owners.FindAll(o => IsHingeType(ctx.RhinoTypes, o) && ctx.RhinoKnows.Contains(o));
                 int uid;
-                try { uid = model.Lines.get_UID(line); } catch { continue; }
+                try { uid = all.get_UID(line); } catch { continue; }
                 foreach (KeyValuePair<int, string> h in kv.Value)
                 {
                     string dg = ctx.DomainGuid(h.Key);
@@ -889,7 +903,7 @@ namespace AxisVM_plugin.Core
                     string g = System.Guid.NewGuid().ToString();
                     foreach (int l in chain)
                     {
-                        try { ids.Set(model.Lines.get_UID(l) + "|" + key[0], JsonValue.Str(g)); } catch { }
+                        try { ids.Set(all.get_UID(l) + "|" + key[0], JsonValue.Str(g)); } catch { }
                         List<string> owners = LinkState.Guids(la, l);
                         owners.Add(g);
                         LinkState.Write(la, LinkState.Guid, l, string.Join(";", owners));
@@ -1052,8 +1066,8 @@ namespace AxisVM_plugin.Core
             int member, line;
             try
             {
-                if (ctx.GuidMember.TryGetValue(guid, out member)) return LinkState.NodeXyz(ctx.Model, ctx.Model.Members.Item[member].StartNode);
-                if (ctx.GuidLine.TryGetValue(guid, out line)) return LinkState.NodeXyz(ctx.Model, ctx.Model.Lines.Item[line].StartNode);
+                if (ctx.GuidMember.TryGetValue(guid, out member)) return LinkState.NodeXyz(ctx.Model, ctx.StartNode(member));
+                if (ctx.GuidLine.TryGetValue(guid, out line)) { RLineAttr a; int[] e; int n = LinkState.TryLineAttr(ctx.Model, line, out a) && (a.LineType == ELineType.ltBeam || a.LineType == ELineType.ltRib || a.LineType == ELineType.ltTruss) ? ctx.Extras.StartNode(line) : (e = LinkState.LineNodes(ctx.Model, line)) != null && e[0] < e[1] ? e[0] : 0; return LinkState.NodeXyz(ctx.Model, n > 0 ? n : ctx.Model.Lines.Item[line].StartNode); }
             }
             catch { }
             return null;

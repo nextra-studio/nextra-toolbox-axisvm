@@ -57,6 +57,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Data\joists-fji.csv"><LogicalName>joists-fji.csv</LogicalName></EmbeddedResource>
     <Compile Include="Core\ModelScene.cs" />
+    <Compile Include="Core\ModelTable.cs" />
     <Compile Include="Core\JoistSectionReport.cs" />
     <Compile Include="Core\FastenerWork.cs" />
     <Compile Include="..\..\Shared\Report\Formula.cs"><Link>Report\Formula.cs</Link></Compile>

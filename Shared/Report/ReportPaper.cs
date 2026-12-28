@@ -15,6 +15,10 @@ namespace Nextra.Report
     internal sealed class ReportPaper
     {
         private sealed class Block { public Func<string> Html; public Func<string, string> Tex; }   // Tex gets the name for picture files without ending
+        /// <summary>The same content for a window: h heading, t text, n note, g table (Head null: facts), s formula, c check (Unit: use and verdict).</summary>
+        public sealed class Item { public char Kind; public string Text = "", Unit = "", Clause = "", Align = ""; public string[] Head; public List<string[]> Rows; public Formula Formula; public Dictionary<string, double> Values; public double Result; public bool? Good; }
+        public readonly List<Item> Items = new List<Item>();
+        private void See(char kind, string text) { Items.Add(new Item { Kind = kind, Text = text }); }
         private readonly List<Block> blocks = new List<Block>(); private readonly List<Bitmap> pictures = new List<Bitmap>(); private int chapter, section;
         public string Title, Line; public readonly List<KeyValuePair<string, string>> About = new List<KeyValuePair<string, string>>();
         /// <summary>Formulas whose value is not the one that the tool calculated. A report with any is not saved.</summary>
@@ -30,12 +34,12 @@ namespace Nextra.Report
         // ------------------------------------------------------------------ content
 
         private void Add(Func<string> html, Func<string, string> tex) { blocks.Add(new Block { Html = html, Tex = tex }); }
-        public void Chapter(string t) { chapter++; section = 0; string n = chapter + " "; Add(() => "<h2>" + H(n + t) + "</h2>", p => "\\section{" + T(t) + "}"); }
-        public void Section(string t) { section++; string n = chapter + "." + section + " "; Add(() => "<h3>" + H(n + t) + "</h3>", p => "\\subsection{" + T(t) + "}"); }
-        public void Head(string t) { Add(() => "<h4>" + H(t) + "</h4>", p => "\\paragraph{" + T(t) + "}\\mbox{}\\\\"); }
-        public void Text(string t) { if (!string.IsNullOrEmpty(t)) Add(() => "<p>" + H(t) + "</p>", p => T(t) + "\n"); }
-        public void Note(string t) { if (!string.IsNullOrEmpty(t)) Add(() => "<p class=\"note\">" + H(t) + "</p>", p => "\\begin{quote}\\small " + T(t) + "\\end{quote}"); }
-        public void Notes(IEnumerable<string> all) { List<string> each = (all ?? new string[0]).Where(x => !string.IsNullOrEmpty(x)).Distinct().ToList(); if (each.Count > 0) Add(() => "<div class=\"note\">" + string.Join("", each.Select(t => "<p>" + H(t) + "</p>")) + "</div>", p => "\\begin{quote}\\small " + string.Join("\n\n", each.Select(T)) + "\\end{quote}"); }
+        public void Chapter(string t) { chapter++; section = 0; string n = chapter + " "; See('h', t); Add(() => "<h2>" + H(n + t) + "</h2>", p => "\\section{" + T(t) + "}"); }
+        public void Section(string t) { section++; string n = chapter + "." + section + " "; See('h', t); Add(() => "<h3>" + H(n + t) + "</h3>", p => "\\subsection{" + T(t) + "}"); }
+        public void Head(string t) { See('h', t); Add(() => "<h4>" + H(t) + "</h4>", p => "\\paragraph{" + T(t) + "}\\mbox{}\\\\"); }
+        public void Text(string t) { if (string.IsNullOrEmpty(t)) return; See('t', t); Add(() => "<p>" + H(t) + "</p>", p => T(t) + "\n"); }
+        public void Note(string t) { if (string.IsNullOrEmpty(t)) return; See('n', t); Add(() => "<p class=\"note\">" + H(t) + "</p>", p => "\\begin{quote}\\small " + T(t) + "\\end{quote}"); }
+        public void Notes(IEnumerable<string> all) { List<string> each = (all ?? new string[0]).Where(x => !string.IsNullOrEmpty(x)).Distinct().ToList(); foreach (string t in each) See('n', t); if (each.Count > 0) Add(() => "<div class=\"note\">" + string.Join("", each.Select(t => "<p>" + H(t) + "</p>")) + "</div>", p => "\\begin{quote}\\small " + string.Join("\n\n", each.Select(T)) + "\\end{quote}"); }
 
         /// <summary>Names and values, two columns. A name that starts with $ is a symbol.</summary>
         public void Facts(params string[] pairs) { List<string[]> r = new List<string[]>(); for (int i = 0; i + 1 < pairs.Length; i += 2) if (!string.IsNullOrEmpty(pairs[i + 1])) r.Add(new[] { pairs[i], pairs[i + 1] }); if (r.Count > 0) Grid(null, r, "ll", "facts"); }
@@ -51,6 +55,7 @@ namespace Nextra.Report
         }
         private void Grid(string[] head, List<string[]> rows, string align, string kind)
         {
+            Items.Add(new Item { Kind = 'g', Head = head, Rows = rows, Align = align });
             Add(() =>
             {
                 StringBuilder b = new StringBuilder("<table class=\"" + kind + "\">"); if (head != null) b.Append("<thead><tr>" + string.Join("", head.Select((x, i) => "<th class=\"" + (align[i] == 'l' ? "l" : "r") + "\">" + Cell(x) + "</th>")) + "</tr></thead>"); b.Append("<tbody>");
@@ -61,7 +66,7 @@ namespace Nextra.Report
                 foreach (string[] r in rows) b.Append(string.Join(" & ", r.Select(x => CellTex(x))) + " \\\\\n"); return b.Append("\\bottomrule\n\\end{longtable}" + (tight ? "}" : "")).ToString();
             });
         }
-        private static bool Over(string x) { double d; return double.TryParse((x ?? "").Replace("%", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d > 100.0001 : x != "OK"; }
+        internal static bool Over(string x) { double d; return double.TryParse((x ?? "").Replace("%", "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d > 100.0001 : x != "OK"; }
         private static string Cell(string x) { x = x ?? ""; return x.StartsWith("$") ? "<math><mrow>" + Formula.NameMl(x.Substring(1)) + "</mrow></math>" : Power.Replace(H(x), "$1·10<sup>$2</sup>"); }
         private static readonly System.Text.RegularExpressions.Regex Power = new System.Text.RegularExpressions.Regex(@"(?<![\w.])(-?\d(?:\.\d+)?)e(-?\d+)(?!\w)");
         private static string CellTex(string x) { x = x ?? ""; return x.StartsWith("$") ? "$" + Formula.NameTex(x.Substring(1)) + "$" : string.Join("", Power.Split(x).Select((s, i) => i % 3 == 0 ? T(s) : i % 3 == 1 ? "$" + s : " \\cdot 10^{" + s + "}$")); }
@@ -72,7 +77,7 @@ namespace Nextra.Report
         public double Step(string formula, string unit, string clause, double was, params object[] values)
         {
             Formula f = new Formula(formula); Dictionary<string, double> v = new Dictionary<string, double>(); for (int i = 0; i + 1 < values.Length; i += 2) v[(string)values[i]] = Convert.ToDouble(values[i + 1], CultureInfo.InvariantCulture); double r = f.Value(v); Formulas++;
-            if (double.IsNaN(r) || Math.Abs(r - was) > 1e-4 * Math.Max(1e-9, Math.Abs(was))) Wrong.Add(formula + " gives " + Formula.Number(r) + ", the tool has " + Formula.Number(was)); string note = clause ?? "";
+            if (double.IsNaN(r) || Math.Abs(r - was) > 1e-4 * Math.Max(1e-9, Math.Abs(was))) Wrong.Add(formula + " gives " + Formula.Number(r) + ", the tool has " + Formula.Number(was)); string note = clause ?? ""; Items.Add(new Item { Kind = 's', Formula = f, Values = v, Result = r, Unit = unit ?? "", Clause = note });
             Add(() => "<div class=\"step\"><div class=\"m\">" + f.MathMl(v, r, unit) + "</div><div class=\"c\">" + H(note) + "</div></div>", p => "\\begin{flalign*}\n& " + f.Latex(v, r, unit) + " &" + (note.Length > 0 ? " \\text{" + T(note) + "}" : "") + "\n\\end{flalign*}"); return r;
         }
 
@@ -80,6 +85,7 @@ namespace Nextra.Report
         public void Check(string name, string clause, double ed, double rd, string unit, string why = "")
         {
             bool done = !double.IsNaN(rd) && rd > 0; double use = done ? Math.Abs(ed) / rd : double.NaN; string a = Formula.Number(Math.Abs(ed)), b = Formula.Number(rd), verdict = !done ? "not checked" : use <= 1 ? "OK" : "NOT OK", pct = done ? (100 * use).ToString("0.0", CultureInfo.InvariantCulture) + " %" : "", rest = (string.IsNullOrEmpty(clause) ? "" : clause) + (string.IsNullOrEmpty(why) ? "" : (string.IsNullOrEmpty(clause) ? "" : ". ") + why); string cls = !done ? "open" : use <= 1 ? "good" : "fail";
+            Items.Add(new Item { Kind = 'c', Text = name, Clause = rest, Good = done ? use <= 1 : (bool?)null, Unit = (done ? a + " / " + b + " " + unit + " = " + pct + "   " : "") + verdict });
             Add(() => "<div class=\"check " + cls + "\"><b>" + H(name) + "</b><span>" + (done ? H(a + " / " + b + " " + unit + " = ") + "<b>" + pct + "</b>" : "") + "</span><i>" + verdict + "</i><small>" + H(rest) + "</small></div>",
                 p => "\\noindent\\textbf{" + T(name) + "}" + (done ? ": $" + a + (use <= 1 ? " \\leq " : " > ") + b + Formula.UnitTex(unit) + "$, " + T(pct) : "") + " --- \\textbf{" + verdict + "}" + (rest.Length > 0 ? " {\\small " + T(rest) + "}" : "") + "\\\\");
         }
@@ -109,14 +115,14 @@ namespace Nextra.Report
 
         public string Html()
         {
-            StringBuilder b = new StringBuilder("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>" + H(Title) + "</title><style>" + Style + "</style></head><body>\n<header><h1>" + H(Title) + "</h1><p>" + H(Line) + "</p></header>\n<table class=\"facts\"><tbody>" + string.Join("", About.Select(a => "<tr><td>" + H(a.Key) + "</td><td>" + H(a.Value) + "</td></tr>")) + "</tbody></table>\n"); foreach (Block x in blocks) b.Append(x.Html()).Append('\n'); return b.Append("</body></html>\n").ToString();
+            StringBuilder b = new StringBuilder("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>" + H(Title) + "</title><style>" + Style + "</style></head><body>\n<header><h1>" + H(Title) + "</h1><p>" + H(Line) + "</p></header>\n<table class=\"facts\"><tbody>" + string.Join("", About.Select(a => "<tr><td>" + H(a.Key) + "</td><td>" + H(a.Value) + "</td></tr>")) + "</tbody></table>\n"); foreach (Block x in blocks) b.Append(x.Html()).Append('\n'); return b.Append("<p class=\"note\">" + H(Nextra.Ui.Agreement.Short) + "</p></body></html>\n").ToString();
         }
 
         /// <summary>A whole document; what stands between the two marks can be pasted into another one.</summary>
         public string Latex(string name)
         {
             StringBuilder b = new StringBuilder("% " + Title + ". Packages: amsmath, array, booktabs, longtable, graphicx.\n\\documentclass[a4paper,10pt]{article}\n\\usepackage[utf8]{inputenc}\n\\usepackage[T1]{fontenc}\n\\usepackage[margin=20mm]{geometry}\n\\usepackage{amsmath,array,booktabs,longtable,graphicx}\n\\setlength{\\parindent}{0pt}\n\\begin{document}\n% ---- copy from here for an appendix ----\n\\section*{" + T(Title) + "}\n" + T(Line) + "\n\n\\begin{longtable}{lp{0.6\\linewidth}}\n" + string.Join("", About.Select(a => T(a.Key) + " & " + T(a.Value) + " \\\\\n")) + "\\end{longtable}\n\n");
-            foreach (Block x in blocks) b.Append(x.Tex(name)).Append("\n\n"); return b.Append("% ---- to here ----\n\\end{document}\n").ToString();
+            foreach (Block x in blocks) b.Append(x.Tex(name)).Append("\n\n"); b.Append("\\begin{quote}\\small " + T(Nextra.Ui.Agreement.Short) + "\\end{quote}\n"); return b.Append("% ---- to here ----\n\\end{document}\n").ToString();
         }
 
         /// <summary>Saves by the ending of the name: .pdf, .tex (with its pictures beside it) or .html. Returns the file made, which is a web page when there is no Edge to print with.</summary>

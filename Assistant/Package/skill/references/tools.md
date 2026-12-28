@@ -238,9 +238,10 @@ Vibration of a floor from walking, from the modes of the whole model: velocity, 
 - `walking_Hz`: 1.5: homes, rooms up to 5 m. 2.0: other uses, 5 to 10 m. 2.5: more than 10 m. Values: `1.5`, `2.0`, `2.5`. Default: `1.5`.
 - `damping_percent`: 2: joists. 2.5: slabs, ribs, concrete. 3 and 4: the same with a floating floor. Default: `2`.
 - `several_homes`: true: a building with several homes; 8 Hz is then the least frequency without resonance. Default: `false`.
-- `method`: annex_e3: steps with four harmonics, Annex E.3. rfem: the short method of 9.3.2 on the modes, as Dlubal shows it for RFEM 6 (a sine at f1 and one impulse); it also limits the deflection under 1 kN. Values: `annex_e3`, `rfem`. Default: `annex_e3`.
+- `method`: annex_e3: steps with four harmonics, Annex E.3. short: the short method of 9.3.2 on the modes (a sine at f1 and one impulse); it also limits the deflection under 1 kN. Values: `annex_e3`, `short`. Default: `annex_e3`.
 - `all_floors`: true: rate all storeys together. Default: `false`.
-- `under_1kN`: true: also the deflection under 1 kN (mm/kN) in the middle of every beam or bay. Without creep. Runs one more analysis, with a load case that is taken away again. Default: `false`.
+- `under_1kN`: true: also the deflection under 1 kN (mm/kN) in the middle of every surface and at the softest point of every beam or bay. Without creep. Runs one more analysis, with a load case that is taken away again. Default: `false`.
+- `panels_1kN`: true, with under_1kN: also in the middle of every load panel. Its load goes to the two beams beside it, and they move.
 - `points`: Worst points shown. Default: `5`.
 - `wanted_level`: The report checks this floor performance level; I is the best. Values: `I`, `II`, `III`, `IV`, `V`, `VI`, `VII`, `VIII`. Default: `V`.
 - `report`: Also write the calculation with its formulas, numbers and clauses to this new file, for an appendix: .pdf, .tex (LaTeX, with its pictures beside it) or .html.
@@ -370,8 +371,10 @@ Check timber beams in the serviceability state: deflection with creep against li
 - `variable`: Load cases that are variable; needed for cases without a load group.
 - `psi`: psi0, psi1, psi2 of the cases named in variable, such as [0.7, 0.5, 0.3]. Needed with variable: ask the person for the category, do not guess.
 - `vibration`: Floor vibration by the edition of EN 1995-1-1. Left out: as set in the window, 2025 at the start. Values: `off`, `2004`, `2025`.
-- `floor_width_m`: Vibration: width of the floor field.
-- `spacing_m`: Vibration: distance between the beams.
+- `floor_width_m`: Vibration: width of floor, for all floor beams. Left out: found in the model for each beam, from the distance to the parallel beams beside it.
+- `spacing_m`: Vibration: all floor beams are joists at this distance. Left out: joists and their distance are found in the model.
+- `joists`: Vibration: these floor beams are joists. Left out: found in the model. Default: `none`.
+- `beams`: Vibration: these floor beams carry the floor without joists. Left out: found in the model. Default: `none`.
 - `permanent_kN_m2`: Vibration: type the permanent load of the floor instead of taking the masses from the load cases.
 - `boards`: Boards fixed to the joists raise their EI: deflection goes down in that ratio and the vibration uses the higher EI. on: as given here, or as set in the window. off: joists alone. Only when the model has the joists without boards. Values: `off`, `on`.
 - `board_above`: Material of the board above, such as OSB3-18 or a plywood of the list.
@@ -388,6 +391,7 @@ Check timber beams in the serviceability state: deflection with creep against li
 
 It starts from what the person set in the Timber SLS window for this model and does not change those settings; the answer says what was used.
 It reads the linear results per load case and adds creep itself.
+The vibration check takes the supports as rigid: a floor on main beams that give way moves more than it says. For that use floor_vibration.
 
 Floor beams 3 to 8:
 
@@ -395,16 +399,16 @@ Floor beams 3 to 8:
 {"tool": "timber_sls", "args": {"floor": "3-8"}}
 ```
 
-With vibration for joists 0.6 m apart:
+With vibration; joists and floor width come from the model:
 
 ```json
-{"tool": "timber_sls", "args": {"floor": "3-8", "vibration": "2025", "floor_width_m": 5, "spacing_m": 0.6, "mass_loads": ["G", "Q: 10"]}}
+{"tool": "timber_sls", "args": {"floor": "3-8", "vibration": "2025", "mass_loads": ["G", "Q: 10"]}}
 ```
 
 The same as a PDF for the appendix:
 
 ```json
-{"tool": "timber_sls", "args": {"floor": "3-8", "vibration": "2025", "floor_width_m": 5, "spacing_m": 0.6, "report": "C:\\Projects\\floor.pdf"}}
+{"tool": "timber_sls", "args": {"floor": "3-8", "vibration": "2025", "report": "C:\\Projects\\floor.pdf"}}
 ```
 
 ## 3. Change the model

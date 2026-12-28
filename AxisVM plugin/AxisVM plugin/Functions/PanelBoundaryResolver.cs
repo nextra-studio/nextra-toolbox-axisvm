@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using AxisVM;
+using AxisVM_plugin.Core;
 
 namespace AxisVM_plugin.Functions
 {
@@ -142,14 +143,14 @@ namespace AxisVM_plugin.Functions
         private static List<LineInfo> IndexLines(IAxisVMModel model, Dictionary<int, P3> nodeCache)
         {
             List<LineInfo> lines = new List<LineInfo>();
-            int count = model.Lines.Count;
-            for (int i = 1; i <= count; i++)
+            ModelTable t = new ModelTable(model);   // in one go: a model with a mesh has a hundred thousand lines
+            for (int i = 1; i <= t.Lines; i++)
             {
-                IAxisVMLine l = model.Lines.Item[i];
-                if (l.GeomType != ELineGeomType.lgtStraightLine) continue;
-                int rank = RankOf(l.LineType);
+                if (!t.Straight[i]) continue;
+                int rank = RankOf(t.Type[i]);
                 if (rank < 0) continue;
-                lines.Add(MakeInfo(model, nodeCache, i, l.StartNode, l.EndNode, rank));
+                foreach (int n in new[] { t.A[i], t.B[i] }) if (!nodeCache.ContainsKey(n)) nodeCache[n] = new P3 { X = t.X[n], Y = t.Y[n], Z = t.Z[n] };
+                lines.Add(MakeInfo(model, nodeCache, i, t.A[i], t.B[i], rank));
             }
             return lines;
         }
